@@ -581,8 +581,139 @@
   font-size: 11px;
 }
 
+.notice-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(120, 80, 40, 0.05);
+  color: var(--fg-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.notice-line strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+  font-weight: 550;
+}
+.notice-line__from {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.8;
+}
+.notice-line.is-error {
+  background: rgba(181, 74, 56, 0.1);
+  color: #b54a38;
+}
+.meta-card {
+  align-self: stretch;
+  border-radius: 12px;
+  background: rgba(250, 243, 231, 0.42);
+  overflow: hidden;
+}
+.meta-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--fg-faint);
+  font-size: 11px;
+}
+.meta-card__head::-webkit-details-marker {
+  display: none;
+}
+.meta-card__title {
+  flex: none;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.meta-card__head small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+}
+.meta-card__chevron {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.16s ease;
+}
+.meta-card[open] .meta-card__chevron {
+  transform: rotate(90deg);
+}
+.meta-card__body {
+  max-height: 300px;
+  margin: 0;
+  padding: 0 11px 10px;
+  overflow: auto;
+  color: var(--fg-muted);
+  font: 11.8px/1.65 var(--font, inherit);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overscroll-behavior: contain;
+}
 .message--compaction {
   display: block;
+}
+.tool-chip__diff {
+  display: inline-flex;
+  gap: 5px;
+  font: 10.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: #2f6d3a;
+}
+.tool-chip__diff b {
+  color: #a84432;
+  font-weight: 500;
+}
+.todo-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.todo-card__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.todo-card__mark {
+  flex: none;
+  width: 13px;
+  text-align: center;
+  color: var(--fg-faint);
+}
+.todo-card__item[data-status="in_progress"] .todo-card__mark {
+  color: var(--accent);
+}
+.todo-card__item[data-status="completed"] .todo-card__mark {
+  color: #2f6d3a;
+}
+.todo-card__item[data-status="completed"] .todo-card__text {
+  color: var(--fg-faint);
+  text-decoration: line-through;
+}
+.todo-card__item[data-status="cancelled"] .todo-card__text {
+  color: var(--fg-faint);
+  text-decoration: line-through;
 }
 .compaction {
   border-radius: 14px;

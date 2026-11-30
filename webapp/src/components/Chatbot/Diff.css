@@ -1,0 +1,130 @@
+.diff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.diff__file {
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(120, 80, 40, 0.08);
+  overflow: hidden;
+}
+.diff__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+.diff__head::-webkit-details-marker {
+  display: none;
+}
+.diff__path {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 11px var(--mono);
+}
+.diff__tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(120, 80, 40, 0.07);
+  color: var(--fg-faint);
+  font-size: 10px;
+  line-height: 16px;
+}
+.diff__stat {
+  flex: none;
+  display: flex;
+  gap: 7px;
+  font: 10.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.diff__stat .is-add {
+  color: #2f6d3a;
+  font-weight: 500;
+}
+.diff__stat .is-del {
+  color: #a84432;
+  font-weight: 500;
+}
+.diff__chevron {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  fill: none;
+  stroke: var(--fg-faint);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.16s ease;
+}
+.diff__file[open] .diff__chevron {
+  transform: rotate(90deg);
+}
+.diff__body {
+  max-height: 360px;
+  overflow: auto;
+  border-top: 1px solid rgba(120, 80, 40, 0.08);
+  background: rgba(255, 253, 250, 0.72);
+  overscroll-behavior: contain;
+}
+.diff__line {
+  display: flex;
+  align-items: flex-start;
+  font: 11px/1.6 var(--mono);
+  white-space: pre;
+}
+.diff__line[data-kind="add"] {
+  background: rgba(56, 142, 60, 0.09);
+  color: #2f6d3a;
+}
+.diff__line[data-kind="del"] {
+  background: rgba(198, 74, 54, 0.09);
+  color: #a84432;
+}
+.diff__line[data-kind="context"] {
+  color: var(--fg-muted);
+}
+.diff__line[data-kind="hunk"] {
+  background: rgba(120, 80, 40, 0.05);
+  color: var(--fg-faint);
+  font-size: 10.5px;
+  padding: 2px 0;
+}
+.diff__no {
+  flex: none;
+  width: 30px;
+  padding: 0 4px;
+  text-align: right;
+  color: var(--fg-faint);
+  opacity: 0.72;
+  font-size: 10px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.diff__sign {
+  flex: none;
+  width: 12px;
+  text-align: center;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.diff__code {
+  flex: 1;
+  min-width: 0;
+  padding-right: 10px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.diff__empty {
+  padding: 10px;
+  color: var(--fg-faint);
+  font-size: 11.5px;
+}

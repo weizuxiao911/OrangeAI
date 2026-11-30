@@ -2154,16 +2154,13 @@ export const Chatbot = (props: ChatbotProps) => {
       setSidebarOpen(sidebarBeforeWorkbench)
       writeWorkbenchHash(false)
     }
-    // A new chat inherits the project the user is currently looking at. The
-    // old behavior cleared it and then silently fell back to workspaces/ws-* on
-    // send, which looked like the working directory was swapped.
-    const inherited = selectedProject() ?? visibleProjects()[0] ?? null
-    setSelectedProject(inherited)
-    savePreference(PROJECT_STORAGE_KEY, inherited?.id ?? null)
-    setApiDirectory(inherited?.canonical)
-    void reloadProjectConfig(inherited?.canonical, true)
+    // 新对话从默认态开始：项目和专家都不继承上一个会话，由用户显式选择。
+    // 发送时若仍未选项目，ensureSession 会回落到工作区根目录，不会静默新建 ws-*。
+    setSelectedProject(null)
+    savePreference(PROJECT_STORAGE_KEY, null)
     setActivePanel("chat")
     newSession()
+    void reloadProjectConfig(undefined, true)
     setDraft("")
     setDrafts((current) => {
       if (!(NEW_SESSION_KEY in current)) return current
@@ -2176,13 +2173,8 @@ export const Chatbot = (props: ChatbotProps) => {
     setMentionOpen(false)
     setTitleEditing(false)
 
-    const fallbackAgent =
-      agents().find((agent) => agent.id === "AI助手") ??
-      agents().find((agent) => agent.id !== "任务管理")
-    if (fallbackAgent) {
-      setSelectedAgent(fallbackAgent)
-      savePreference(AGENT_STORAGE_KEY, fallbackAgent.id)
-    }
+    setSelectedAgent(null)
+    savePreference(AGENT_STORAGE_KEY, null)
 
     const defaultModel = catalog().defaultModel ?? catalog().models[0] ?? selected()
     setSelected(defaultModel)
@@ -3617,14 +3609,14 @@ export const Chatbot = (props: ChatbotProps) => {
               <div class="composer__tools">
                 <button
                   class="context-button context-button--project"
-                  title={selectedProject()?.label ?? "选择项目"}
+                  title={selectedProject()?.label ?? "请选择项目"}
                   onClick={() => openProjectPicker()}
                   aria-haspopup="dialog"
                 >
                   <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M4 17.5V8.8c0-.7.6-1.3 1.3-1.3h4.1l1.7 1.7h7.6c.7 0 1.3.6 1.3 1.3v7c0 .7-.6 1.3-1.3 1.3H5.3c-.7 0-1.3-.6-1.3-1.3Z" />
                   </svg>
-                  <span>{selectedProject()?.label ?? "选择项目"}</span>
+                  <span>{selectedProject()?.label ?? "请选择项目"}</span>
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
                 <button class="context-button" title={selectedAgent()?.name ?? "召唤专家"} onClick={openAgentPicker} aria-haspopup="dialog">

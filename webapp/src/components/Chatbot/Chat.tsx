@@ -14,6 +14,7 @@ import {
 import { render } from "solid-js/web"
 import type { SessionMessageAssistant, SessionMessageAssistantTool, SessionMessageInfo, SessionMessageShell } from "@opencode/client"
 import { Markdown } from "../Markdown"
+import { DiffView, type DiffFileInfo } from "./Diff"
 import "./Chat.css"
 
 interface ImagePreview {
@@ -101,6 +102,68 @@ const limitOutput = (text: string): string =>
     ? text
     : `${text.slice(0, OUTPUT_LIMIT)}\n\n… 输出过长，已截断 ${text.length - OUTPUT_LIMIT} 字符`
 
+const toolMetadata = (
+  tool: SessionMessageAssistantTool,
+): Record<string, unknown> | undefined => {
+  const state = tool.state
+  if (state.status === "streaming") return undefined
+  return state.metadata
+}
+
+/** `edit` / `write` / `apply_patch` 在 metadata.files 里带统一 patch。 */
+const toolFiles = (tool: SessionMessageAssistantTool): DiffFileInfo[] => {
+  const files = toolMetadata(tool)?.["files"]
+  if (!Array.isArray(files)) return []
+  const result: DiffFileInfo[] = []
+  for (const item of files) {
+    if (item === null || typeof item !== "object") continue
+    const record = item as Record<string, unknown>
+    const file = typeof record["file"] === "string" ? record["file"] : undefined
+    const patch = typeof record["patch"] === "string" ? record["patch"] : undefined
+    if (!file && !patch) continue
+    result.push({
+      file: file ?? "(未知文件)",
+      ...(patch === undefined ? {} : { patch }),
+      ...(typeof record["status"] === "string" ? { status: record["status"] } : {}),
+      ...(typeof record["additions"] === "number" ? { additions: record["additions"] } : {}),
+      ...(typeof record["deletions"] === "number" ? { deletions: record["deletions"] } : {}),
+    })
+  }
+  return result
+}
+
+interface TodoItem {
+  readonly content: string
+  readonly status: "pending" | "in_progress" | "completed" | "cancelled"
+}
+
+const todoStatuses = new Set<TodoItem["status"]>([
+  "pending",
+  "in_progress",
+  "completed",
+  "cancelled",
+])
+
+const toolTodos = (tool: SessionMessageAssistantTool): TodoItem[] => {
+  const todos = toolInput(tool)?.["todos"]
+  if (!Array.isArray(todos)) return []
+  const result: TodoItem[] = []
+  for (const item of todos) {
+    if (item === null || typeof item !== "object") continue
+    const record = item as Record<string, unknown>
+    const content = typeof record["content"] === "string" ? record["content"] : undefined
+    const status = record["status"]
+    if (!content) continue
+    result.push({
+      content,
+      status: typeof status === "string" && todoStatuses.has(status as TodoItem["status"])
+        ? (status as TodoItem["status"])
+        : "pending",
+    })
+  }
+  return result
+}
+
 const toolLabel = (tool: SessionMessageAssistantTool): string => {
   const input = toolInput(tool)
   const path = inputText(input, "path") ?? inputText(input, "filePath") ?? inputText(input, "file")
@@ -112,6 +175,15 @@ const toolLabel = (tool: SessionMessageAssistantTool): string => {
       return path ? `写入 ${baseName(path)}` : "写入文件"
     case "edit":
       return path ? `编辑 ${baseName(path)}` : "编辑文件"
+    case "apply_patch":
+    case "patch":
+      return "应用补丁"
+    case "todowrite":
+    case "todo": {
+      const todos = toolTodos(tool)
+      const done = todos.filter((item) => item.status === "completed").length
+      return todos.length > 0 ? `待办 ${done}/${todos.length}` : "更新待办"
+    }
     case "list":
       return path ? `列出 ${baseName(path)}` : "列出目录"
     case "bash":
@@ -159,31 +231,68 @@ const AssistantTool = (props: { readonly tool: SessionMessageAssistantTool }) =>
       ? limitOutput(current.error.message)
       : undefined
   }
-  const body = () => command() || path() || output() || error()
+  const files = () => toolFiles(props.tool)
+  const todos = () => toolTodos(props.tool)
+  const showRaw = () => files().length === 0 && todos().length === 0
+  const body = () =>
+    files().length > 0 || todos().length > 0 || Boolean(command() || path() || output() || error())
 
   return (
-    <details class="tool-card" data-status={state().status}>
+    <details
+      class="tool-card"
+      data-status={state().status}
+      open={files().length > 0 && files().length <= 2}
+    >
       <summary class="tool-chip">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 19h16M6 15l5-5 4 4 4-7" />
         </svg>
         <span class="tool-chip__label">{toolLabel(props.tool)}</span>
+        <Show when={files().length > 0}>
+          <span class="tool-chip__diff">
+            +{files().reduce((total, file) => total + (file.additions ?? 0), 0)}
+            <b>-{files().reduce((total, file) => total + (file.deletions ?? 0), 0)}</b>
+          </span>
+        </Show>
         <small>{status()}</small>
         <svg class="tool-card__chevron" viewBox="0 0 24 24" aria-hidden="true">
           <path d="m9 6 6 6-6 6" />
         </svg>
       </summary>
       <div class="tool-card__body">
+        <Show when={files().length > 0}>
+          <DiffView files={files()} />
+        </Show>
+        <Show when={todos().length > 0}>
+          <ul class="todo-card">
+            <For each={todos()}>
+              {(item) => (
+                <li class="todo-card__item" data-status={item.status}>
+                  <span class="todo-card__mark" aria-hidden="true">
+                    {item.status === "completed"
+                      ? "✓"
+                      : item.status === "in_progress"
+                        ? "●"
+                        : item.status === "cancelled"
+                          ? "×"
+                          : "○"}
+                  </span>
+                  <span class="todo-card__text">{item.content}</span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
         <Show when={command()}>
           <div class="tool-card__cmd">
             <span>$</span>
             <code>{command()}</code>
           </div>
         </Show>
-        <Show when={path() && !command()}>
+        <Show when={path() && !command() && files().length === 0}>
           <div class="tool-card__path">{path()}</div>
         </Show>
-        <Show when={output()}>
+        <Show when={output() && showRaw()}>
           <pre class="tool-card__output">{output()}</pre>
         </Show>
         <Show when={error()}>
@@ -646,12 +755,23 @@ const Shell = (props: { readonly message: SessionMessageShell }) => {
 type UserMessage = Extract<SessionMessageInfo, { readonly type: "user" }>
 type ShellMessage = Extract<SessionMessageInfo, { readonly type: "shell" }>
 type CompactionMessage = Extract<SessionMessageInfo, { readonly type: "compaction" }>
+type NoticeMessage = Extract<
+  SessionMessageInfo,
+  { readonly type: "agent-switched" | "model-switched" | "location-switched" }
+>
+type SkillMessage = Extract<SessionMessageInfo, { readonly type: "skill" }>
+type PlainMessage = Extract<SessionMessageInfo, { readonly type: "system" | "synthetic" }>
+type IdleMessage = Extract<SessionMessageInfo, { readonly type: "idle" }>
 
 type ChatBlock =
   | { readonly kind: "user"; readonly message: UserMessage }
   | { readonly kind: "assistant"; readonly messages: readonly SessionMessageAssistant[] }
   | { readonly kind: "shell"; readonly message: ShellMessage }
   | { readonly kind: "compaction"; readonly message: CompactionMessage }
+  | { readonly kind: "notice"; readonly message: NoticeMessage }
+  | { readonly kind: "skill"; readonly message: SkillMessage }
+  | { readonly kind: "plain"; readonly message: PlainMessage }
+  | { readonly kind: "idle"; readonly message: IdleMessage }
 
 const UserCard = (props: {
   readonly message: UserMessage
@@ -828,14 +948,76 @@ const CompactionCard = (props: { readonly message: CompactionMessage }) => {
   )
 }
 
+const NoticeLine = (props: { readonly message: NoticeMessage }) => {
+  const info = () => {
+    const message = props.message
+    switch (message.type) {
+      case "agent-switched":
+        return { label: "切换专家", value: message.agent, from: message.previous }
+      case "model-switched":
+        return {
+          label: "切换模型",
+          value: message.model.variant
+            ? `${message.model.id} · ${message.model.variant}`
+            : message.model.id,
+          from: message.previous?.id,
+        }
+      default:
+        return {
+          label: "切换工作区",
+          value: message.location.directory,
+          from: message.previous?.location.directory,
+        }
+    }
+  }
+  return (
+    <div class="message message--meta">
+      <span class="notice-line">
+        <span>{info().label}</span>
+        <strong>{clip(info().value, 52)}</strong>
+        <Show when={info().from}>
+          {(from) => <span class="notice-line__from">← {clip(from(), 44)}</span>}
+        </Show>
+      </span>
+    </div>
+  )
+}
+
+const MetaCard = (props: {
+  readonly title: string
+  readonly hint?: string | undefined
+  readonly text: string
+}) => (
+  <details class="meta-card">
+    <summary class="meta-card__head">
+      <span class="meta-card__title">{props.title}</span>
+      <Show when={props.hint}>{(hint) => <small>{clip(hint(), 64)}</small>}</Show>
+      <span class="grow" />
+      <svg class="meta-card__chevron" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m9 6 6 6-6 6" />
+      </svg>
+    </summary>
+    <pre class="meta-card__body">{props.text}</pre>
+  </details>
+)
+
+const IdleLine = (props: { readonly message: IdleMessage }) => (
+  <div class="message message--meta">
+    <span class="notice-line is-error">
+      本轮失败
+      <Show when={props.message.error}>
+        {(error) => <span class="notice-line__from">{clip(error().message, 80)}</span>}
+      </Show>
+    </span>
+  </div>
+)
+
 export const Chat = (props: ChatProps) => {
+  // 官方 11 种会话消息全部接住：不再按白名单丢消息，
+  // idle 只在真正失败时出现，避免每次收尾都刷一行。
   const visible = () =>
-    props.messages.filter(
-      (message) =>
-        message.type === "user" ||
-        message.type === "assistant" ||
-        message.type === "compaction" ||
-        message.type === "shell",
+    props.messages.filter((message) =>
+      message.type === "idle" ? message.outcome === "failed" : true,
     )
 
   const blocks = createMemo<readonly ChatBlock[]>(() => {
@@ -855,6 +1037,16 @@ export const Chat = (props: ChatProps) => {
       if (message.type === "user") result.push({ kind: "user", message })
       else if (message.type === "shell") result.push({ kind: "shell", message })
       else if (message.type === "compaction") result.push({ kind: "compaction", message })
+      else if (
+        message.type === "agent-switched" ||
+        message.type === "model-switched" ||
+        message.type === "location-switched"
+      ) {
+        result.push({ kind: "notice", message })
+      } else if (message.type === "skill") result.push({ kind: "skill", message })
+      else if (message.type === "system" || message.type === "synthetic") {
+        result.push({ kind: "plain", message })
+      } else if (message.type === "idle") result.push({ kind: "idle", message })
     }
     flush()
     return result
@@ -888,6 +1080,22 @@ export const Chat = (props: ChatProps) => {
               const value = block()
               return value.kind === "compaction" ? value : undefined
             }
+            const notice = () => {
+              const value = block()
+              return value.kind === "notice" ? value : undefined
+            }
+            const skill = () => {
+              const value = block()
+              return value.kind === "skill" ? value : undefined
+            }
+            const plain = () => {
+              const value = block()
+              return value.kind === "plain" ? value : undefined
+            }
+            const idle = () => {
+              const value = block()
+              return value.kind === "idle" ? value : undefined
+            }
             return (
               <Switch>
                 <Match when={user()}>
@@ -907,6 +1115,30 @@ export const Chat = (props: ChatProps) => {
                 </Match>
                 <Match when={compaction()}>
                   {(value) => <CompactionCard message={value().message} />}
+                </Match>
+                <Match when={notice()}>
+                  {(value) => <NoticeLine message={value().message} />}
+                </Match>
+                <Match when={skill()}>
+                  {(value) => (
+                    <MetaCard
+                      title="技能"
+                      hint={value().message.name}
+                      text={value().message.text}
+                    />
+                  )}
+                </Match>
+                <Match when={plain()}>
+                  {(value) => (
+                    <MetaCard
+                      title={value().message.type === "system" ? "系统消息" : "注入上下文"}
+                      hint={value().message.description}
+                      text={value().message.text}
+                    />
+                  )}
+                </Match>
+                <Match when={idle()}>
+                  {(value) => <IdleLine message={value().message} />}
                 </Match>
               </Switch>
             )
