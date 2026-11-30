@@ -363,6 +363,11 @@ export const ModelPicker = (props: ModelPickerProps) => {
       >
         <Show when={view() === "models"}>
           <header class="model-modal__head">
+            <strong>选择模型</strong>
+            <span class="grow" />
+            <button class="model-manage" onClick={() => setView("manage")}>模型管理</button>
+          </header>
+          <div class="model-modal__toolbar">
             <label class="model-search">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="11" cy="11" r="6.2" />
@@ -377,8 +382,7 @@ export const ModelPicker = (props: ModelPickerProps) => {
                 spellcheck={false}
               />
             </label>
-            <button class="model-manage" onClick={() => setView("manage")}>模型管理</button>
-          </header>
+          </div>
         </Show>
 
         <Show when={view() === "manage"}>
@@ -390,7 +394,7 @@ export const ModelPicker = (props: ModelPickerProps) => {
             <span class="grow" />
           </header>
           <div class="model-modal__toolbar">
-            <label class="model-search manage-search">
+            <label class="model-search">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="11" cy="11" r="6.2" />
                 <path d="m16 16 4 4" />
@@ -422,17 +426,13 @@ export const ModelPicker = (props: ModelPickerProps) => {
               <svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" /></svg>
             </button>
             <strong>选择模型</strong>
+            <span class="model-modal__hint">
+              {providerName(props.catalog, keyProvider() ?? "")}
+            </span>
             <span class="grow" />
           </header>
-          <div class="model-modal__toolbar pick-model__bar">
-            <div class="key-provider">
-              <ProviderLogo id={keyProvider() ?? ""} size={28} />
-              <span>
-                <strong>{providerName(props.catalog, keyProvider() ?? "")}</strong>
-                <small>{providerIntegrationID(props.catalog, keyProvider() ?? "")}</small>
-              </span>
-            </div>
-            <Show when={keyModels().length > 0}>
+          <Show when={keyModels().length > 0}>
+            <div class="model-modal__toolbar">
               <label class="model-search">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="11" cy="11" r="6.2" />
@@ -447,8 +447,8 @@ export const ModelPicker = (props: ModelPickerProps) => {
                   spellcheck={false}
                 />
               </label>
-            </Show>
-          </div>
+            </div>
+          </Show>
         </Show>
 
         <Show when={view() === "pick-variant"}>
