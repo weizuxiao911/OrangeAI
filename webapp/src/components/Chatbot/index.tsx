@@ -3648,14 +3648,14 @@ export const Chatbot = (props: ChatbotProps) => {
               <div class="composer__tools">
                 <button
                   class="context-button context-button--project"
-                  title={selectedProject()?.label ?? "请选择项目"}
+                  title={selectedProject()?.label ?? "选择项目"}
                   onClick={() => openProjectPicker()}
                   aria-haspopup="dialog"
                 >
                   <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M4 17.5V8.8c0-.7.6-1.3 1.3-1.3h4.1l1.7 1.7h7.6c.7 0 1.3.6 1.3 1.3v7c0 .7-.6 1.3-1.3 1.3H5.3c-.7 0-1.3-.6-1.3-1.3Z" />
                   </svg>
-                  <span>{selectedProject()?.label ?? "请选择项目"}</span>
+                  <span>{selectedProject()?.label ?? "选择项目"}</span>
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
                 <button class="context-button" title={selectedAgent()?.name ?? "召唤专家"} onClick={openAgentPicker} aria-haspopup="dialog">
