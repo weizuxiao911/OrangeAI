@@ -435,6 +435,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const [agents, setAgents] = createSignal<readonly AgentChoice[]>([])
   const [selectedProject, setSelectedProject] = createSignal<ProjectChoice | null>(null)
   const [selectedAgent, setSelectedAgent] = createSignal<AgentChoice | null>(null)
+  const [jumpVisible, setJumpVisible] = createSignal(false)
   const [projectOpen, setProjectOpen] = createSignal(false)
   const [activePanel, setActivePanel] = createSignal<SidebarPanel>("chat")
   const [agentOpen, setAgentOpen] = createSignal(false)
@@ -737,6 +738,8 @@ export const Chatbot = (props: ChatbotProps) => {
   let overscroll = 0
   let bounceVelocity = 0
   let stickToBottom = true
+  let jumpingToLatest = false
+  let jumpTimer: number | undefined
 
   // The composer textarea has a fixed max height and scrolls internally. A
   // controlled value update can reset scrollTop, so explicitly follow the
@@ -1182,6 +1185,7 @@ export const Chatbot = (props: ChatbotProps) => {
       savePreference(PROJECT_STORAGE_KEY, context.id)
     }
     stickToBottom = true
+    setJumpVisible(false)
     if (previousSessionID !== undefined && previousSessionID !== info.id) {
       // Workbench state is scoped to the session. An agent-opened directory
       // must never leak into the next session, otherwise the header shows the
@@ -1605,9 +1609,26 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const onChatScroll = () => {
-    if (!scrollEl || autoScrolling) return
+    if (!scrollEl || autoScrolling || jumpingToLatest) return
     stickToBottom =
       scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 56
+    setJumpVisible(!stickToBottom)
+  }
+
+  /** 一键回到最新消息：抢回自动跟随并平滑滚到底。 */
+  const jumpToLatest = () => {
+    if (!scrollEl) return
+    stickToBottom = true
+    autoScrolling = false
+    window.clearTimeout(autoScrollTimer)
+    window.cancelAnimationFrame(scrollFrame ?? 0)
+    jumpingToLatest = true
+    setJumpVisible(false)
+    scrollEl.scrollTo({ top: scrollEl.scrollHeight, behavior: "smooth" })
+    window.clearTimeout(jumpTimer)
+    jumpTimer = window.setTimeout(() => {
+      jumpingToLatest = false
+    }, 520)
   }
 
   const releaseBounce = () => {
@@ -1850,6 +1871,7 @@ export const Chatbot = (props: ChatbotProps) => {
       time: { created: item.time?.created ?? Date.now() },
     }
     stickToBottom = true
+    setJumpVisible(false)
     setMessages((current) =>
       current.some((m) => m.id === message.id) ? current : [...current, message],
     )
@@ -2121,6 +2143,7 @@ export const Chatbot = (props: ChatbotProps) => {
 
   const newSession = () => {
     stickToBottom = true
+    setJumpVisible(false)
     writeSessionURL(undefined)
     setActivePanel("chat")
     setApiDirectory(selectedProject()?.canonical)
@@ -3299,6 +3322,7 @@ export const Chatbot = (props: ChatbotProps) => {
             </Show>
           }
         >
+          <div class="chat-pane">
           <div
             class="chat-scroll"
             ref={scrollEl}
@@ -3327,6 +3351,21 @@ export const Chatbot = (props: ChatbotProps) => {
               }
               onRevert={(id) => void revertTo(id)}
             />
+          </div>
+          <Show when={jumpVisible()}>
+            <button
+              type="button"
+              class="jump-latest"
+              onClick={jumpToLatest}
+              aria-label="回到最新消息"
+              title="回到最新消息"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 5v13" />
+                <path d="m6 11.5 6 6 6-6" />
+              </svg>
+            </button>
+          </Show>
           </div>
 
           <Show when={session()}>
