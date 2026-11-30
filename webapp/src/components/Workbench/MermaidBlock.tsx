@@ -1,10 +1,17 @@
-import { Show, createEffect, createSignal, onCleanup } from "solid-js"
+import { Match, Switch, createEffect, createSignal, onCleanup } from "solid-js"
 
 export interface MermaidBlockProps {
   readonly code: string
+  readonly streaming?: boolean
 }
 
 let initialized = false
+// Mermaid keeps parser/rendering state on the module singleton, so concurrent
+// render() calls make diagrams flicker between "syntax error" and a real SVG.
+// Serialize every render through one queue.
+let queue: Promise<unknown> = Promise.resolve()
+const svgCache = new Map<string, string>()
+const errorCache = new Map<string, string>()
 
 const renderer = async () => {
   const mermaid = (await import("mermaid")).default
@@ -20,29 +27,91 @@ const renderer = async () => {
   return mermaid
 }
 
+const enqueue = <T,>(task: () => Promise<T>): Promise<T> => {
+  const run = queue.then(task, task)
+  queue = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
+}
+
 export const MermaidBlock = (props: MermaidBlockProps) => {
-  const [svg, setSvg] = createSignal("")
-  const [error, setError] = createSignal("")
+  const initialKey = props.code.trim()
+  const [svg, setSvg] = createSignal(svgCache.get(initialKey) ?? "")
+  const [error, setError] = createSignal(
+    svgCache.has(initialKey) ? "" : (errorCache.get(initialKey) ?? ""),
+  )
+  const [pending, setPending] = createSignal(
+    initialKey.length > 0 && !svgCache.has(initialKey) && !errorCache.has(initialKey),
+  )
+  let first = true
+  let lastKey = ""
+  let wasStreaming = false
   let version = 0
 
   createEffect(() => {
-    const code = props.code
+    const key = props.code.trim()
+    const streaming = props.streaming === true
+    const retry = wasStreaming && !streaming
+    const changed = first || key !== lastKey || retry
+    first = false
+    lastKey = key
+    wasStreaming = streaming
+    if (!changed) return
+
+    if (key.length === 0) {
+      setSvg("")
+      setError("")
+      setPending(false)
+      return
+    }
+    const cached = svgCache.get(key)
+    if (cached) {
+      setSvg(cached)
+      setError("")
+      setPending(false)
+      return
+    }
+
     const current = ++version
     setSvg("")
-    setError("")
-    if (code.trim().length === 0) return
-    void (async () => {
+    setError(errorCache.get(key) ?? "")
+    setPending(true)
+    void enqueue(async () => {
       try {
         const mermaid = await renderer()
-        const id = `mermaid-${crypto.randomUUID()}`
-        const result = await mermaid.render(id, code)
+        // A previous instance may have rendered the same source while queued.
+        const late = svgCache.get(key)
+        if (late) {
+          if (version === current) {
+            setSvg(late)
+            setError("")
+            setPending(false)
+          }
+          return
+        }
+        const result = await mermaid.render(`mermaid-${crypto.randomUUID()}`, key)
         if (version !== current) return
+        svgCache.set(key, result.svg)
+        errorCache.delete(key)
         setSvg(result.svg)
+        setError("")
+        setPending(false)
       } catch (cause) {
         if (version !== current) return
-        setError(cause instanceof Error ? cause.message : "Mermaid 渲染失败")
+        // Streaming chat sees half-written fences; keep the skeleton and retry
+        // once the block is complete instead of flashing a syntax error.
+        if (streaming) {
+          setPending(false)
+          return
+        }
+        const message = cause instanceof Error ? cause.message : "Mermaid 渲染失败"
+        errorCache.set(key, message)
+        setError(message)
+        setPending(false)
       }
-    })()
+    })
   })
 
   onCleanup(() => {
@@ -50,20 +119,33 @@ export const MermaidBlock = (props: MermaidBlockProps) => {
   })
 
   return (
-    <Show
-      when={svg().length > 0}
+    <Switch
       fallback={
+        <div class="md-mermaid md-mermaid--loading" role="status" aria-label="正在渲染图表">
+          <span />
+          <span />
+          <span />
+        </div>
+      }
+    >
+      <Match when={svg().length > 0}>
+        <div class="md-mermaid" innerHTML={svg()} />
+      </Match>
+      <Match when={error().length > 0}>
         <div class="md-mermaid">
-          <Show when={error().length > 0}>
-            <div class="md-mermaid__error">{error()}</div>
-          </Show>
+          <div class="md-mermaid__error">{error()}</div>
           <pre>
             <code>{props.code}</code>
           </pre>
         </div>
-      }
-    >
-      <div class="md-mermaid" innerHTML={svg()} />
-    </Show>
+      </Match>
+      <Match when={!pending()}>
+        <div class="md-mermaid">
+          <pre>
+            <code>{props.code}</code>
+          </pre>
+        </div>
+      </Match>
+    </Switch>
   )
 }

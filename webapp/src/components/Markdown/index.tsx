@@ -18,6 +18,8 @@ interface MarkdownProps {
   readonly streaming?: boolean
   /** Show a blinking caret while this block is still being written. */
   readonly cursor?: boolean
+  /** Render the whole document at once (file previews) instead of typing it out. */
+  readonly instant?: boolean
   /** Extensible fenced blocks, e.g. ```a2ui. Lets the app mount custom components. */
   readonly renderers?: Readonly<Record<string, MarkdownRenderer>>
 }
@@ -393,9 +395,12 @@ export const Markdown = (props: MarkdownProps) => {
 
   createEffect(() => {
     target = props.text
-    if (target.length < current.length) {
+    if (props.instant === true || target.length < current.length) {
+      if (timer !== undefined) window.clearTimeout(timer)
+      timer = undefined
       current = target
       setShown(current)
+      return
     }
     start()
   })

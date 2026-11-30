@@ -158,7 +158,9 @@ const schedule = (run: () => void): void => {
 }
 
 const markdownRenderers = {
-  mermaid: (props: MarkdownRendererProps) => <MermaidBlock code={props.code} />,
+  mermaid: (props: MarkdownRendererProps) => (
+    <MermaidBlock code={props.code} streaming={props.streaming} />
+  ),
 }
 
 const FolderIcon = () => (
@@ -944,7 +946,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                       </Show>
                       <Show when={kind() === "markdown"}>
                         <div class="file-workbench__markdown">
-                          <Markdown text={preview()} renderers={markdownRenderers} />
+                          <Markdown text={preview()} renderers={markdownRenderers} instant />
                         </div>
                       </Show>
                       <Show when={kind() === "mdx"}>

@@ -779,3 +779,45 @@
   color: #a23f2f;
   font-size: 10.5px;
 }
+
+.md-mermaid--loading {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 26px 16px;
+  background: linear-gradient(
+    100deg,
+    rgba(255, 252, 247, 0.5) 20%,
+    rgba(255, 244, 232, 0.85) 40%,
+    rgba(255, 252, 247, 0.5) 60%
+  );
+  background-size: 220% 100%;
+  animation: md-mermaid-shimmer 1.35s ease-in-out infinite;
+}
+
+.md-mermaid--loading span {
+  display: block;
+  width: min(320px, 72%);
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(224, 119, 30, 0.12);
+}
+
+.md-mermaid--loading span:nth-child(1) {
+  width: min(180px, 44%);
+  height: 12px;
+  background: rgba(224, 119, 30, 0.16);
+}
+
+.md-mermaid--loading span:nth-child(3) {
+  width: min(260px, 60%);
+}
+
+@keyframes md-mermaid-shimmer {
+  0% {
+    background-position: 130% 0;
+  }
+  100% {
+    background-position: -30% 0;
+  }
+}
