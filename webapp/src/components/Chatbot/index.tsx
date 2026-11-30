@@ -1,0 +1,3570 @@
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js"
+import type {
+  CommandInfo,
+  FormInfo,
+  ModelInfo,
+  PermissionRequest,
+  SessionInfo,
+  SessionInboxInfo,
+  SessionMessageInfo,
+  SkillInfo,
+} from "@opencode/client"
+import { ApiError, api, setApiDirectory, subscribeEvents, type PromptInboxUser, type ServerEvent } from "../../services/api"
+import { clearAttachments, loadAttachments, saveAttachments } from "../../services/attachmentStore"
+import { Chat, openImagePreview } from "./Chat"
+import { Mdx } from "./Mdx"
+import { ChoiceModal, type ChoiceItem } from "./ChoiceModal"
+import { AgentModal } from "./AgentModal"
+import { Capabilities } from "../Capabilities"
+import { DynamicRequests } from "./DynamicRequests"
+import { ModelPicker, ProviderLogo } from "./ModelPicker"
+import { SessionHistory } from "../SessionHistory"
+import { SettingsModal } from "../SettingsModal"
+import { Sidebar, type SidebarPanel, type SidebarProject } from "../Sidebar"
+import { SessionViewSwitcher } from "../SessionViewSwitcher"
+import { Workbench } from "../Workbench"
+import { TaskWelcome } from "../TaskCenter/TaskWelcome"
+import { Welcome } from "../Welcome"
+import { PanelHost } from "../PanelHost"
+import { ProjectCreateModal } from "../ProjectCreateModal"
+import { applyStreamEvent } from "../../services/stream"
+import { loadRuntimeInfo } from "../../services/runtimeInfo"
+import { loadTaskCenterPreset, type TaskCenterPreset } from "../../services/taskCenter"
+import type { AutomationInfo } from "../../services/automation"
+import {
+  clearSessionAsking,
+  markSessionAsking,
+  reconcileSessionStatuses,
+  recordSessionEvent,
+  rememberChildSession,
+  restorePersistedSessionStatuses,
+  sessionStatusOf,
+  subscribeSessionStatus,
+  type SessionStatus,
+} from "../../services/sessionStatus"
+import { clearSessionUnread, markSessionUnread } from "../../services/sessionUnread"
+import {
+  isConfigRoute,
+  onSessionURLChange,
+  sessionFromLocation,
+  workbenchFromLocation,
+  writeConfigURL,
+  writeSessionURL,
+  writeWorkbenchHash,
+} from "../../services/route"
+import { handleAgentEvent, reportInteraction, type UIActions } from "../../services/agentBridge"
+import { requestCapture } from "../../services/capture"
+import type { FileRequest } from "../Workbench/FileWorkbench"
+import "./Chatbot.css"
+
+const CONFIG_AGENT = "配置管理"
+const CONFIG_TITLE = "应用配置管理"
+/** 内置用途的 agent（SDK 自带 + 应用预置），不给用户在「召唤专家」里选择：
+ *  - SDK 自带：general/explore/compaction/title/summary/build/plan
+ *  - 应用预置：AI助手（默认兜底）、任务管理/任务执行（定时任务）、配置管理（配置入口）
+ * 这些通过各自的功能入口使用，不作为可召唤的业务专家。 */
+const SDK_BUILTIN_AGENTS = new Set([
+  "general", "explore", "compaction", "title", "summary", "build", "plan",
+  "AI助手", "任务管理", "任务执行", "配置管理",
+])
+import {
+  loadCatalog,
+  modelName,
+  modelRef,
+  type Catalog,
+} from "../../services/catalog"
+
+export interface ChatbotProps {
+  readonly placeholder?: string
+  /** 空态内容：Markdown/MDX 文本，或外部已编译的 MDX 节点。 */
+  readonly empty?: string | JSX.Element
+  readonly onToast?: (message: string) => void
+  readonly onSessionChange?: (session: SessionInfo | null) => void
+  readonly onSessionsChange?: (sessions: readonly SessionInfo[]) => void
+  readonly onExit?: () => void
+}
+
+const emptyCatalog: Catalog = {
+  status: "loading",
+  models: [],
+  providers: [],
+  integrations: [],
+  defaultModel: null,
+}
+
+interface ProjectChoice {
+  readonly id: string
+  readonly canonical: string
+  readonly label: string
+  readonly vcs?: string | undefined
+  readonly created: number
+  readonly updated: number
+}
+
+interface AgentChoice {
+  readonly id: string
+  readonly name: string
+  readonly description?: string
+  readonly mode: "subagent" | "primary" | "all"
+}
+
+interface PaletteCommand {
+  readonly name: string
+  readonly aliases?: readonly string[]
+  readonly description: string
+  readonly detail?: string
+  readonly builtin?: boolean
+  readonly run: () => void
+}
+
+interface MentionItem {
+  readonly kind: "agent" | "file" | "skill"
+  readonly id: string
+  readonly label: string
+  readonly detail?: string
+  readonly value: string
+  readonly uri?: string
+}
+
+interface ComposerAttachment {
+  readonly id: string
+  readonly name: string
+  readonly mime: string
+  readonly size: number
+  readonly uri: string
+  readonly token: string
+}
+
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+
+const attachmentName = (file: File): string => {
+  if (file.name.length > 0) return file.name
+  const extension = file.type.split("/")[1]?.replace("jpeg", "jpg") ?? "bin"
+  return `粘贴的图片.${extension}`
+}
+
+const readAttachment = (file: File): Promise<ComposerAttachment | null> =>
+  new Promise((resolve) => {
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      resolve(null)
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        resolve(null)
+        return
+      }
+      resolve({
+        id: crypto.randomUUID(),
+        name: attachmentName(file),
+        mime: file.type || "application/octet-stream",
+        size: file.size,
+        uri: reader.result,
+        token: "",
+      })
+    }
+    reader.onerror = () => resolve(null)
+    reader.readAsDataURL(file)
+  })
+
+const labelAttachments = (
+  files: readonly ComposerAttachment[],
+): readonly ComposerAttachment[] => {
+  let image = 0
+  let other = 0
+  return files.map((file) => ({
+    ...file,
+    token: file.mime.startsWith("image/") ? `[Image ${++image}]` : `[File ${++other}]`,
+  }))
+}
+
+const ensureAttachmentTokens = (
+  text: string,
+  files: readonly ComposerAttachment[],
+): string => {
+  const missing = files.filter((file) => file.token.length > 0 && !text.includes(file.token))
+  if (missing.length === 0) return text
+  return [text.trimEnd(), ...missing.map((file) => file.token)].filter(Boolean).join("\n\n")
+}
+
+const attachmentBase64 = (uri: string): string => {
+  const comma = uri.indexOf(",")
+  return uri.startsWith("data:") && comma >= 0 ? uri.slice(comma + 1) : ""
+}
+
+const projectLabel = (canonical: string): string =>
+  canonical.split("/").filter(Boolean).pop() ?? canonical
+
+const MODEL_STORAGE_KEY = "chengzi.model.v1"
+const AGENT_STORAGE_KEY = "chengzi.agent.v1"
+const PROJECT_STORAGE_KEY = "chengzi.project.v1"
+const HIDDEN_PROJECTS_KEY = "chengzi.projects.hidden.v1"
+const PROMPT_HISTORY_KEY = "chengzi.prompts.v1"
+const DRAFTS_KEY = "chengzi.drafts.v1"
+const NEW_SESSION_KEY = "__new__"
+
+const readHiddenProjects = (): readonly string[] => {
+  try {
+    const raw = localStorage.getItem(HIDDEN_PROJECTS_KEY)
+    const parsed = raw ? (JSON.parse(raw) as unknown) : []
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : []
+  } catch {
+    return []
+  }
+}
+
+const writeHiddenProjects = (ids: readonly string[]): void => {
+  try {
+    localStorage.setItem(HIDDEN_PROJECTS_KEY, JSON.stringify(ids))
+  } catch {
+    // Hiding a project is best-effort.
+  }
+}
+
+const readDrafts = (): Record<string, string> => {
+  try {
+    const raw = localStorage.getItem(DRAFTS_KEY)
+    const parsed = raw ? (JSON.parse(raw) as unknown) : undefined
+    if (typeof parsed !== "object" || parsed === null) return {}
+    const out: Record<string, string> = {}
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value === "string") out[key] = value
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+const writeDrafts = (drafts: Record<string, string>): void => {
+  try {
+    const entries = Object.entries(drafts).filter(([, value]) => value.length > 0).slice(-100)
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify(Object.fromEntries(entries)))
+  } catch {
+    // Draft persistence is best-effort.
+  }
+}
+
+const readPromptHistory = (): string[] => {
+  try {
+    const raw = localStorage.getItem(PROMPT_HISTORY_KEY)
+    const parsed = raw ? (JSON.parse(raw) as unknown) : undefined
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string").slice(0, 50)
+      : []
+  } catch {
+    return []
+  }
+}
+
+const writePromptHistory = (items: readonly string[]): void => {
+  try {
+    localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(items.slice(0, 50)))
+  } catch {
+    // Prompt history is a convenience; storage may be unavailable.
+  }
+}
+
+const readSavedModel = (): { id: string; providerID: string; variant?: string } | null => {
+  try {
+    const raw = localStorage.getItem(MODEL_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { id?: unknown; providerID?: unknown; variant?: unknown }
+    if (typeof parsed.id !== "string" || typeof parsed.providerID !== "string") return null
+    return {
+      id: parsed.id,
+      providerID: parsed.providerID,
+      ...(typeof parsed.variant === "string" && parsed.variant.length > 0
+        ? { variant: parsed.variant }
+        : {}),
+    }
+  } catch {
+    return null
+  }
+}
+
+const saveModel = (model: ModelInfo, variant?: string): void => {
+  try {
+    localStorage.setItem(
+      MODEL_STORAGE_KEY,
+      JSON.stringify({
+        id: model.modelID ?? model.id,
+        providerID: model.providerID,
+        ...(variant ? { variant } : {}),
+      }),
+    )
+  } catch {
+    // Storage can be unavailable in private mode; keep the in-memory choice.
+  }
+}
+
+const readPreference = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+const savePreference = (key: string, value: string | null): void => {
+  try {
+    if (value) localStorage.setItem(key, value)
+    else localStorage.removeItem(key)
+  } catch {
+    // Preferences are best-effort.
+  }
+}
+
+const sessionTimeLabel = (value: number | undefined): string => {
+  if (!value) return ""
+  const date = new Date(value)
+  const now = new Date()
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  if (sameDay) {
+    return date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
+  }
+  return date.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })
+}
+
+const matchesModel = (model: ModelInfo, ref: { id: string; providerID: string }): boolean =>
+  model.providerID === ref.providerID && (model.modelID ?? model.id) === ref.id
+
+const mergeMessages = (
+  current: readonly SessionMessageInfo[],
+  next: readonly SessionMessageInfo[],
+): readonly SessionMessageInfo[] => {
+  // 服务端快照可能还没包含刚投递的用户消息（inbox item 先返回、message 稍后落库）。
+  // 按 id 保留快照里没有的用户消息，避免刚发的内容闪一下就消失；一旦快照包含
+  // 同 id 消息，就只用服务端版本。
+  const nextIDs = new Set(next.map((message) => message.id))
+  const pending = current.filter(
+    (message) =>
+      !nextIDs.has(message.id) &&
+      (message.id.startsWith("local-") || message.type === "user"),
+  )
+  return [...pending, ...next].sort(
+    (left, right) => (left.time?.created ?? 0) - (right.time?.created ?? 0),
+  )
+}
+const isMissingSession = (error: unknown): boolean => {
+  if (error instanceof ApiError) {
+    const body = error.body
+    const tag =
+      typeof body === "object" && body !== null && "_tag" in body
+        ? String((body as { _tag?: unknown })._tag)
+        : ""
+    return error.status === 404 && (tag === "SessionNotFoundError" || /Session not found/i.test(error.message))
+  }
+  return error instanceof Error && /Session not found/i.test(error.message)
+}
+
+const friendlyError = (error: unknown, fallback: string): string => {
+  if (error instanceof ApiError) {
+    const body = error.body
+    const tag =
+      typeof body === "object" && body !== null && "_tag" in body
+        ? String((body as { _tag?: unknown })._tag)
+        : ""
+    if (isMissingSession(error)) return "这个会话已经不在了，可能已被删除或移动。"
+    if (error.status === 404) return "内容不存在，可能已被删除或移动。"
+    if (error.status === 401 || error.status === 403) return "没有权限执行这个操作。"
+    if (error.status >= 500) return "本地服务暂时不可用，请稍后再试。"
+    if (tag.length > 0 && error.message.length === 0) return fallback
+  }
+  if (error instanceof Error) {
+    const message = error.message.trim()
+    if (/Session not found/i.test(message)) return "这个会话已经不在了，可能已被删除或移动。"
+    if (/Failed to fetch|NetworkError|ECONNREFUSED|fetch failed/i.test(message)) {
+      return "无法连接本地服务，请稍后重试。"
+    }
+    if (
+      message.length > 0 &&
+      message.length < 220 &&
+      !message.includes("\n") &&
+      !/(ses_|aut_|prt_|msg_|err_)/i.test(message)
+    ) {
+      return message
+    }
+  }
+  return fallback
+}
+
+
+export const Chatbot = (props: ChatbotProps) => {
+  const [catalog, setCatalog] = createSignal<Catalog>(emptyCatalog)
+  const [selected, setSelected] = createSignal<ModelInfo | null>(null)
+  const [selectedVariant, setSelectedVariant] = createSignal<string | undefined>(undefined)
+  const [modelsOpen, setModelsOpen] = createSignal(false)
+  const [projects, setProjects] = createSignal<readonly ProjectChoice[]>([])
+  const [workspace, setWorkspace] = createSignal<string | undefined>(undefined)
+  const [hiddenProjects, setHiddenProjects] = createSignal<readonly string[]>(readHiddenProjects())
+  const projectLabelFor = (directory: string): string => {
+    const root = workspace()
+    if (root !== undefined && directory.startsWith(`${root}/`)) {
+      const name = directory.slice(root.length + 1)
+      const match = /^ws-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(name)
+      if (match) {
+        return `工作区 · ${Number(match[2])}月${Number(match[3])}日 ${match[4]}:${match[5]}`
+      }
+    }
+    return projectLabel(directory)
+  }
+  const visibleProjects = createMemo(() =>
+    projects().filter((project) => !hiddenProjects().includes(project.id)),
+  )
+  const [agents, setAgents] = createSignal<readonly AgentChoice[]>([])
+  const [selectedProject, setSelectedProject] = createSignal<ProjectChoice | null>(null)
+  const [selectedAgent, setSelectedAgent] = createSignal<AgentChoice | null>(null)
+  const [projectOpen, setProjectOpen] = createSignal(false)
+  const [activePanel, setActivePanel] = createSignal<SidebarPanel>("chat")
+  const [agentOpen, setAgentOpen] = createSignal(false)
+  const [variantOpen, setVariantOpen] = createSignal(false)
+  const [sessionOpen, setSessionOpen] = createSignal(false)
+  const [showArchived, setShowArchived] = createSignal(false)
+  const [settingsOpen, setSettingsOpen] = createSignal(false)
+  const [settingsTab, setSettingsTab] = createSignal<
+    "mcp" | "skills" | "agents" | "permissions" | "plugins"
+  >("mcp")
+  const [titleEditing, setTitleEditing] = createSignal(false)
+  const [titleDraft, setTitleDraft] = createSignal("")
+  const [session, setSession] = createSignal<SessionInfo | null>(null)
+  // 配置页专用会话的快照：进入配置页时保存日常会话，离开时恢复。
+  let dailySessionSnapshot: SessionInfo | null = null
+  const [configSession, setConfigSession] = createSignal<SessionInfo | null>(null)
+  const [messages, setMessages] = createSignal<readonly SessionMessageInfo[]>([])
+  const [inbox, setInbox] = createSignal<readonly SessionInboxInfo[]>([])
+  const [permissions, setPermissions] = createSignal<readonly PermissionRequest[]>([])
+  const [forms, setForms] = createSignal<readonly FormInfo[]>([])
+  const [sending, setSending] = createSignal(false)
+  const [interruptArmed, setInterruptArmed] = createSignal(false)
+  let interruptTimer: number | undefined
+  const disarmInterrupt = () => {
+    window.clearTimeout(interruptTimer)
+    interruptTimer = undefined
+    setInterruptArmed(false)
+  }
+  const [draft, setDraft] = createSignal("")
+  const [promptHistory, setPromptHistory] = createSignal<string[]>(readPromptHistory())
+  const [drafts, setDrafts] = createSignal<Record<string, string>>(readDrafts())
+  let historyCursor = -1
+  const [toastText, setToastText] = createSignal("")
+  const [toastClosing, setToastClosing] = createSignal(false)
+  const [toastCopied, setToastCopied] = createSignal(false)
+  const [commands, setCommands] = createSignal<readonly CommandInfo[]>([])
+  const [sessions, setSessions] = createSignal<readonly SessionInfo[]>([])
+  const [sessionsLoading, setSessionsLoading] = createSignal(false)
+  const [taskPreset, setTaskPreset] = createSignal<TaskCenterPreset | null>(null)
+  const [children, setChildren] = createSignal<readonly SessionInfo[]>([])
+  const [statusTick, setStatusTick] = createSignal(0)
+  const [runStartedAt, setRunStartedAt] = createSignal<number | null>(null)
+  const [clock, setClock] = createSignal(Date.now())
+  createEffect(() => {
+    props.onSessionChange?.(session())
+  })
+  createEffect(() => {
+    props.onSessionsChange?.(sessions())
+  })
+  // 浏览器标签页跟随当前项目工作区，不拼接产品后缀。
+  createEffect(() => {
+    const label = selectedProject()?.label?.trim() ?? ""
+    document.title = label.length > 0 ? label : "橙子 AI"
+  })
+  // 输入框状态按会话隔离：草稿在 drafts，附件在 attachmentDrafts。
+  const [attachmentDrafts, setAttachmentDrafts] = createSignal<
+    Record<string, readonly ComposerAttachment[]>
+  >({})
+  const attachmentKey = () => session()?.id ?? NEW_SESSION_KEY
+  const attachments = (): readonly ComposerAttachment[] =>
+    attachmentDrafts()[attachmentKey()] ?? []
+  const setAttachments = (next: readonly ComposerAttachment[]) => {
+    const key = attachmentKey()
+    setAttachmentDrafts((all) => ({ ...all, [key]: next }))
+    void saveAttachments(key, next)
+  }
+  const restoringAttachments = new Set<string>()
+  /** 回到某个会话时，从 IndexedDB 恢复该会话的附件（只恢复一次）。 */
+  const restoreAttachments = async (key: string): Promise<void> => {
+    if (attachmentDrafts()[key] !== undefined || restoringAttachments.has(key)) return
+    restoringAttachments.add(key)
+    const stored = await loadAttachments(key)
+    restoringAttachments.delete(key)
+    if (stored.length === 0) return
+    setAttachmentDrafts((all) =>
+      all[key] === undefined ? { ...all, [key]: stored } : all,
+    )
+  }
+  const [mentionOpen, setMentionOpen] = createSignal(false)
+  const [mentionQuery, setMentionQuery] = createSignal("")
+  const [mentionFiles, setMentionFiles] = createSignal<readonly MentionItem[]>([])
+  const [knownFiles, setKnownFiles] = createSignal<readonly MentionItem[]>([])
+  const [skills, setSkills] = createSignal<readonly SkillInfo[]>([])
+  const [mentionIndex, setMentionIndex] = createSignal(0)
+  const [commandIndex, setCommandIndex] = createSignal(0)
+  const [commandDismissed, setCommandDismissed] = createSignal(false)
+  const [modelsInitialView, setModelsInitialView] = createSignal<"models" | "manage">("models")
+  const ensureGitRepository = async (directory: string): Promise<void> => {
+    const shell = await api.createShell(
+      "if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo git-ok; else git init >/dev/null 2>&1 && echo git-init; fi",
+      directory,
+    )
+    let info = shell
+    const deadline = Date.now() + 15_000
+    while (info.status === "running" && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      info = await api.shellInfo(shell.id)
+    }
+    let output = ""
+    try {
+      output = (await api.shellOutput(shell.id)).output
+    } catch {
+      // The shell may have exited before output is readable.
+    }
+    await api.removeShell(shell.id).catch(() => undefined)
+    if (info.status !== "exited" || info.exit !== 0) {
+      throw new Error(output.trim() || "无法初始化 git 仓库")
+    }
+  }
+  const sidebarMedia = window.matchMedia("(max-width: 767px)")
+  const initialWorkbenchOpen = workbenchFromLocation()
+  const [sidebarOpen, setSidebarOpen] = createSignal(!sidebarMedia.matches && !initialWorkbenchOpen)
+  const [workbenchOpen, setWorkbenchOpen] = createSignal(initialWorkbenchOpen)
+  const [fileRequest, setFileRequest] = createSignal<FileRequest | undefined>(undefined)
+  // agent 打开工作区时可指定根目录；未指定时跟随当前会话目录。
+  const [workbenchDirectory, setWorkbenchDirectory] = createSignal<string | undefined>(undefined)
+  // 打开工作区前的侧栏状态；URL 直接带 #workbench 时默认收起侧栏。
+  let sidebarBeforeWorkbench = !sidebarMedia.matches
+  /** 依据 URL hash 同步工作区与左侧栏：打开工作区时收起侧栏，关闭时恢复。 */
+  const syncWorkbenchFromLocation = (): void => {
+    const open = workbenchFromLocation()
+    if (open === workbenchOpen()) return
+    if (open) {
+      sidebarBeforeWorkbench = sidebarOpen()
+      setSidebarOpen(false)
+    } else {
+      setSidebarOpen(sidebarBeforeWorkbench)
+    }
+    setWorkbenchOpen(open)
+  }
+  const toggleWorkbench = (): void => {
+    if (workbenchOpen()) {
+      setWorkbenchOpen(false)
+      writeWorkbenchHash(false)
+      setSidebarOpen(sidebarBeforeWorkbench)
+      return
+    }
+    sidebarBeforeWorkbench = sidebarOpen()
+    setSidebarOpen(false)
+    setWorkbenchOpen(true)
+    writeWorkbenchHash(true)
+  }
+  const showWorkbench = (): void => {
+    if (workbenchOpen()) return
+    sidebarBeforeWorkbench = sidebarOpen()
+    setSidebarOpen(false)
+    setWorkbenchOpen(true)
+    writeWorkbenchHash(true)
+  }
+
+  // Agent-driven UI actions, dispatched from official `rpc.chengzi-ui.command`
+  // SSE events. All calls run through the official RPC/SSE boundary only.
+  const uiActions: UIActions = {
+    openWorkbench: (_mode, directory) => {
+      // 只打开右侧工作区；左侧主区保持当前 chatbot（与侧栏「工作台」按钮一致）。
+      if (directory) {
+        setApiDirectory(directory)
+        setWorkbenchDirectory(directory)
+        const project = projects().find((item) => item.canonical === directory)
+        if (project) setSelectedProject(project)
+      } else {
+        setWorkbenchDirectory(session() ? sessionDirectory(session()!) : selectedProject()?.canonical)
+      }
+      showWorkbench()
+    },
+    openFile: (path, directory) => {
+      // 只打开右侧工作区并预览文件；左侧保持 chatbot。
+      if (directory) {
+        setApiDirectory(directory)
+        setWorkbenchDirectory(directory)
+        const project = projects().find((item) => item.canonical === directory)
+        if (project) setSelectedProject(project)
+      } else {
+        setWorkbenchDirectory(session() ? sessionDirectory(session()!) : selectedProject()?.canonical)
+      }
+      showWorkbench()
+      setFileRequest({ path, nonce: Date.now() })
+    },
+    openSession: (sessionID) => {
+      setActivePanel("chat")
+      const match = sessions().find((info) => info.id === sessionID)
+      if (match) void openSession(match)
+      else
+        api
+          .sessionInfo(sessionID)
+          .then((info) => void openSession(info))
+          .catch(() => toast("会话不存在"))
+    },
+    requestCapture,
+  }
+  const emptyContent = createMemo(() => {
+    const empty = props.empty
+    if (empty === undefined) return undefined
+    if (typeof empty === "string") {
+      if (empty.trim().length === 0) return undefined
+      return (
+        <div class="empty-state__content message__text">
+          <Mdx source={empty} />
+        </div>
+      )
+    }
+    return <div class="empty-state__content">{empty}</div>
+  })
+  onMount(() => {
+    const syncSidebar = (event: MediaQueryListEvent) => setSidebarOpen(!event.matches)
+    sidebarMedia.addEventListener("change", syncSidebar)
+    onCleanup(() => sidebarMedia.removeEventListener("change", syncSidebar))
+  })
+  let toastTimer: number | undefined
+  let toastExitTimer: number | undefined
+  let toastCopyTimer: number | undefined
+  let refreshTimer: number | undefined
+  let scrollEl: HTMLDivElement | undefined
+  let commandMenuEl: HTMLDivElement | undefined
+  let mentionMenuEl: HTMLDivElement | undefined
+  let sendTimer: number | undefined
+  let composerInput: HTMLTextAreaElement | undefined
+  let mentionTimer: number | undefined
+  let scrollFrame: number | undefined
+  let bounceFrame: number | undefined
+  let bounceTimer: number | undefined
+  let contentObserver: ResizeObserver | undefined
+  let autoScrollTimer: number | undefined
+  let autoScrolling = false
+  let overscroll = 0
+  let bounceVelocity = 0
+  let stickToBottom = true
+
+  const scheduleToastDismiss = () => {
+    window.clearTimeout(toastTimer)
+    window.clearTimeout(toastExitTimer)
+    toastTimer = window.setTimeout(() => {
+      setToastClosing(true)
+      toastExitTimer = window.setTimeout(() => {
+        setToastText("")
+        setToastClosing(false)
+        setToastCopied(false)
+      }, 180)
+    }, 2400)
+  }
+
+  const toast = (message: string) => {
+    if (props.onToast) {
+      props.onToast(message)
+      return
+    }
+    window.clearTimeout(toastTimer)
+    window.clearTimeout(toastExitTimer)
+    setToastClosing(false)
+    setToastCopied(false)
+    setToastText(message)
+    scheduleToastDismiss()
+  }
+
+  const copyToast = async (): Promise<void> => {
+    const message = toastText()
+    if (message.length === 0) return
+    const copied = () => {
+      setToastCopied(true)
+      window.clearTimeout(toastCopyTimer)
+      toastCopyTimer = window.setTimeout(() => setToastCopied(false), 1400)
+    }
+    try {
+      await navigator.clipboard.writeText(message)
+      copied()
+    } catch {
+      const area = document.createElement("textarea")
+      area.value = message
+      area.style.position = "fixed"
+      area.style.opacity = "0"
+      document.body.appendChild(area)
+      area.select()
+      try {
+        if (document.execCommand("copy")) copied()
+      } finally {
+        area.remove()
+      }
+    }
+  }
+
+  /* 首次进入：等模型与专家就绪，最短 500ms，然后让蒙层散开 */
+  const [bootVisible, setBootVisible] = createSignal(true)
+  const [bootDone, setBootDone] = createSignal(false)
+  const [bootLeaving, setBootLeaving] = createSignal(false)
+  const [bootMinElapsed, setBootMinElapsed] = createSignal(false)
+  const [bootForce, setBootForce] = createSignal(false)
+  const [agentsSettled, setAgentsSettled] = createSignal(false)
+  let bootScheduled = false
+  let bootFinishTimer: number | undefined
+  let bootFadeTimer: number | undefined
+
+  const bootLabel = createMemo(() => {
+    if (bootDone()) return "工作台已就绪"
+    if (!bootMinElapsed()) return "正在准备你的工作台"
+    return "正在载入模型与专家"
+  })
+
+  createEffect(() => {
+    if (bootScheduled || !bootVisible()) return
+    const forced = bootForce()
+    const minimumDone = bootMinElapsed()
+    const catalogReady = catalog().status !== "loading"
+    const agentsReady = agentsSettled()
+    if (!forced && !(catalogReady && agentsReady && minimumDone)) return
+    bootScheduled = true
+    setBootDone(true)
+    bootFinishTimer = window.setTimeout(() => {
+      setBootLeaving(true)
+      bootFadeTimer = window.setTimeout(() => setBootVisible(false), 780)
+    }, 340)
+  })
+
+  onCleanup(() => {
+    window.clearTimeout(bootFinishTimer)
+    window.clearTimeout(bootFadeTimer)
+  })
+
+  let catalogInFlight: Promise<void> | undefined
+  const refreshCatalog = async (): Promise<void> => {
+    if (catalogInFlight) return catalogInFlight
+    catalogInFlight = (async () => {
+      let next = await loadCatalog()
+      // A request issued while the embedded host is restarting can come back
+      // empty. Retry once, and never replace a good catalog with an empty one.
+      if (next.status === "error" || (next.status === "ready" && next.integrations.length === 0)) {
+        await new Promise((resolve) => window.setTimeout(resolve, 600))
+        next = await loadCatalog()
+      }
+      if (next.status === "error" && catalog().integrations.length > 0) {
+        toast(next.error ?? "模型目录加载失败")
+        return
+      }
+      if (next.status === "ready" && next.integrations.length === 0 && catalog().integrations.length > 0) {
+        return
+      }
+      setCatalog(next)
+      setSelected((current) => {
+        const saved = readSavedModel()
+        const candidates = [current, saved]
+        for (const candidate of candidates) {
+          if (!candidate) continue
+          const match = next.models.find((model) => matchesModel(model, candidate))
+          if (match) return match
+        }
+        return next.defaultModel ?? next.models[0] ?? null
+      })
+      const saved = readSavedModel()
+      if (saved?.variant) {
+        const match = next.models.find((model) => matchesModel(model, saved))
+        if (match?.variants.some((variant) => variant.id === saved.variant)) {
+          setSelectedVariant(saved.variant)
+        }
+      }
+    })().finally(() => {
+      catalogInFlight = undefined
+    })
+    return catalogInFlight
+  }
+
+  const openProjectPicker = (): void => {
+    setProjectOpen(true)
+  }
+
+  const openAgentPicker = (): void => {
+    setAgentOpen(true)
+  }
+
+  const summonAgent = (agentID: string): void => {
+    const agent = agents().find((entry) => entry.id === agentID)
+    if (!agent) {
+      toast("这个专家已经不在了")
+      void refreshAgents()
+      return
+    }
+    setSelectedAgent(agent)
+    savePreference(AGENT_STORAGE_KEY, agent.id)
+    setActivePanel("chat")
+    newSession()
+  }
+
+  const variantItems = (): ChoiceItem[] =>
+    (selected()?.variants ?? []).map((variant) => ({
+      id: variant.id,
+      label: variant.id,
+    }))
+
+  const sessionItems = (): ChoiceItem[] =>
+    sessions().map((info) => ({
+      id: info.id,
+      label: info.title ?? "未命名会话",
+      detail: [sessionTimeLabel(info.time.updated), info.agent].filter(Boolean).join(" · "),
+    }))
+
+  const refreshSession = async (sessionID?: string) => {
+    const id = sessionID ?? session()?.id
+    if (!id) return
+    const [nextMessages, nextPermissions, nextForms] = await Promise.all([
+      api.messages(id),
+      api.permissions(id).catch(() => []),
+      api.forms(id).catch(() => []),
+    ])
+    if (session()?.id !== id) return
+    setMessages((current) =>
+      mergeMessages(
+        current,
+        [...nextMessages.data].sort(
+          (left, right) => (left.time?.created ?? 0) - (right.time?.created ?? 0),
+        ),
+      ),
+    )
+    setPermissions(nextPermissions)
+    setForms(nextForms)
+    if (nextPermissions.length > 0 || nextForms.length > 0) markSessionAsking(id)
+    else clearSessionAsking(id)
+  }
+
+  const scheduleRefresh = () => {
+    window.clearTimeout(refreshTimer)
+    refreshTimer = window.setTimeout(() => void refreshSession(), 180)
+  }
+
+  const refreshInbox = async (sessionID?: string) => {
+    const id = sessionID ?? session()?.id
+    if (!id) return
+    try {
+      setInbox(await api.inbox(id))
+    } catch {
+      setInbox([])
+    }
+  }
+
+  let sessionsTimer: number | undefined
+  let childrenTimer: number | undefined
+  const refreshChildren = async (): Promise<void> => {
+    const current = session()
+    if (!current || current.parentID !== undefined) {
+      setChildren([])
+      return
+    }
+    try {
+      const list = await api.sessions({ parentID: current.id, limit: 50, archived: false })
+      for (const child of list) rememberChildSession(current.id, child.id)
+      setChildren(list)
+      reconcileSessionStatuses(list.map((item) => ({ id: item.id, time: item.time })))
+    } catch {
+      setChildren([])
+    }
+  }
+  const refreshSessions = async () => {
+    setSessionsLoading(true)
+    try {
+      // 一次全局查询即可覆盖所有项目；按项目逐个拉取会产生请求风暴。
+      const all = await api.sessions({ order: "desc", limit: 100, archived: showArchived() })
+      for (const info of all) {
+        if (info.parentID !== undefined) rememberChildSession(info.parentID, info.id)
+      }
+      const list = all
+        .filter((info) => info.parentID === undefined)
+        // 配置会话由配置页专属管理，不出现在「最近」列表。
+        .filter((info) => info.agent !== CONFIG_AGENT)
+        .sort((left, right) => (right.time.updated ?? 0) - (left.time.updated ?? 0))
+      setSessions(list)
+      reconcileSessionStatuses(all.map((item) => ({ id: item.id, time: item.time })))
+      // Child sessions are not in the recent list; refresh them alongside the
+      // parent so a newly spawned subagent shows up in the topbar switcher.
+      const current = session()
+      if (current && current.parentID === undefined) {
+        window.clearTimeout(childrenTimer)
+        childrenTimer = window.setTimeout(() => void refreshChildren(), 300)
+      }
+    } catch {
+      // Keep the previous list; the next session event will retry.
+    } finally {
+      setSessionsLoading(false)
+    }
+  }
+
+  const scheduleSessionsRefresh = () => {
+    window.clearTimeout(sessionsTimer)
+    sessionsTimer = window.setTimeout(() => void refreshSessions(), 500)
+  }
+
+  const refreshAgents = async (): Promise<void> => {
+    try {
+      let list = await api.agents()
+      // 冷 Location 首次查询可能返回空列表，SDK 随后会加载项目级配置。
+      if (list.length === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        list = await api.agents()
+      }
+      // 只列项目配置的专家；SDK 内置（general/explore/compaction/title/summary/
+      // build/plan）不出现在选择器里。hidden 的专家不显示但 SDK 仍可使用。
+      const visible = list.filter(
+        (agent) => !agent.hidden && !SDK_BUILTIN_AGENTS.has(agent.id),
+      )
+      const mapped = visible.map((agent) => ({
+        id: agent.id,
+        name: agent.name,
+        ...(agent.description ? { description: agent.description } : {}),
+        mode: agent.mode,
+      }))
+      setAgents(mapped)
+      const primary = mapped.filter(
+        (agent) => agent.mode === "primary" || agent.mode === "all",
+      )
+      const current = selectedAgent()
+      // 不再自动选默认专家：默认行为交给 opencode.json 的 default_agent +
+      // 全局 AGENTS.md（SDK 层兜底）。UI 仅在用户主动召唤时才显示专家。
+      if (current && !mapped.some((agent) => agent.id === current.id)) {
+        setSelectedAgent(null)
+        savePreference(AGENT_STORAGE_KEY, null)
+      }
+    } catch {
+      toast("专家列表加载失败")
+    } finally {
+      setAgentsSettled(true)
+    }
+  }
+
+  const refreshSkills = async (): Promise<void> => {
+    try {
+      let list = await api.skills()
+      // 冷 Location 首次查询可能只返回 SDK 内置技能，再取一次项目级技能。
+      if (!list.some((skill) => !String(skill.path ?? "").startsWith("skill://"))) {
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        list = await api.skills()
+      }
+      setSkills(list)
+    } catch {
+      setSkills([])
+    }
+  }
+
+  const refreshCommands = async (): Promise<void> => {
+    try {
+      setCommands(await api.commands())
+    } catch {
+      // Keep the previous command list.
+    }
+  }
+
+  let reloadedDirectory: string | undefined
+  /**
+   * 切换/创建项目后重载该项目生效的配置：专家、技能、命令、模型目录。
+   * 同一目录默认跳过；/reload 用 force 强制刷新。
+   */
+  const reloadProjectConfig = async (
+    directory: string | undefined,
+    force = false,
+  ): Promise<void> => {
+    if (!force && directory === reloadedDirectory) return
+    reloadedDirectory = directory
+    await Promise.allSettled([
+      refreshCatalog(),
+      refreshCommands(),
+      refreshAgents(),
+      refreshSkills(),
+    ])
+  }
+
+  const refreshProjects = async () => {
+    try {
+      const list = await api.projects()
+      const mapped = list.map((project) => ({
+        id: project.id,
+        canonical: project.canonical,
+        label: project.name ?? projectLabelFor(project.canonical),
+        created: project.time.created,
+        updated: project.time.updated,
+        ...(project.vcs === undefined ? {} : { vcs: project.vcs }),
+      }))
+      setProjects(mapped)
+      // 会话活跃时，选中的项目必须跟随会话的工作目录，不能被偏好恢复覆盖，
+      // 否则会出现「会话在 A 目录、composer 显示 B 项目」的不一致。
+      const current = session()
+      if (current) {
+        const directory = sessionDirectory(current)
+        const match = directory ? mapped.find((item) => item.canonical === directory) : undefined
+        if (match) {
+          setSelectedProject(match)
+          return
+        }
+      }
+      const selected = selectedProject()
+      if (!selected) return
+      // global 是 SDK 的隐式项目，可能指向历史目录（例如 prototype），
+      // 不能用它的 id 去匹配真实项目。
+      const match =
+        mapped.find((project) => project.canonical === selected.canonical) ??
+        (selected.id === "global"
+          ? undefined
+          : mapped.find((project) => project.id === selected.id))
+      if (match) setSelectedProject(match)
+    } catch {
+      toast("工作目录加载失败")
+    }
+  }
+
+  const sessionDirectory = (info: SessionInfo): string | undefined => {
+    if (info.location?.directory) return info.location.directory
+    // SDK 的 global 项目目录可能指向历史目录（例如 prototype），不能拿来当
+    // 当前项目。没有 location 时退回应用工作区根目录。
+    if (info.projectID === "global") return workspace()
+    return projects().find((project) => project.id === info.projectID)?.canonical
+  }
+
+  const openSession = async (info: SessionInfo, options?: { readonly writeURL?: boolean }) => {
+    clearSessionUnread(info.id)
+    if (options?.writeURL !== false) writeSessionURL(info.id)
+    if (info.parentID !== undefined) rememberChildSession(info.parentID, info.id)
+    const directory = sessionDirectory(info)
+    if (directory) {
+      setApiDirectory(directory)
+      // 项目级配置跟随会话目录加载；加载项目即重载专家/技能/命令/模型。
+      await reloadProjectConfig(directory)
+      const project = projects().find((item) => item.canonical === directory)
+      const context: ProjectChoice =
+        project ?? {
+          id: info.projectID,
+          canonical: directory,
+          label: projectLabelFor(directory),
+          created: info.time.created,
+          updated: info.time.updated,
+        }
+      setSelectedProject(context)
+      savePreference(PROJECT_STORAGE_KEY, context.id)
+    }
+    stickToBottom = true
+    setSession(info)
+    disarmInterrupt()
+    setMessages([])
+    void restoreAttachments(info.id)
+    setPermissions([])
+    setForms([])
+    setSending(false)
+    setDraft(drafts()[info.id] ?? "")
+    if (info.agent) {
+      const agent = agents().find((item) => item.id === info.agent)
+      if (agent) setSelectedAgent(agent)
+    }
+    if (info.model) {
+      const match = catalog().models.find(
+        (model) =>
+          model.providerID === info.model!.providerID &&
+          (model.modelID ?? model.id) === info.model!.id,
+      )
+      if (match) {
+        setSelected(match)
+        setSelectedVariant(info.model.variant)
+        saveModel(match, info.model.variant)
+      }
+    }
+    try {
+      await refreshSession(info.id)
+      void refreshInbox(info.id)
+      const busy = (info.time.busy ?? 0) > (info.time.idle ?? 0)
+      setSending(busy)
+    } catch (error) {
+      if (isMissingSession(error)) {
+        setSessions((list) => list.filter((item) => item.id !== info.id))
+        newSession()
+        toast("这个会话已经不在了，可能已被删除。")
+        void refreshSessions()
+        return
+      }
+      toast(friendlyError(error, "会话加载失败"))
+    }
+  }
+
+  /** 进入配置页：保存日常会话，切到配置专用会话（配置管理 agent + configRoot 目录）。 */
+  const enterConfig = async (): Promise<void> => {
+    const current = session()
+    if (current && current.agent !== CONFIG_AGENT) dailySessionSnapshot = current
+    // 进入配置页：清空上一段对话残留的草稿，重置为默认输入态。
+    setDraft("")
+    const configAgent = agents().find((item) => item.id === CONFIG_AGENT)
+    if (configAgent) setSelectedAgent(configAgent)
+    const cached = configSession()
+    if (cached) {
+      await openSession(cached, { writeURL: false })
+      setDraft("")
+      writeConfigURL()
+      return
+    }
+    try {
+      const { configRoot } = await loadRuntimeInfo()
+      if (!configRoot) {
+        toast("没有拿到应用配置根目录，请重启应用")
+        return
+      }
+      const all = await api.sessions({ order: "desc", limit: 100 }).catch(() => [])
+      const existing = all.find(
+        (info) => info.agent === CONFIG_AGENT && info.location?.directory === configRoot,
+      )
+      const target =
+        existing ??
+        (await api.createSession({
+          title: CONFIG_TITLE,
+          agent: CONFIG_AGENT,
+          location: { directory: configRoot },
+        }))
+      setConfigSession(target)
+      await openSession(target, { writeURL: false })
+      setDraft("")
+      writeConfigURL()
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "配置会话初始化失败")
+    }
+  }
+
+  /** 离开配置页：恢复进入前的日常会话。 */
+  const leaveConfig = (): void => {
+    const daily = dailySessionSnapshot
+    dailySessionSnapshot = null
+    setDraft("")
+    if (daily) void openSession(daily)
+    else newSession()
+  }
+
+  const openTaskCenter = (): void => {
+    const agent = agents().find((item) => item.id === "任务管理")
+    if (!agent) {
+      toast("任务管理专家尚未加载，请稍后再试")
+      return
+    }
+    newSession()
+    setActivePanel("tasks")
+    setSelectedAgent(agent)
+  }
+
+  const applyTaskPrompt = (prompt: string): void => {
+    setDraft(prompt)
+    queueMicrotask(() => composerInput?.focus())
+  }
+
+  const openTaskRun = async (task: AutomationInfo): Promise<void> => {
+    if (task.runCount <= 0 || task.action.to?.subagent === undefined) {
+      toast("这个任务还没有独立运行记录")
+      return
+    }
+    const runID = `ses_${task.id}_${task.runCount}`
+    try {
+      const info = await api.sessionInfo(runID)
+      await openSession(info)
+    } catch (error) {
+      toast(friendlyError(error, "运行记录暂时不可用"))
+    }
+  }
+
+  const openHistory = () => {
+    setSessionOpen(true)
+    void refreshSessions()
+  }
+
+  const beginRename = () => {
+    const current = session()
+    if (!current) return
+    setTitleDraft(current.title ?? "")
+    setTitleEditing(true)
+  }
+
+  /** 从「最近」会话列表分支：复制整个会话为一个新会话并打开。 */
+  const forkSessionFromSidebar = async (info: SessionInfo) => {
+    try {
+      const forked = await api.forkSession(info.id)
+      await refreshSessions()
+      await openSession(forked)
+    } catch (error) {
+      toast(friendlyError(error, "分支失败"))
+    }
+  }
+
+  const revertTo = async (messageID: string) => {
+    const current = session()
+    if (!current) return
+    try {
+      await api.stageRevert(current.id, messageID)
+      await api.commitRevert(current.id)
+      await refreshSession(current.id)
+      await refreshInbox(current.id)
+    } catch (error) {
+      toast(friendlyError(error, "回退失败"))
+    }
+  }
+
+  const commitRename = async () => {
+    const current = session()
+    if (!current) {
+      setTitleEditing(false)
+      return
+    }
+    const next = titleDraft().trim()
+    setTitleEditing(false)
+    if (next.length === 0 || next === current.title) return
+    try {
+      await api.renameSession(current.id, next)
+      setSession({ ...current, title: next })
+      setSessions((list) =>
+        list.map((item) => (item.id === current.id ? { ...item, title: next } : item)),
+      )
+    } catch (error) {
+      toast(friendlyError(error, "重命名失败"))
+    }
+  }
+
+  const onEvent = (event: ServerEvent) => {
+    // Agent -> UI commands arrive on this shared SSE stream. Consume them here
+    // so they never fall through to session/message handling.
+    if (handleAgentEvent(event, uiActions)) return
+    if (event.type === "stream.oversized") {
+      scheduleRefresh()
+      return
+    }
+    recordSessionEvent(event)
+    if (event.type === "project.updated") void refreshProjects()
+    if (event.type === "agent.updated") void refreshAgents()
+    if (event.type === "skill.updated") void refreshSkills()
+    if (event.type.startsWith("session.inbox.")) {
+      // 官方做法：inbox 投递后从服务端拉真实消息渲染，不前端伪造。
+      if (event.type === "session.inbox.delivered") scheduleRefresh()
+      void refreshInbox()
+    }
+    if (
+      event.type === "session.created" ||
+      event.type === "session.updated" ||
+      event.type === "session.renamed" ||
+      event.type === "session.idle" ||
+      event.type.startsWith("session.execution.")
+    ) {
+      scheduleSessionsRefresh()
+    }
+    const sessionID = (event.data as { sessionID?: string } | undefined)?.sessionID
+    if (
+      sessionID !== undefined &&
+      sessionID !== session()?.id &&
+      (event.type === "session.execution.succeeded" ||
+        event.type === "session.execution.failed" ||
+        event.type === "session.execution.interrupted")
+    ) {
+      markSessionUnread(sessionID)
+    }
+    // Ignore session-scoped events when no session is active (for example after
+    // clicking 新会话 while the previous run is still streaming).
+    if (sessionID !== undefined && sessionID !== session()?.id) return
+
+    if (event.type === "session.status") {
+      const status = (event.data as { status?: { type?: string } } | undefined)?.status
+      if (status?.type === "busy") {
+        setSending(true)
+        return
+      }
+    }
+
+    // The snapshot and the deltas have slightly different part ordering; using
+    // both while the model is streaming makes text jump inside the bubble. The
+    // authoritative snapshot is pulled once when the run finishes.
+    if (event.type === "session.message.content.updated" && sending()) return
+
+    const model = selected()
+    const result = applyStreamEvent(messages(), event, {
+      agent: selectedAgent()?.id ?? "build",
+      model: model
+        ? { id: model.modelID ?? model.id, providerID: model.providerID }
+        : { id: "unknown", providerID: "unknown" },
+    })
+    if (result.touched) setMessages(result.messages)
+    if (result.finished) {
+      finishRun()
+      scheduleRefresh()
+      return
+    }
+    // 只有权限/表单事件需要额外快照；session.* 的大量过程事件由 SSE
+    // 自身增量处理，不能每个事件都回拉 message/permission/form。
+    if (event.type.startsWith("permission.") || event.type.startsWith("form.")) {
+      scheduleRefresh()
+    }
+  }
+
+  const finishRun = () => {
+    disarmInterrupt()
+    setSending(false)
+  }
+
+  onMount(() => {
+    restorePersistedSessionStatuses()
+    void restoreAttachments(attachmentKey())
+    void loadTaskCenterPreset().then(setTaskPreset).catch(() => undefined)
+    const bootMinTimer = window.setTimeout(() => setBootMinElapsed(true), 500)
+    const bootDeadlineTimer = window.setTimeout(() => setBootForce(true), 2800)
+    onCleanup(() => {
+      window.clearTimeout(bootMinTimer)
+      window.clearTimeout(bootDeadlineTimer)
+    })
+    if (!session()) setDraft(drafts()[NEW_SESSION_KEY] ?? "")
+    void refreshCatalog()
+    void api
+      .commands()
+      .then(setCommands)
+      .catch(() => undefined)
+    void api
+      .skills()
+      .then(setSkills)
+      .catch(() => undefined)
+    void loadRuntimeInfo()
+      .then((info) => {
+        if (info.projectRoot !== null) setWorkspace(info.projectRoot)
+      })
+      .catch(() => undefined)
+      .finally(() => void refreshProjects())
+    void refreshSessions().then(() => {
+      // /config deep link: open the capabilities workspace on refresh.
+      if (isConfigRoute()) {
+        setActivePanel("capabilities")
+        void enterConfig()
+        return
+      }
+      // Deep link / refresh: restore the session encoded in the URL once the
+      // session list is available. `openSession` writes the canonical URL back.
+      const target = sessionFromLocation()
+      if (!target || session()?.id === target) return
+      const match = sessions().find((info) => info.id === target)
+      if (match) void openSession(match)
+      else writeSessionURL(undefined, "replace")
+    })
+    const offURL = onSessionURLChange((sessionID) => {
+      // URL hash #workbench drives the right-side workbench layout.
+      syncWorkbenchFromLocation()
+      // /config is a workspace route, not a session; keep the config panel open.
+      if (isConfigRoute()) {
+        if (activePanel() !== "capabilities") {
+          setActivePanel("capabilities")
+          void enterConfig()
+        }
+        return
+      }
+      // Leaving /config via back/forward: restore the daily session.
+      if (activePanel() === "capabilities") leaveConfig()
+      if (!sessionID) {
+        newSession()
+        return
+      }
+      if (session()?.id === sessionID) return
+      const match = sessions().find((info) => info.id === sessionID)
+      if (match) {
+        void openSession(match)
+        return
+      }
+      // Unknown deep link: ask the server directly (covers sessions outside the
+      // recent list, e.g. a task-run child session).
+      api
+        .sessionInfo(sessionID)
+        .then((info) => void openSession(info))
+        .catch(() => writeSessionURL(undefined, "replace"))
+    })
+    const onHash = (): void => {
+      syncWorkbenchFromLocation()
+    }
+    window.addEventListener("hashchange", onHash)
+    onCleanup(() => {
+      offURL()
+      window.removeEventListener("hashchange", onHash)
+    })
+    void refreshAgents()
+    const controller = new AbortController()
+    const onShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
+      const meta = event.metaKey || event.ctrlKey
+      if (event.key === "Escape" && sending()) {
+        if (document.querySelector(".modal-layer, .command-menu, .mention-menu")) return
+        event.preventDefault()
+        requestInterrupt()
+        return
+      }
+      if (!meta || event.altKey || event.shiftKey) return
+      const key = event.key.toLowerCase()
+      if (key === "k") {
+        event.preventDefault()
+        composerInput?.focus()
+        return
+      }
+      if (key === "n") {
+        event.preventDefault()
+        newSession()
+      }
+    }
+    window.addEventListener("keydown", onShortcut)
+    onCleanup(() => {
+      window.clearTimeout(interruptTimer)
+      window.removeEventListener("keydown", onShortcut)
+    })
+    void subscribeEvents(
+      {
+        onEvent,
+        onState: (state) => {
+          if (state === "open") {
+            void refreshCatalog()
+            void refreshSession()
+            void refreshInbox()
+            if (sessionOpen()) void refreshSessions()
+          }
+        },
+      },
+      controller.signal,
+    )
+    onCleanup(() => controller.abort())
+  })
+
+  const scrollContent = (): HTMLElement | null =>
+    (scrollEl?.firstElementChild as HTMLElement | undefined) ?? null
+
+  const followBottom = () => {
+    if (!stickToBottom || !scrollEl) return
+    autoScrolling = true
+    window.clearTimeout(autoScrollTimer)
+    window.cancelAnimationFrame(scrollFrame ?? 0)
+    let velocity = 0
+    const tick = () => {
+      if (!stickToBottom || !scrollEl) {
+        autoScrolling = false
+        return
+      }
+      const target = scrollEl.scrollHeight - scrollEl.clientHeight
+      const diff = target - scrollEl.scrollTop
+      velocity += diff * 0.14
+      velocity *= 0.76
+      scrollEl.scrollTop += velocity
+      if (Math.abs(diff) < 0.6 && Math.abs(velocity) < 0.6) {
+        scrollEl.scrollTop = target
+        autoScrollTimer = window.setTimeout(() => {
+          autoScrolling = false
+        }, 80)
+        return
+      }
+      scrollFrame = window.requestAnimationFrame(tick)
+    }
+    scrollFrame = window.requestAnimationFrame(tick)
+  }
+
+  const onChatScroll = () => {
+    if (!scrollEl || autoScrolling) return
+    stickToBottom =
+      scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 56
+  }
+
+  const releaseBounce = () => {
+    window.cancelAnimationFrame(bounceFrame ?? 0)
+    bounceVelocity = 0
+    const tick = () => {
+      const content = scrollContent()
+      bounceVelocity += (0 - overscroll) * 0.2
+      bounceVelocity *= 0.74
+      overscroll += bounceVelocity
+      if (Math.abs(overscroll) < 0.2 && Math.abs(bounceVelocity) < 0.2) {
+        overscroll = 0
+        if (content) content.style.transform = ""
+        return
+      }
+      if (content) content.style.transform = `translateY(${-overscroll}px)`
+      bounceFrame = window.requestAnimationFrame(tick)
+    }
+    tick()
+  }
+
+  const onChatWheel = (event: WheelEvent) => {
+    if (!scrollEl) return
+    if (scrollEl.scrollHeight <= scrollEl.clientHeight + 1) return
+    const atTop = scrollEl.scrollTop <= 0
+    const atBottom =
+      scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight <= 1
+    if (event.deltaY < 0) {
+      stickToBottom = false
+      autoScrolling = false
+      window.clearTimeout(autoScrollTimer)
+    } else if (atBottom) {
+      stickToBottom = true
+    }
+    if ((!atBottom || event.deltaY <= 0) && (!atTop || event.deltaY >= 0)) return
+    event.preventDefault()
+    overscroll = Math.max(-36, Math.min(36, overscroll + event.deltaY * 0.32))
+    const content = scrollContent()
+    if (content) content.style.transform = `translateY(${-overscroll}px)`
+    window.clearTimeout(bounceTimer)
+    bounceTimer = window.setTimeout(releaseBounce, 90)
+  }
+
+  createEffect(() => {
+    messages()
+    followBottom()
+    contentObserver?.disconnect()
+    const content = scrollContent()
+    if (!content) {
+      contentObserver = undefined
+      return
+    }
+    contentObserver = new ResizeObserver(() => followBottom())
+    contentObserver.observe(content)
+  })
+
+  onCleanup(() => {
+    contentObserver?.disconnect()
+    window.clearTimeout(toastTimer)
+    window.clearTimeout(toastExitTimer)
+    window.clearTimeout(toastCopyTimer)
+    window.clearTimeout(refreshTimer)
+    window.clearTimeout(sendTimer)
+    window.clearTimeout(bounceTimer)
+    window.clearTimeout(autoScrollTimer)
+    window.cancelAnimationFrame(scrollFrame ?? 0)
+    window.cancelAnimationFrame(bounceFrame ?? 0)
+  })
+
+  const chooseModel = (model: ModelInfo, variant?: string) => {
+    const nextVariant = variant ?? model.variants[0]?.id
+    setSelected(model)
+    setSelectedVariant(nextVariant)
+    saveModel(model, nextVariant)
+    const current = session()
+    if (current) {
+      void api.switchModel(current.id, modelRef(model, nextVariant)).then(
+        () => undefined,
+        (error) => toast(friendlyError(error, "切换模型失败")),
+      )
+    }
+  }
+
+  const openVariants = () => {
+    const model = selected()
+    if (!model) {
+      toast("请先选择模型")
+      return
+    }
+    if ((model.variants?.length ?? 0) === 0) {
+      toast("当前模型没有可切换变体")
+      return
+    }
+    setVariantOpen(true)
+  }
+
+  const applyVariant = (variant: string) => {
+    const model = selected()
+    if (!model) return
+    setSelectedVariant(variant)
+    saveModel(model, variant)
+    const current = session()
+    if (current) {
+      void api.switchModel(current.id, modelRef(model, variant)).then(
+        () => undefined,
+        (error) => toast(friendlyError(error, "切换变体失败")),
+      )
+    }
+  }
+
+  const createAutoWorkspace = async (): Promise<ProjectChoice> => {
+    const root = workspace()
+    if (!root) throw new Error("还没有配置项目根目录")
+    const now = new Date()
+    const pad = (value: number): string => String(value).padStart(2, "0")
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+    let lastError: unknown
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const directory = `${root}/ws-${stamp}-${crypto.randomUUID().slice(0, 4)}`
+      try {
+        await api.createDirectory(directory)
+        return {
+          id: `local:${directory}`,
+          canonical: directory,
+          label: projectLabelFor(directory),
+          created: Date.now(),
+          updated: Date.now(),
+        }
+      } catch (error) {
+        lastError = error
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error("创建项目目录失败")
+  }
+
+  const ensureSession = async (title: string, model: ModelInfo): Promise<SessionInfo> => {
+    const existing = session()
+    if (!existing) {
+      let workspaceChoice = selectedProject()
+      if (!workspaceChoice) {
+        workspaceChoice = await createAutoWorkspace()
+        setSelectedProject(workspaceChoice)
+      }
+      setApiDirectory(workspaceChoice.canonical)
+      void reloadProjectConfig(workspaceChoice.canonical)
+      const created = await api.createSession({
+        title: (title || "新会话").slice(0, 36),
+        model: modelRef(model, selectedVariant()),
+        ...(selectedAgent() ? { agent: selectedAgent()!.id } : {}),
+        location: { directory: workspaceChoice.canonical },
+      })
+      if (
+        created.projectID &&
+        created.projectID !== "global" &&
+        created.projectID !== workspaceChoice.id
+      ) {
+        setSelectedProject({ ...workspaceChoice, id: created.projectID })
+      }
+      // 新建会话后，附件从“新对话”草稿转移到这条消息，清空新对话附件。
+      setAttachments([])
+      setSession(created)
+      writeSessionURL(created.id)
+      void refreshProjects()
+      setDrafts((current) => {
+        if (!(NEW_SESSION_KEY in current)) return current
+        const next = { ...current }
+        delete next[NEW_SESSION_KEY]
+        writeDrafts(next)
+        return next
+      })
+      setMessages([])
+      scheduleSessionsRefresh()
+      return created
+    }
+    const existingDirectory = sessionDirectory(existing)
+    if (existingDirectory) setApiDirectory(existingDirectory)
+    if (
+      existing.model?.id !== (model.modelID ?? model.id) ||
+      existing.model?.providerID !== model.providerID ||
+      existing.model?.variant !== selectedVariant()
+    ) {
+      await api.switchModel(existing.id, modelRef(model, selectedVariant()))
+    }
+    const agent = selectedAgent()
+    if (agent && existing.agent !== agent.id) {
+      await api.switchAgent(existing.id, agent.id)
+    }
+    return existing
+  }
+
+  /** 用服务端返回的 Session.Inbox.User 渲染真实用户消息（按 id 去重）。 */
+  const appendRealUser = (item: PromptInboxUser) => {
+    const text = item.payload?.text ?? ""
+    const message: SessionMessageInfo = {
+      type: "user",
+      id: item.id,
+      text,
+      ...(item.payload?.files && item.payload.files.length > 0
+        ? { files: item.payload.files.map((file) => ({ ...file })) }
+        : {}),
+      time: { created: item.time?.created ?? Date.now() },
+    }
+    stickToBottom = true
+    setMessages((current) =>
+      current.some((m) => m.id === message.id) ? current : [...current, message],
+    )
+  }
+
+  const addAttachments = async (files: readonly File[]) => {
+    if (files.length === 0) return
+    const element = composerInput
+    const insertion =
+      element && document.activeElement === element
+        ? { start: element.selectionStart, end: element.selectionEnd }
+        : { start: draft().length, end: draft().length }
+    const oversized = files.filter((file) => file.size > MAX_ATTACHMENT_BYTES)
+    if (oversized.length > 0) {
+      toast(`附件超过 20MB，已跳过：${oversized.map((file) => file.name || "图片").join("、")}`)
+    }
+    const readable = files.filter((file) => file.size <= MAX_ATTACHMENT_BYTES)
+    const loaded = (await Promise.all(readable.map(readAttachment))).filter(
+      (file): file is ComposerAttachment => file !== null,
+    )
+    if (loaded.length === 0) return
+    const current = attachments()
+    const known = new Set(current.map((file) => `${file.name}:${file.size}`))
+    const additions = loaded.filter((file) => !known.has(`${file.name}:${file.size}`))
+    if (additions.length === 0) return
+    const next = labelAttachments([...current, ...additions])
+    const added = next.filter((file) => additions.some((item) => item.id === file.id))
+    const tokens = added.map((file) => file.token).join(" ")
+    const text = draft()
+    const before = text.slice(0, insertion.start)
+    const after = text.slice(insertion.end)
+    const lead = before.length > 0 && !/[\s\n]$/.test(before) ? " " : ""
+    const trail = after.length > 0 && !/^[\s\n]/.test(after) ? " " : ""
+    const nextText = `${before}${lead}${tokens}${trail}${after}`
+    setAttachments(next)
+    setDraft(nextText)
+    saveDraft(nextText)
+    const cursor = (before + lead + tokens).length
+    requestAnimationFrame(() => {
+      element?.focus()
+      element?.setSelectionRange(cursor, cursor)
+    })
+  }
+
+  const removeAttachment = (id: string) => {
+    const current = attachments()
+    const removed = current.find((file) => file.id === id)
+    if (!removed) return
+    const remaining = labelAttachments(current.filter((file) => file.id !== id))
+    let text = draft()
+    if (removed.token.length > 0) text = text.replace(removed.token, "")
+    for (const file of remaining) {
+      const previous = current.find((item) => item.id === file.id)
+      if (previous && previous.token !== file.token && previous.token.length > 0) {
+        text = text.replace(previous.token, file.token)
+      }
+    }
+    text = text.replace(/[ \t]+\n/g, "\n").trimEnd()
+    setAttachments(remaining)
+    setDraft(text)
+    saveDraft(text)
+  }
+
+  const rememberPrompt = (text: string) => {
+    const value = text.trim()
+    if (value.length === 0) return
+    const next = [value, ...promptHistory().filter((item) => item !== value)].slice(0, 50)
+    setPromptHistory(next)
+    writePromptHistory(next)
+    historyCursor = -1
+  }
+
+  const saveDraft = (value: string) => {
+    const key = session()?.id ?? NEW_SESSION_KEY
+    const next = { ...drafts(), [key]: value }
+    setDrafts(next)
+    writeDrafts(next)
+  }
+
+  const clearDraft = () => {
+    saveDraft("")
+    setDraft("")
+  }
+
+  const send = async (mode: "steer" | "queue" = "steer") => {
+    const rawText = draft().trim()
+    if (!rawText && attachments().length === 0) return
+    const text = ensureAttachmentTokens(rawText, attachments())
+
+    const local =
+      attachments().length === 0
+        ? /^\/([a-zA-Z0-9_-]+)(?:\s+[\s\S]*)?$/.exec(text)
+        : null
+    const builtin = local ? localCommands().find((command) => command.name === local[1]) : undefined
+    if (builtin) {
+      builtin.run()
+      clearDraft()
+      setCommandDismissed(false)
+      return
+    }
+
+    const model = selected()
+    if (!model) {
+      setModelsOpen(true)
+      toast("请先选择模型")
+      return
+    }
+
+    rememberPrompt(text)
+    // Let the agent perceive user interaction through the official RPC report.
+    void reportInteraction({ kind: "prompt", sessionID: session()?.id ?? null, length: text.length }).catch(
+      () => undefined,
+    )
+    const busy = sending()
+    const current = busy ? session() : await ensureSession(text, model).catch((error) => {
+      finishRun()
+      toast(friendlyError(error, "创建会话失败"))
+      return null
+    })
+    if (!current) return
+
+    const attached = attachments()
+    const files = attached.map((file) => ({
+      uri: file.uri,
+      name: file.name,
+      mime: file.mime,
+    }))
+    const agentMentions = agents().flatMap((agent) => {
+      const token = `@${agent.name}`
+      const start = text.indexOf(token)
+      return start < 0
+        ? []
+        : [{ name: agent.name, mention: { start, end: start + token.length, text: token } }]
+    })
+    const fileMentions = knownFiles().flatMap((file) => {
+      const token = `@${file.value}`
+      const start = text.indexOf(token)
+      if (start < 0 || !file.uri) return []
+      return [{
+        uri: file.uri,
+        name: file.value,
+        mention: { start, end: start + token.length, text: token },
+      }]
+    })
+    const skillMentions = skills().flatMap((skill) => {
+      const token = `@${skill.id}`
+      const start = text.indexOf(token)
+      return start < 0
+        ? []
+        : [{
+            id: skill.id,
+            name: skill.name,
+            mention: { start, end: start + token.length, text: token },
+          }]
+    })
+    const promptFiles = [...files, ...fileMentions]
+    const delivery = busy ? mode : undefined
+    clearDraft()
+    window.clearTimeout(sendTimer)
+
+    try {
+      if (delivery) {
+        if (text.startsWith("!") && delivery === "queue") {
+          toast("Shell 命令不能排队，请等当前回复结束")
+          return
+        }
+        if (local) {
+          await api.runCommand(current.id, local[1]!, local[2] ?? "", delivery)
+        } else if (text.startsWith("!")) {
+          await api.runShell(current.id, text.replace(/^!\s*/, ""))
+        } else {
+          const sent = await api.prompt(current.id, text, {
+            ...(promptFiles.length > 0 ? { files: promptFiles } : {}),
+            ...(agentMentions.length > 0 ? { agents: agentMentions } : {}),
+            ...(skillMentions.length > 0 ? { skills: skillMentions } : {}),
+            delivery,
+          })
+          if (sent.delivery === "steer") appendRealUser(sent)
+        }
+        if (session()?.id === current.id) setAttachments([])
+        await refreshSession()
+        await refreshInbox(current.id)
+        return
+      }
+
+      setSending(true)
+      if (local) {
+        await api.runCommand(current.id, local[1]!, local[2] ?? "")
+      } else if (/^!\s*[\s\S]+$/.test(text)) {
+        await api.runShell(current.id, text.replace(/^!\s*/, ""))
+      } else {
+        const sent = await api.prompt(
+          current.id,
+          text,
+          promptFiles.length > 0 || agentMentions.length > 0 || skillMentions.length > 0
+            ? {
+                ...(promptFiles.length > 0 ? { files: promptFiles } : {}),
+                ...(agentMentions.length > 0 ? { agents: agentMentions } : {}),
+                ...(skillMentions.length > 0 ? { skills: skillMentions } : {}),
+              }
+            : undefined,
+        )
+        appendRealUser(sent)
+        if (session()?.id === current.id) setAttachments([])
+      }
+
+      await refreshSession()
+    } catch (error) {
+      if (session()?.id === current.id) {
+        finishRun()
+        toast(friendlyError(error, "发送失败"))
+      }
+    }
+  }
+
+  const sendFromComposer = (mode: "steer" | "queue" = "steer") => {
+    // 配置页的 session() 已是配置会话（配置管理 agent + configRoot 目录），
+    // 直接用原生 send 即可，消息气泡/命令菜单全部复用主 chatbot。
+    void send(mode)
+  }
+
+  const newSession = () => {
+    stickToBottom = true
+    writeSessionURL(undefined)
+    setActivePanel("chat")
+    setApiDirectory(selectedProject()?.canonical)
+    setSession(null)
+    disarmInterrupt()
+    setMessages([])
+    setInbox([])
+    setPermissions([])
+    setForms([])
+    setSending(false)
+    setDraft(drafts()[NEW_SESSION_KEY] ?? "")
+    setAttachments([])
+    setCommandDismissed(false)
+  }
+
+  const startNewChat = () => {
+    if (workbenchOpen()) {
+      setWorkbenchOpen(false)
+      setSidebarOpen(sidebarBeforeWorkbench)
+    }
+    setSelectedProject(null)
+    savePreference(PROJECT_STORAGE_KEY, null)
+    setApiDirectory(undefined)
+    void reloadProjectConfig(undefined, true)
+    setActivePanel("chat")
+    newSession()
+    setDraft("")
+    setDrafts((current) => {
+      if (!(NEW_SESSION_KEY in current)) return current
+      const next = { ...current }
+      delete next[NEW_SESSION_KEY]
+      writeDrafts(next)
+      return next
+    })
+    setAttachments([])
+    setMentionOpen(false)
+    setTitleEditing(false)
+
+    const fallbackAgent =
+      agents().find((agent) => agent.id === "AI助手") ??
+      agents().find((agent) => agent.id !== "任务管理")
+    if (fallbackAgent) {
+      setSelectedAgent(fallbackAgent)
+      savePreference(AGENT_STORAGE_KEY, fallbackAgent.id)
+    }
+
+    const defaultModel = catalog().defaultModel ?? catalog().models[0] ?? selected()
+    setSelected(defaultModel)
+    setSelectedVariant(undefined)
+    if (defaultModel) saveModel(defaultModel)
+    else savePreference(MODEL_STORAGE_KEY, null)
+  }
+
+  const createProject = async (directory: string): Promise<void> => {
+    const target = directory.trim()
+    if (target.length === 0) throw new Error("请选择工作目录")
+    setApiDirectory(target)
+    await refreshProjects()
+    const known = projects().find((project) => project.canonical === target)
+    if (known) {
+      const next = hiddenProjects().filter((id) => id !== known.id)
+      setHiddenProjects(next)
+      writeHiddenProjects(next)
+      selectProject(known)
+      return
+    }
+    await ensureGitRepository(target)
+    // OpenCode has no project.create; a temporary session registers the
+    // project, then is removed so creating a project does not leave a chat.
+    const bootstrap = await api.createSession({
+      title: "工作目录初始化",
+      location: { directory: target },
+    })
+    await refreshProjects()
+    const project =
+      projects().find((item) => item.canonical === target) ?? {
+        id: bootstrap.projectID ?? `local:${target}`,
+        canonical: target,
+        label: projectLabelFor(target),
+        created: bootstrap.time.created,
+        updated: bootstrap.time.updated,
+      }
+    await api.deleteSession(bootstrap.id).catch(() => undefined)
+    await refreshProjects()
+    const nextHidden = hiddenProjects().filter((id) => id !== project.id)
+    setHiddenProjects(nextHidden)
+    writeHiddenProjects(nextHidden)
+    setSelectedProject(project)
+    savePreference(PROJECT_STORAGE_KEY, project.id)
+    setApiDirectory(target)
+    await reloadProjectConfig(target, true)
+    newSession()
+    scheduleSessionsRefresh()
+  }
+
+  const moveTaskSession = async (project: SidebarProject): Promise<void> => {
+    const current = session()
+    if (!current) return
+    try {
+      await api.moveSession(current.id, project.canonical)
+      setSelectedProject(project)
+      savePreference(PROJECT_STORAGE_KEY, project.id)
+      setApiDirectory(project.canonical)
+      void reloadProjectConfig(project.canonical, true)
+      setSession({
+        ...current,
+        projectID: project.id,
+        location: { ...(current.location ?? {}), directory: project.canonical },
+      })
+      void refreshSessions()
+    } catch (error) {
+      toast(friendlyError(error, "任务目录切换失败"))
+    }
+  }
+
+  const selectProject = (project: SidebarProject) => {
+    if (activePanel() === "tasks") {
+      if (session()) {
+        void moveTaskSession(project)
+        return
+      }
+      setSelectedProject(project)
+      savePreference(PROJECT_STORAGE_KEY, project.id)
+      setApiDirectory(project.canonical)
+      void reloadProjectConfig(project.canonical, true)
+      return
+    }
+
+    const current = session()
+    const currentDirectory = current ? sessionDirectory(current) : undefined
+
+    setSelectedProject(project)
+    savePreference(PROJECT_STORAGE_KEY, project.id)
+    setApiDirectory(project.canonical)
+    void reloadProjectConfig(project.canonical, true)
+    setActivePanel("chat")
+
+    // A new, unsent conversation adopts the chosen project; it must not jump
+    // to an old session and silently discard the new chat.
+    if (current === null) return
+    if (currentDirectory === project.canonical) return
+
+    const target = sessions()
+      .filter((info) => info.parentID === undefined && info.agent !== "任务管理")
+      .filter((info) => sessionDirectory(info) === project.canonical)
+      .sort((left, right) => (right.time.updated ?? 0) - (left.time.updated ?? 0))[0]
+
+    if (target) {
+      newSession()
+      void openSession(target)
+      return
+    }
+    newSession()
+  }
+
+  const renameProject = async (project: SidebarProject, name: string) => {
+    try {
+      const updated = await api.renameProject(project.id, name)
+      const label = updated.name ?? name
+      setProjects((list) =>
+        list.map((item) =>
+          item.id === project.id
+            ? { ...item, label, updated: updated.time.updated }
+            : item,
+        ),
+      )
+      setSelectedProject((current) =>
+        current?.id === project.id ? { ...current, label, updated: updated.time.updated } : current,
+      )
+    } catch (error) {
+      toast(friendlyError(error, "重命名失败"))
+      throw error
+    }
+  }
+
+  const removeProject = async (project: SidebarProject): Promise<void> => {
+    const next = [...new Set([...hiddenProjects(), project.id])]
+    setHiddenProjects(next)
+    writeHiddenProjects(next)
+    if (selectedProject()?.id === project.id) {
+      setSelectedProject(null)
+      savePreference(PROJECT_STORAGE_KEY, null)
+      newSession()
+    }
+  }
+
+  const openRecentSession = (info: SessionInfo) => {
+    setActivePanel("chat")
+    void openSession(info)
+  }
+
+  const renameRecentSession = async (info: SessionInfo, title: string) => {
+    setApiDirectory(info.location?.directory)
+    try {
+      await api.renameSession(info.id, title)
+      setSessions((list) =>
+        list.map((item) => (item.id === info.id ? { ...item, title } : item)),
+      )
+      setSession((current) => (current?.id === info.id ? { ...current, title } : current))
+    } catch (error) {
+      toast(friendlyError(error, "重命名失败"))
+      throw error
+    }
+  }
+
+  const deleteRecentSession = async (info: SessionInfo) => {
+    setApiDirectory(info.location?.directory)
+    try {
+      await api.deleteSession(info.id)
+      setSessions((list) => list.filter((item) => item.id !== info.id))
+      if (session()?.id === info.id) newSession()
+    } catch (error) {
+      toast(friendlyError(error, "删除失败"))
+      throw error
+    }
+  }
+
+  const lastUserMessage = () =>
+    [...messages()].reverse().find((message) => message.type === "user")
+
+  const lastAssistantText = () => {
+    for (let index = messages().length - 1; index >= 0; index -= 1) {
+      const message = messages()[index]
+      if (message?.type !== "assistant") continue
+      return message.content
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join("\n")
+    }
+    return ""
+  }
+
+  const exportSession = () => {
+    const current = session()
+    const title = current?.title ?? "会话"
+    const parts: string[] = [`# ${title}`, ""]
+    for (const message of messages()) {
+      if (message.type === "user") {
+        parts.push("## 你", "", message.text, "")
+      } else if (message.type === "assistant") {
+        const text = message.content
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n")
+        if (text.trim().length > 0) {
+          parts.push(`## ${message.agent} · ${message.model.id}`, "", text, "")
+        }
+      } else if (message.type === "shell") {
+        parts.push("## Shell", "", "```bash", message.command, "```", "")
+        if (message.output?.output) parts.push("```text", message.output.output, "```", "")
+      }
+    }
+    const blob = new Blob([parts.join("\n")], { type: "text/markdown;charset=utf-8" })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement("a")
+    anchor.href = url
+    anchor.download = `${title.replace(/[\\/:*?"<>|]/g, "_") || "session"}.md`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const pickFiles = (): Promise<File[]> =>
+    new Promise((resolve) => {
+      const input = document.createElement("input")
+      input.type = "file"
+      input.multiple = true
+      input.onchange = () => resolve(Array.from(input.files ?? []))
+      input.click()
+    })
+
+  const exitApp = () => {
+    if (props.onExit) {
+      props.onExit()
+      return
+    }
+    window.close()
+    toast("浏览器阻止了自动关闭，请手动关闭标签页")
+  }
+
+  const sessionStats = () => {
+    const current = session()
+    if (!current) return "当前没有会话"
+    const tokens = current.tokens
+    const total = (tokens?.input ?? 0) + (tokens?.output ?? 0) + (tokens?.reasoning ?? 0)
+    const cost = typeof current.cost === "number" ? `$${current.cost.toFixed(4)}` : "$0"
+    return `消息 ${messages().length} · tokens ${total} · 成本 ${cost}`
+  }
+
+  const localCommands = (): readonly PaletteCommand[] => [
+    {
+      name: "connect",
+      description: "连接服务商",
+      detail: "输入 API Key 连接",
+      aliases: ["login", "auth"],
+      builtin: true,
+      run: () => {
+        if (catalog().integrations.length === 0) void refreshCatalog()
+        setModelsInitialView("manage")
+        setModelsOpen(true)
+      },
+    },
+    {
+      name: "new",
+      description: "新建会话",
+      detail: "创建一个空白会话",
+      builtin: true,
+      run: newSession,
+    },
+    {
+      name: "undo",
+      description: "撤销上一轮",
+      detail: "回退最近一条用户消息",
+      builtin: true,
+      run: () => {
+        const last = lastUserMessage()
+        if (!last) {
+          toast("没有可撤销的消息")
+          return
+        }
+        void revertTo(last.id)
+      },
+    },
+    {
+      name: "redo",
+      description: "恢复撤销",
+      detail: "清除当前回退边界",
+      builtin: true,
+      run: () => {
+        const current = session()
+        if (!current) return
+        void api.clearRevert(current.id).then(
+          () => {
+            void refreshSession(current.id)
+          },
+          (error) => toast(friendlyError(error, "恢复失败")),
+        )
+      },
+    },
+    {
+      name: "compact",
+      description: "压缩上下文",
+      detail: "生成摘要，腾出空间",
+      builtin: true,
+      run: () => {
+        const current = session()
+        if (!current) {
+          toast("请先创建会话")
+          return
+        }
+        void api.compactSession(current.id).then(
+          () => {
+            void refreshInbox(current.id)
+          },
+          (error) => toast(friendlyError(error, "压缩失败")),
+        )
+      },
+    },
+    {
+      name: "fork",
+      description: "Fork 会话",
+      detail: "复制当前会话的全部历史",
+      builtin: true,
+      run: () => {
+        const current = session()
+        if (!current) {
+          toast("请先创建会话")
+          return
+        }
+        void api.forkSession(current.id).then(
+          async (forked) => {
+            await openSession(forked)
+            await refreshSessions()
+          },
+          (error) => toast(friendlyError(error, "Fork 失败")),
+        )
+      },
+    },
+    {
+      name: "export",
+      description: "导出会话",
+      detail: "下载为 Markdown",
+      builtin: true,
+      run: exportSession,
+    },
+    {
+      name: "open",
+      description: "打开会话或工作目录",
+      detail: "选择会话 / 工作目录",
+      builtin: true,
+      run: () => openProjectPicker(),
+    },
+    {
+      name: "mcp",
+      description: "MCP 服务",
+      detail: "连接 / 断开 MCP",
+      builtin: true,
+      run: () => openSettings("mcp"),
+    },
+    {
+      name: "settings",
+      description: "设置",
+      detail: "MCP、技能、专家与权限",
+      builtin: true,
+      run: () => openSettings("mcp"),
+    },
+    {
+      name: "reload",
+      description: "重载配置",
+      detail: "刷新模型、专家、技能与指令",
+      builtin: true,
+      run: () => {
+        const current = session()
+        const directory = current ? sessionDirectory(current) : selectedProject()?.canonical
+        toast("正在重载配置…")
+        void reloadProjectConfig(directory, true).then(() => {
+          toast("配置已重载")
+        })
+      },
+    },
+    {
+      name: "session",
+      description: "切换会话",
+      detail: "打开最近会话列表",
+      builtin: true,
+      run: openHistory,
+    },
+    {
+      name: "sessions",
+      description: "历史会话",
+      detail: "打开会话列表",
+      builtin: true,
+      run: openHistory,
+    },
+    {
+      name: "status",
+      description: "当前状态",
+      detail: "查看会话、专家、模型、运行态",
+      builtin: true,
+      run: () => {
+        const title = session()?.title ?? "新会话"
+        const agent = selectedAgent()?.name ?? "召唤专家"
+        const model = selected() ? modelName(selected()!) : "默认模型"
+        toast(`${title} · ${agent} · ${model} · ${sending() ? "运行中" : "空闲"}`)
+      },
+    },
+    {
+      name: "copy",
+      description: "复制最后回复",
+      detail: "复制最后一条助手正文",
+      builtin: true,
+      run: () => {
+        const text = lastAssistantText()
+        if (text.trim().length === 0) {
+          toast("没有可复制的回复")
+          return
+        }
+        void navigator.clipboard.writeText(text).then(
+          () => undefined,
+          () => toast("复制失败：剪贴板不可用"),
+        )
+      },
+    },
+    {
+      name: "agent",
+      description: "选择专家",
+      detail: "打开专家选择",
+      aliases: ["agents"],
+      builtin: true,
+      run: openAgentPicker,
+    },
+    {
+      name: "model",
+      description: "选择模型",
+      detail: "打开模型选择",
+      aliases: ["models"],
+      builtin: true,
+      run: () => {
+        setModelsInitialView("models")
+        setModelsOpen(true)
+      },
+    },
+    {
+      name: "auth",
+      description: "连接服务商",
+      detail: "打开服务商凭据管理",
+      builtin: true,
+      run: () => {
+        setModelsInitialView("manage")
+        setModelsOpen(true)
+      },
+    },
+    {
+      name: "login",
+      description: "登录 / 连接",
+      detail: "打开服务商凭据管理",
+      builtin: true,
+      run: () => {
+        setModelsInitialView("manage")
+        setModelsOpen(true)
+      },
+    },
+    {
+      name: "cd",
+      description: "切换工作目录",
+      detail: "仅新对话时可切换",
+      builtin: true,
+      run: () => openProjectPicker(),
+    },
+    {
+      name: "project",
+      description: "打开工作目录",
+      detail: "选择新对话的工作目录",
+      builtin: true,
+      run: () => openProjectPicker(),
+    },
+    {
+      name: "projects",
+      description: "打开工作目录",
+      detail: "选择新对话的工作目录",
+      builtin: true,
+      run: () => openProjectPicker(),
+    },
+    {
+      name: "clear",
+      description: "清空会话",
+      detail: "开始一个空白会话",
+      builtin: true,
+      run: () => {
+        newSession()
+      },
+    },
+    {
+      name: "continue",
+      description: "切换会话",
+      detail: "打开最近会话列表",
+      builtin: true,
+      run: openHistory,
+    },
+    {
+      name: "resume",
+      description: "恢复会话",
+      detail: "打开最近会话列表",
+      builtin: true,
+      run: openHistory,
+    },
+    {
+      name: "editor",
+      description: "打开文件",
+      detail: "选择文件加入上下文",
+      builtin: true,
+      run: () => {
+        void pickFiles().then((files) => void addAttachments(files))
+      },
+    },
+    {
+      name: "variants",
+      description: "选择模型变体",
+      detail: "打开变体选择",
+      aliases: ["thinking", "effort"],
+      builtin: true,
+      run: openVariants,
+    },
+    {
+      name: "skills",
+      description: "技能",
+      detail: "查看已安装技能",
+      builtin: true,
+      run: () => openSettings("skills"),
+    },
+    {
+      name: "mcps",
+      description: "MCP 服务",
+      detail: "连接 / 断开 MCP",
+      builtin: true,
+      run: () => openSettings("mcp"),
+    },
+    {
+      name: "plugins",
+      description: "插件",
+      detail: "查看已加载插件",
+      builtin: true,
+      run: () => openSettings("plugins"),
+    },
+    {
+      name: "stats",
+      description: "使用统计",
+      detail: "查看消息、用量与成本",
+      builtin: true,
+      run: () => toast(sessionStats()),
+    },
+    {
+      name: "help",
+      description: "帮助",
+      detail: "查看指令输入方式",
+      builtin: true,
+      run: () => toast("输入 / 打开指令，↑↓ 选择，Enter 执行；@ 提及专家/文件/技能"),
+    },
+    {
+      name: "highlights",
+      description: "版本亮点",
+      detail: "查看当前版本要点",
+      builtin: true,
+      run: () => toast("多模型 · 对话分支 · 队列 · 表单 · 本地优先"),
+    },
+    {
+      name: "btw",
+      description: "BTW 一次性回答",
+      detail: "不写入会话历史",
+      builtin: true,
+      run: () => toast("直接输入问题即可，不会写入当前会话"),
+    },
+    {
+      name: "pair",
+      description: "配对设备",
+      detail: "当前设备已连接",
+      builtin: true,
+      run: () => toast("当前设备已连接，无需配对"),
+    },
+    {
+      name: "exit",
+      description: "退出应用",
+      detail: "关闭当前标签页",
+      builtin: true,
+      run: exitApp,
+    },
+    {
+      name: "q",
+      description: "退出应用",
+      detail: "关闭当前标签页",
+      builtin: true,
+      run: exitApp,
+    },
+    {
+      name: "quit",
+      description: "退出应用",
+      detail: "关闭当前标签页",
+      builtin: true,
+      run: exitApp,
+    },
+  ]
+
+  const allCommands = (): readonly PaletteCommand[] => [
+    ...localCommands(),
+    ...commands().map((command) => ({
+      name: command.name,
+      description: command.description ?? "自定义指令",
+      run: () => {
+        setDraft(`/${command.name} `)
+        setCommandDismissed(true)
+        queueMicrotask(() => composerInput?.focus())
+      },
+    })),
+  ]
+
+  const commandMatch = createMemo(() => {
+    const value = draft()
+    if (!value.startsWith("/") || value.includes("\n")) return []
+    const body = value.slice(1)
+    if (body.includes(" ")) return []
+    const needle = body.toLowerCase()
+    return allCommands()
+      .filter(
+        (command) =>
+          needle.length === 0 ||
+          command.name.toLowerCase().includes(needle) ||
+          (command.aliases ?? []).some((alias) => alias.toLowerCase().includes(needle)) ||
+          command.description.toLowerCase().includes(needle),
+      )
+      .slice(0, 60)
+  })
+
+  const commandOpen = () => !commandDismissed() && commandMatch().length > 0
+
+  const keepActiveVisible = (menu: HTMLDivElement | undefined) => {
+    if (!menu) return
+    const active = menu.querySelector<HTMLElement>(".command-item.is-active")
+    if (!active) return
+    const menuRect = menu.getBoundingClientRect()
+    const activeRect = active.getBoundingClientRect()
+    const pad = 6
+    if (activeRect.top < menuRect.top + pad) {
+      menu.scrollTop -= menuRect.top + pad - activeRect.top
+    } else if (activeRect.bottom > menuRect.bottom - pad) {
+      menu.scrollTop += activeRect.bottom - (menuRect.bottom - pad)
+    }
+  }
+
+  createEffect(() => {
+    const length = commandMatch().length
+    if (length === 0) return
+    setCommandIndex((current) => (current >= length ? 0 : current))
+  })
+
+  createEffect(() => {
+    commandIndex()
+    commandMatch().length
+    if (!commandOpen()) return
+    requestAnimationFrame(() => keepActiveVisible(commandMenuEl))
+  })
+
+  createEffect(() => {
+    mentionIndex()
+    mentionItems().length
+    if (!mentionOpen()) return
+    requestAnimationFrame(() => keepActiveVisible(mentionMenuEl))
+  })
+
+  const chooseCommand = (command: PaletteCommand) => {
+    setCommandDismissed(false)
+    command.run()
+    if (command.builtin) clearDraft()
+  }
+
+  const openSettings = (
+    tab: "mcp" | "skills" | "agents" | "permissions" | "plugins" = "mcp",
+  ) => {
+    setSettingsTab(tab)
+    setSettingsOpen(true)
+  }
+
+  const mentionItems = createMemo<readonly MentionItem[]>(() => {
+    const needle = mentionQuery().trim().toLowerCase()
+    const matches = (text: string) => needle.length === 0 || text.toLowerCase().includes(needle)
+    const items: MentionItem[] = []
+    for (const agent of agents()) {
+      if (!matches(`${agent.name} ${agent.description ?? ""}`)) continue
+      items.push({
+        kind: "agent",
+        id: `agent:${agent.id}`,
+        label: agent.name,
+        ...(agent.description ? { detail: agent.description } : {}),
+        value: agent.name,
+      })
+    }
+    for (const file of mentionFiles()) {
+      if (!matches(`${file.label} ${file.value}`)) continue
+      items.push(file)
+    }
+    for (const skill of skills()) {
+      if (!matches(`${skill.id} ${skill.name} ${skill.description ?? ""}`)) continue
+      items.push({
+        kind: "skill",
+        id: `skill:${skill.id}`,
+        label: skill.id,
+        detail: skill.description ?? skill.name,
+        value: skill.id,
+      })
+    }
+    return items.slice(0, 10)
+  })
+
+  const syncMention = (value: string) => {
+    const match = /(?:^|\s)@([^\s@]*)$/.exec(value)
+    if (!match) {
+      setMentionOpen(false)
+      window.clearTimeout(mentionTimer)
+      return
+    }
+    const query = match[1] ?? ""
+    setMentionOpen(true)
+    setMentionQuery(query)
+    setMentionIndex(0)
+    window.clearTimeout(mentionTimer)
+    if (query.trim().length === 0) {
+      setMentionFiles([])
+      return
+    }
+    mentionTimer = window.setTimeout(() => {
+      void api
+        .findFiles(query.trim())
+        .then((entries) => {
+          const base = selectedProject()?.canonical ?? projects()[0]?.canonical ?? ""
+          setMentionFiles(
+            entries
+              .filter((entry) => entry.type === "file")
+              .slice(0, 8)
+              .map((entry) => ({
+                kind: "file" as const,
+                id: `file:${entry.path}`,
+                label: entry.path.split("/").filter(Boolean).pop() ?? entry.path,
+                detail: entry.path,
+                value: entry.path,
+                ...(base
+                  ? { uri: `file://${base.replace(/\/$/, "")}/${entry.path}` }
+                  : {}),
+              })),
+          )
+        })
+        .catch(() => setMentionFiles([]))
+    }, 160)
+  }
+
+  const chooseMention = (item: MentionItem) => {
+    const value = draft()
+    const query = mentionQuery()
+    const at = value.lastIndexOf(`@${query}`)
+    if (at < 0) return
+    const next = `${value.slice(0, at)}@${item.value} ${value.slice(at + query.length + 1)}`
+    setDraft(next)
+    setMentionOpen(false)
+    if (item.kind === "file") {
+      setKnownFiles((current) =>
+        current.some((file) => file.value === item.value) ? current : [...current, item],
+      )
+    }
+    queueMicrotask(() => composerInput?.focus())
+  }
+
+  const queueItems = createMemo(() =>
+    inbox().filter(
+      (item): item is Extract<SessionInboxInfo, { type: "user" }> => item.type === "user",
+    ),
+  )
+
+  const runningChildren = createMemo<readonly SessionInfo[]>(() => {
+    statusTick()
+    return children().filter((child) => {
+      const status = sessionStatusOf(child.id)
+      return status === "working" || status === "asking"
+    })
+  })
+
+  const statusOf = (sessionID: string): SessionStatus | null => {
+    statusTick()
+    return sessionStatusOf(sessionID)
+  }
+
+  createEffect(() => {
+    const current = session()
+    statusTick()
+    window.clearTimeout(childrenTimer)
+    if (!current || current.parentID !== undefined) {
+      setChildren([])
+      return
+    }
+    childrenTimer = window.setTimeout(() => void refreshChildren(), 350)
+  })
+
+  const openChild = (child: SessionInfo): void => {
+    setActivePanel("chat")
+    void openSession(child)
+  }
+
+  const backToParent = async (): Promise<void> => {
+    const parentID = session()?.parentID
+    if (!parentID) return
+    try {
+      const parent = await api.sessionInfo(parentID)
+      await openSession(parent)
+    } catch (error) {
+      toast(friendlyError(error, "主会话打开失败"))
+    }
+  }
+
+  const stopChild = async (child: SessionInfo): Promise<void> => {
+    try {
+      await api.interrupt(child.id)
+      window.setTimeout(() => void refreshChildren(), 300)
+    } catch (error) {
+      toast(friendlyError(error, "停止子代理失败"))
+    }
+  }
+
+  /**
+   * The active session's own status. Idle is deliberately `null`: the topbar
+   * shows nothing when there is nothing to report instead of a meaningless
+   * "对话空闲" badge.
+   */
+  const currentStatus = createMemo<SessionStatus | null>(() => {
+    statusTick()
+    const current = session()
+    if (!current) return null
+    const status = sessionStatusOf(current.id)
+    if (forms().length > 0 || permissions().length > 0 || status === "asking") return "asking"
+    if (sending() || status === "working") return "working"
+    return null
+  })
+
+  const elapsedLabel = (): string => {
+    const started = runStartedAt()
+    if (started === null) return "00:00"
+    const seconds = Math.max(0, Math.floor((clock() - started) / 1000))
+    return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`
+  }
+
+  createEffect(() => {
+    if (currentStatus() !== null) {
+      if (runStartedAt() === null) setRunStartedAt(Date.now())
+      return
+    }
+    setRunStartedAt(null)
+  })
+
+  onMount(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 1000)
+    const stopStatus = subscribeSessionStatus(() => setStatusTick((value) => value + 1))
+    onCleanup(() => {
+      window.clearInterval(timer)
+      stopStatus()
+    })
+  })
+
+  const steerInbox = async (inboxID: string) => {
+    const current = session()
+    if (!current) return
+    try {
+      await api.updateInbox(current.id, inboxID, "steer")
+    } catch {
+      // 插队失败保持静默：排队项仍可用「取消」处理，不反复弹出错误。
+    }
+    // 无论成功与否都刷新，清掉已失效的排队项。
+    await refreshInbox(current.id)
+  }
+
+  const cancelInbox = async (inboxID: string) => {
+    const current = session()
+    if (!current) return
+    try {
+      await api.cancelInbox(current.id, inboxID)
+      await refreshInbox(current.id)
+    } catch (error) {
+      toast(friendlyError(error, "取消失败"))
+    }
+  }
+
+  const stop = async () => {
+    disarmInterrupt()
+    const current = session()
+    window.clearTimeout(sendTimer)
+    if (!current) {
+      setSending(false)
+      return
+    }
+    try {
+      const result = await api.interrupt(current.id)
+    } catch (error) {
+      toast(friendlyError(error, "中断失败"))
+    } finally {
+      setSending(false)
+      await refreshSession()
+    }
+  }
+
+  /**
+   * 参考 OpenCode TUI：第一次 Esc 只提示，5 秒内再按一次才真正中断。
+   * 避免用户误触直接打断正在输出的回复。
+   */
+  const requestInterrupt = (): void => {
+    if (!sending()) return
+    if (interruptArmed()) {
+      disarmInterrupt()
+      void stop()
+      return
+    }
+    setInterruptArmed(true)
+    window.clearTimeout(interruptTimer)
+    interruptTimer = window.setTimeout(() => {
+      interruptTimer = undefined
+      setInterruptArmed(false)
+    }, 5000)
+    toast("再按一次 Esc 中断当前回复")
+  }
+
+  /** Keep the switcher next to the title so the hover edit button has a fixed slot. */
+  const renderSessionViewSwitcher = () => (
+    <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
+      <SessionViewSwitcher
+        session={session()}
+        childSessions={children()}
+        statusOf={statusOf}
+        currentStatus={currentStatus()}
+        elapsed={elapsedLabel()}
+        onOpenChild={openChild}
+        onBackToParent={() => void backToParent()}
+        onStop={(target) => {
+          if (target.id === session()?.id) void stop()
+          else void stopChild(target)
+        }}
+      />
+    </Show>
+  )
+
+  return (
+    <>
+      <div class="app" classList={{ "app--workbench": workbenchOpen() }}>
+        <aside class="sidebar" classList={{ "is-collapsed": !sidebarOpen() }} aria-hidden={!sidebarOpen()}>
+          <div class="sidebar__silk" aria-hidden="true" />
+          <div class="sidebar__inner">
+            <header class="sidebar__head">
+              <div class="brand">
+                <span class="brand-mark">橙</span>
+                <span class="brand-name">橙子</span>
+              </div>
+              <span class="brand-version">v0.1.0</span>
+            </header>
+            <Sidebar
+              projects={visibleProjects()}
+              selectedProjectID={selectedProject()?.id}
+              sessions={sessions()}
+              activeSessionID={session()?.id}
+              activePanel={activePanel()}
+              onNewChat={startNewChat}
+              onSelectPanel={(panel) => {
+                if (panel === "tasks") {
+                  openTaskCenter()
+                  return
+                }
+                if (panel === "capabilities") {
+                  setActivePanel("capabilities")
+                  void enterConfig()
+                  return
+                }
+                // Leaving config: restore the daily session and its URL.
+                if (activePanel() === "capabilities") leaveConfig()
+                setActivePanel(panel)
+              }}
+              onCreateProject={() => openProjectPicker()}
+              onSelectProject={selectProject}
+              onRenameProject={renameProject}
+              onRemoveProject={removeProject}
+              onRefreshProjects={refreshProjects}
+              onRefreshSessions={refreshSessions}
+              onOpenSession={openRecentSession}
+              onRenameSession={renameRecentSession}
+              onDeleteSession={deleteRecentSession}
+              onForkSession={(info) => void forkSessionFromSidebar(info)}
+            />
+          </div>
+        </aside>
+
+        <div class="app__main">
+        <header class="topbar">
+          <button
+            class="topbar__sidebar-toggle"
+            classList={{ "is-collapsed": !sidebarOpen() }}
+            aria-label={sidebarOpen() ? "收起侧栏" : "展开侧栏"}
+            aria-expanded={sidebarOpen()}
+            title={sidebarOpen() ? "收起侧栏" : "展开侧栏"}
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="3" />
+              <g class="topbar__sidebar-line">
+                <path d="M9 4v16" />
+              </g>
+            </svg>
+          </button>
+          <div class="topbar__title-wrap">
+            <Show
+              when={titleEditing()}
+              fallback={
+                <>
+                  <strong class="topbar__title">
+                    {activePanel() === "tasks"
+                      ? "定时任务"
+                      : activePanel() === "capabilities"
+                        ? "专家 · 技能 · 连接器"
+                        : session()?.title || "开始对话"}
+                  </strong>
+                  <Show when={session() && activePanel() === "chat"}>
+                    <button
+                      class="topbar__edit"
+                      aria-label="重命名会话"
+                      title="重命名会话"
+                      onClick={beginRename}
+                    >
+                      <svg viewBox="0 0 24 24"><path d="m4 16.5-.7 4.2 4.2-.7L19 8.5 15.5 5 4 16.5Z" /><path d="m13.8 6.7 3.5 3.5" /></svg>
+                    </button>
+                  </Show>
+                </>
+              }
+            >
+              <input
+                class="topbar__title-input"
+                value={titleDraft()}
+                autofocus
+                style={{ "--title-ch": Math.min(Math.max(titleDraft().length + 2, 6), 20) }}
+                onInput={(event) => setTitleDraft(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault()
+                    void commitRename()
+                  }
+                  if (event.key === "Escape") {
+                    event.preventDefault()
+                    setTitleEditing(false)
+                  }
+                }}
+                onBlur={() => void commitRename()}
+              />
+            </Show>
+            {renderSessionViewSwitcher()}
+          </div>
+          <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
+          <div class="topbar__right">
+            <Show when={activePanel() === "tasks"}>
+              <button
+                type="button"
+                class="topbar__task-new"
+                title="开始新的任务对话"
+                onClick={openTaskCenter}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                <span>新任务</span>
+              </button>
+            </Show>
+            <button
+              type="button"
+              class="topbar__workbench-toggle"
+              classList={{ "is-active": workbenchOpen() }}
+              aria-label={workbenchOpen() ? "收起工作区" : "打开工作区"}
+              aria-pressed={workbenchOpen()}
+              title={workbenchOpen() ? "收起工作区" : "打开工作区"}
+              onClick={toggleWorkbench}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <path d="M15 4v16" />
+                <path d="M7.5 9h4.5M7.5 12h4.5M7.5 15h3" />
+              </svg>
+            </button>
+          </div>
+          </Show>
+        </header>
+
+        <main class="workspace">
+        <Show
+          when={activePanel() === "chat" || activePanel() === "tasks"}
+          fallback={
+            <Show
+              when={activePanel() === "capabilities"}
+              fallback={
+                <div class="chat-scroll">
+                  <PanelHost panel={activePanel() as Exclude<SidebarPanel, "chat">} />
+                </div>
+              }
+            >
+              <Capabilities
+                agents={agents()}
+                onSummon={summonAgent}
+                onToast={toast}
+              />
+            </Show>
+          }
+        >
+          <div
+            class="chat-scroll"
+            ref={scrollEl}
+            onScroll={onChatScroll}
+            onWheel={onChatWheel}
+          >
+            <Chat
+              messages={messages()}
+              sending={sending()}
+              empty={
+                activePanel() === "tasks" && messages().length === 0 ? (
+                  <TaskWelcome
+                    prompts={taskPreset()?.prompts ?? []}
+                    onPick={applyTaskPrompt}
+                  />
+                ) : activePanel() === "chat" && messages().length === 0 ? (
+                  emptyContent() ?? (
+                    <Welcome
+                      onPick={applyTaskPrompt}
+                      onOpenTasks={openTaskCenter}
+                    />
+                  )
+                ) : (
+                  emptyContent()
+                )
+              }
+              onRevert={(id) => void revertTo(id)}
+            />
+          </div>
+
+          <Show when={session()}>
+            <DynamicRequests
+              sessionID={session()!.id}
+              permissions={permissions()}
+              forms={forms()}
+              onRefresh={() => void refreshSession()}
+              onToast={toast}
+            />
+          </Show>
+        </Show>
+
+        <div
+          class="composer-wrap"
+          classList={{ "has-requests": forms().length > 0 || permissions().length > 0 }}
+          hidden={
+            activePanel() !== "chat" &&
+            activePanel() !== "tasks" &&
+            activePanel() !== "capabilities"
+          }
+        >
+
+          <Show when={mentionOpen() && mentionItems().length > 0}>
+            <div class="command-menu mention-menu" role="listbox" aria-label="提及" ref={(el) => (mentionMenuEl = el)}>
+              <For each={mentionItems()}>
+                {(item, index) => (
+                  <button
+                    class="command-item"
+                    classList={{ "is-active": index() === mentionIndex() }}
+                    role="option"
+                    aria-selected={index() === mentionIndex()}
+                    onPointerDown={(event) => {
+                      event.preventDefault()
+                      chooseMention(item)
+                    }}
+                  >
+                    <span class="command-item__head">
+                      <span class="mention-badge">
+                        {item.kind === "agent" ? "专家" : item.kind === "file" ? "文件" : "技能"}
+                      </span>
+                      <strong>@{item.label}</strong>
+                    </span>
+                    <Show when={item.detail}>
+                      <span class="command-item__desc">{item.detail}</span>
+                    </Show>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+          <Show when={commandOpen()}>
+            <div class="command-menu" role="listbox" aria-label="指令" ref={(el) => (commandMenuEl = el)}>
+              <For each={commandMatch()}>
+                {(command, index) => (
+                  <button
+                    class="command-item"
+                    classList={{ "is-active": index() === commandIndex() }}
+                    role="option"
+                    aria-selected={index() === commandIndex()}
+                    onPointerDown={(event) => {
+                      event.preventDefault()
+                      chooseCommand(command)
+                    }}
+                  >
+                    <span class="command-item__head">
+                      <strong>/{command.name}</strong>
+                      <Show when={command.builtin}>
+                        <span class="command-item__badge">内置</span>
+                      </Show>
+                    </span>
+                    <span class="command-item__desc">{command.description}</span>
+                    <Show when={command.detail}>
+                      <span class="command-item__detail">{command.detail}</span>
+                    </Show>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+          <div
+            class="composer"
+            classList={{ "is-loading": sending() }}
+            onDragOver={(event) => {
+              if (event.dataTransfer?.types.includes("Files")) event.preventDefault()
+            }}
+            onDrop={(event) => {
+              const files = Array.from(event.dataTransfer?.files ?? [])
+              if (files.length === 0) return
+              event.preventDefault()
+              void addAttachments(files)
+            }}
+          >
+            <Show when={attachments().length > 0}>
+              <div class="composer__attachments">
+                <For each={attachments()}>
+                  {(file) => (
+                    <div class="attachment-chip">
+                      <Show
+                        when={file.mime.startsWith("image/")}
+                        fallback={<span class="attachment-chip__icon">文件</span>}
+                      >
+                        <button
+                          type="button"
+                          class="attachment-chip__preview"
+                          title="点击预览大图"
+                          onClick={() => openImagePreview(file.uri, file.name)}
+                        >
+                          <img class="attachment-chip__thumb" src={file.uri} alt={file.name} />
+                        </button>
+                      </Show>
+                      <span class="attachment-chip__body">
+                        <strong class="attachment-chip__token">{file.token}</strong>
+                        <span class="attachment-chip__name">{file.name}</span>
+                      </span>
+                      <button
+                        type="button"
+                        class="attachment-chip__remove"
+                        aria-label="移除附件"
+                        title={`移除 ${file.token}`}
+                        onClick={() => removeAttachment(file.id)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
+                </For>
+              </div>
+            </Show>
+            <textarea
+              ref={composerInput}
+              class="composer__input"
+              rows={3}
+              value={draft()}
+              placeholder={
+                sending()
+                  ? "Enter 追加指令…"
+                  : forms().length > 0
+                    ? "直接输入你的回答…"
+                    : activePanel() === "capabilities"
+                      ? "让 AI 创建或调整专家、技能、连接器…"
+                      : (props.placeholder ?? "直接告诉 AI，你想做什么…  / 指令  ! Shell")
+              }
+              onPaste={(event) => {
+                const data = event.clipboardData
+                if (!data) return
+                const files = Array.from(data.files)
+                if (files.length === 0) {
+                  for (const item of Array.from(data.items)) {
+                    if (item.kind !== "file") continue
+                    const file = item.getAsFile()
+                    if (file) files.push(file)
+                  }
+                }
+                if (files.length > 0) {
+                  event.preventDefault()
+                  void addAttachments(files)
+                }
+              }}
+              onInput={(event) => {
+                setDraft(event.currentTarget.value)
+                saveDraft(event.currentTarget.value)
+                setCommandIndex(0)
+                setCommandDismissed(false)
+                historyCursor = -1
+                syncMention(event.currentTarget.value)
+              }}
+              onKeyDown={(event) => {
+                if (!commandOpen() && !mentionOpen()) {
+                  if (event.key === "Escape" && sending()) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    requestInterrupt()
+                    return
+                  }
+                  if (
+                    !event.shiftKey &&
+                    !event.altKey &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    (event.key === "ArrowUp" || event.key === "ArrowDown")
+                  ) {
+                    const items = promptHistory()
+                    if (event.key === "ArrowUp" && (draft().length === 0 || historyCursor >= 0)) {
+                      if (items.length > 0) {
+                        event.preventDefault()
+                        historyCursor =
+                          historyCursor < 0
+                            ? 0
+                            : Math.min(items.length - 1, historyCursor + 1)
+                        setDraft(items[historyCursor] ?? "")
+                      }
+                      return
+                    }
+                    if (event.key === "ArrowDown" && historyCursor >= 0) {
+                      event.preventDefault()
+                      historyCursor -= 1
+                      setDraft(historyCursor < 0 ? "" : (items[historyCursor] ?? ""))
+                      return
+                    }
+                  }
+                }
+                if (mentionOpen() && mentionItems().length > 0) {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault()
+                    setMentionIndex((current) => (current + 1) % mentionItems().length)
+                    return
+                  }
+                  if (event.key === "ArrowUp") {
+                    event.preventDefault()
+                    setMentionIndex(
+                      (current) =>
+                        (current - 1 + mentionItems().length) % mentionItems().length,
+                    )
+                    return
+                  }
+                  if (event.key === "Escape") {
+                    event.preventDefault()
+                    setMentionOpen(false)
+                    return
+                  }
+                  if (
+                    (event.key === "Enter" || event.key === "Tab") &&
+                    !event.shiftKey &&
+                    !event.altKey
+                  ) {
+                    event.preventDefault()
+                    const item = mentionItems()[mentionIndex()]
+                    if (item) chooseMention(item)
+                    return
+                  }
+                }
+                if (commandOpen()) {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault()
+                    setCommandIndex((current) => (current + 1) % commandMatch().length)
+                    return
+                  }
+                  if (event.key === "ArrowUp") {
+                    event.preventDefault()
+                    setCommandIndex(
+                      (current) => (current - 1 + commandMatch().length) % commandMatch().length,
+                    )
+                    return
+                  }
+                  if (event.key === "Escape") {
+                    event.preventDefault()
+                    setCommandDismissed(true)
+                    return
+                  }
+                  if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
+                    event.preventDefault()
+                    const command = commandMatch()[commandIndex()]
+                    if (command) chooseCommand(command)
+                    return
+                  }
+                }
+                if (event.key !== "Enter" || event.isComposing) return
+                // Enter 直接发送；Shift/Alt+Enter 换行。
+                if (event.shiftKey || event.altKey) return
+                event.preventDefault()
+                void sendFromComposer()
+              }}
+            />
+            <div class="composer__bar">
+              <div class="composer__tools">
+                <button
+                  class="context-button context-button--project"
+                  title={selectedProject()?.label ?? "选择项目"}
+                  onClick={() => openProjectPicker()}
+                  aria-haspopup="dialog"
+                >
+                  <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 17.5V8.8c0-.7.6-1.3 1.3-1.3h4.1l1.7 1.7h7.6c.7 0 1.3.6 1.3 1.3v7c0 .7-.6 1.3-1.3 1.3H5.3c-.7 0-1.3-.6-1.3-1.3Z" />
+                  </svg>
+                  <span>{selectedProject()?.label ?? "选择项目"}</span>
+                  <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+                </button>
+                <button class="context-button" title={selectedAgent()?.name ?? "召唤专家"} onClick={openAgentPicker} aria-haspopup="dialog">
+                  <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="8.4" r="3.1" />
+                    <path d="M5.7 19.1c.4-3 2.8-4.9 6.3-4.9s5.9 1.9 6.3 4.9" />
+                  </svg>
+                  <span>{selectedAgent()?.name ?? "召唤专家"}</span>
+                  <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+                </button>
+                <button class="context-button" title={selected() ? modelName(selected()!) : "选择模型"} onClick={() => setModelsOpen(true)} aria-haspopup="dialog">
+                  <Show
+                    when={selected()}
+                    fallback={<img class="provider-logo" src="/providers/_generic.svg" alt="" />}
+                  >
+                    <ProviderLogo id={selected()!.providerID} size={18} />
+                  </Show>
+                  <span>{selected() ? modelName(selected()!) : "选择模型"}</span>
+                  <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+                </button>
+              </div>
+              <span class="grow" />
+              <button
+                class="send-button"
+                classList={{ "is-stop": sending() }}
+                disabled={!sending() && draft().trim().length === 0 && attachments().length === 0}
+                onClick={() => (sending() ? void stop() : void sendFromComposer())}
+                aria-label={sending() ? "停止生成" : "发送"}
+                title={sending() ? "停止生成（Esc）" : "发送（Enter）"}
+              >
+                <Show
+                  when={!sending()}
+                  fallback={
+                    <>
+                      <span class="stop-icon" aria-hidden="true" />
+                      <span class="stop-label">停止</span>
+                    </>
+                  }
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m22 2-7 20-4-9-9-4Z" />
+                    <path d="M22 2 11 13" />
+                  </svg>
+                </Show>
+              </button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <Show when={toastText()}>
+        <div
+          class="toast"
+          classList={{ "is-closing": toastClosing() }}
+          role="status"
+          aria-live="polite"
+          onPointerEnter={() => {
+            window.clearTimeout(toastTimer)
+            window.clearTimeout(toastExitTimer)
+            setToastClosing(false)
+          }}
+          onPointerLeave={scheduleToastDismiss}
+        >
+          <span class="toast__text">{toastText()}</span>
+          <button
+            type="button"
+            class="toast__copy"
+            aria-label={toastCopied() ? "已复制" : "复制提示内容"}
+            title={toastCopied() ? "已复制" : "复制"}
+            onClick={() => void copyToast()}
+          >
+            <Show
+              when={toastCopied()}
+              fallback={
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="9" width="10" height="10" rx="2" />
+                  <path d="M15 9V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
+                </svg>
+              }
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m5 12 4.5 4.5L19 7" />
+              </svg>
+            </Show>
+          </button>
+        </div>
+      </Show>
+      </div>
+
+      <Show when={workbenchOpen()}>
+        <Workbench
+          project={selectedProject()?.label ?? "当前工作目录"}
+          session={activePanel() === "tasks" ? "任务管理" : session()?.title || "新会话"}
+          mode={activePanel() === "tasks" ? "tasks" : "default"}
+          directory={workbenchDirectory() ?? (session() ? sessionDirectory(session()!) : selectedProject()?.canonical)}
+          onToast={toast}
+          onOpenRun={openTaskRun}
+          onSelectProject={openProjectPicker}
+          onClose={toggleWorkbench}
+          fileRequest={fileRequest()}
+        />
+      </Show>
+
+      <Show when={projectOpen()}>
+        <ProjectCreateModal
+          initialPath={selectedProject()?.canonical ?? workspace() ?? "/Users"}
+          onCreate={createProject}
+          onClose={() => setProjectOpen(false)}
+        />
+      </Show>
+
+      <Show when={agentOpen()}>
+        <AgentModal
+          agents={agents()}
+          selected={selectedAgent()?.id ?? null}
+          onSelect={(agent) => {
+            const found = agents().find((entry) => entry.id === agent.id) ?? null
+            setSelectedAgent(found)
+            savePreference(AGENT_STORAGE_KEY, found?.id ?? null)
+          }}
+          onClose={() => setAgentOpen(false)}
+        />
+      </Show>
+
+      <Show when={variantOpen()}>
+        <ChoiceModal
+          title="选择变体"
+          items={variantItems()}
+          selected={selectedVariant() ?? null}
+          onSelect={(item) => applyVariant(item.id)}
+          onClose={() => setVariantOpen(false)}
+        />
+      </Show>
+
+      <Show when={sessionOpen()}>
+        <SessionHistory
+          sessions={sessions()}
+          current={session()?.id ?? null}
+          loading={sessionsLoading()}
+          onOpen={(info) => void openSession(info)}
+          onRename={async (info, title) => {
+            setApiDirectory(sessionDirectory(info))
+            await api.renameSession(info.id, title)
+            setSessions((current) =>
+              current.map((item) => (item.id === info.id ? { ...item, title } : item)),
+            )
+            if (session()?.id === info.id) setSession({ ...session()!, title })
+          }}
+          onDelete={async (info) => {
+            setApiDirectory(sessionDirectory(info))
+            await api.deleteSession(info.id)
+            setSessions((current) => current.filter((item) => item.id !== info.id))
+            if (session()?.id === info.id) newSession()
+          }}
+          onArchive={async (info) => {
+            setApiDirectory(sessionDirectory(info))
+            await api.archiveSession(info.id, true)
+            setSessions((current) => current.filter((item) => item.id !== info.id))
+            if (session()?.id === info.id) newSession()
+          }}
+          onRestore={async (info) => {
+            setApiDirectory(sessionDirectory(info))
+            await api.archiveSession(info.id, false)
+            setSessions((current) => current.filter((item) => item.id !== info.id))
+          }}
+          archived={showArchived()}
+          onToggleArchived={() => {
+            setShowArchived((current) => !current)
+            void refreshSessions()
+          }}
+          onRefresh={() => refreshSessions()}
+          onClose={() => setSessionOpen(false)}
+        />
+      </Show>
+
+      <Show when={settingsOpen()}>
+        <SettingsModal
+          initialTab={settingsTab()}
+          onClose={() => setSettingsOpen(false)}
+          onToast={toast}
+        />
+      </Show>
+
+      <Show when={modelsOpen()}>
+        <ModelPicker
+          catalog={catalog()}
+          selected={selected()}
+          selectedVariant={selectedVariant()}
+          initialView={modelsInitialView()}
+          onSelect={chooseModel}
+          onClose={() => {
+            setModelsOpen(false)
+            setModelsInitialView("models")
+          }}
+          onReload={refreshCatalog}
+          onToast={toast}
+        />
+      </Show>
+
+      </div>
+
+      <Show when={bootVisible()}>
+        <div
+          class="boot"
+          classList={{ "is-ready": bootDone(), "is-leaving": bootLeaving() }}
+          role="status"
+          aria-live="polite"
+          aria-busy={!bootDone()}
+        >
+          <div class="boot__mist" />
+          <div class="boot__mist boot__mist--b" />
+          <div class="boot__glow" />
+          <div class="boot__vignette" />
+          <div class="boot__grain" />
+          <div class="boot__status">
+            <div class="boot__track"><i /></div>
+            <div class="boot__label">
+              <span>{bootLabel()}</span>
+              <span class="boot__dots"><i /><i /><i /></span>
+            </div>
+          </div>
+        </div>
+      </Show>
+    </>
+  )
+}
+
+

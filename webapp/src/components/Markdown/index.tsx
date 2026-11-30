@@ -1,0 +1,418 @@
+import type { JSX } from "solid-js"
+import { For, createEffect, createSignal, onCleanup } from "solid-js"
+import { renderToString } from "katex"
+import "katex/dist/katex.min.css"
+import "./Markdown.css"
+
+export interface MarkdownRendererProps {
+  readonly code: string
+  readonly language: string
+  readonly streaming: boolean
+}
+
+export type MarkdownRenderer = (props: MarkdownRendererProps) => JSX.Element
+
+interface MarkdownProps {
+  readonly text: string
+  readonly class?: string
+  readonly streaming?: boolean
+  /** Show a blinking caret while this block is still being written. */
+  readonly cursor?: boolean
+  /** Extensible fenced blocks, e.g. ```a2ui. Lets the app mount custom components. */
+  readonly renderers?: Readonly<Record<string, MarkdownRenderer>>
+}
+
+const CURSOR = "\uE000"
+
+const pushText = (nodes: JSX.Element[], text: string): void => {
+  const parts = text.split(CURSOR)
+  parts.forEach((part, index) => {
+    if (part.length > 0) nodes.push(part)
+    if (index < parts.length - 1) {
+      nodes.push(<span class="typing-cursor" aria-hidden="true" />)
+    }
+  })
+}
+
+const INLINE =
+  /(!\[[^\]\n]*\]\([^)\n]+\)|\[[^\]\n]+\]\([^)\n]+\)|`[^`\n]+`|\$\$[^$\n]+\$\$|\$[^$\n]+\$|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_)/g
+
+const safeHref = (href: string): string =>
+  /^(https?:\/\/|mailto:|\/|#)/i.test(href.trim()) ? href.trim() : ""
+
+const safeImage = (src: string): string => {
+  const value = src.trim()
+  if (/^(https?:\/\/|data:image\/|blob:|\/)/i.test(value)) return value
+  return ""
+}
+
+const mathHtml = (expression: string, displayMode: boolean): string => {
+  try {
+    return renderToString(expression, {
+      displayMode,
+      throwOnError: false,
+      strict: false,
+      output: "html",
+    })
+  } catch {
+    return expression
+  }
+}
+
+const inline = (text: string): JSX.Element[] => {
+  const nodes: JSX.Element[] = []
+  let last = 0
+  INLINE.lastIndex = 0
+  for (const match of text.matchAll(INLINE)) {
+    const token = match[0]
+    const index = match.index ?? 0
+    if (index > last) pushText(nodes, text.slice(last, index))
+
+    if (token.startsWith("![")) {
+      const image = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token)
+      const src = image ? safeImage(image[2] ?? "") : ""
+      if (image && src.length > 0) {
+        nodes.push(
+          <a class="md-image" href={src} target="_blank" rel="noreferrer">
+            <img src={src} alt={image[1] ?? ""} loading="lazy" />
+          </a>,
+        )
+      } else {
+        pushText(nodes, token)
+      }
+    } else if (token.startsWith("**")) {
+      nodes.push(<strong>{token.slice(2, -2)}</strong>)
+    } else if (token.startsWith("__")) {
+      nodes.push(<strong>{token.slice(2, -2)}</strong>)
+    } else if (token.startsWith("`")) {
+      nodes.push(<code>{token.slice(1, -1)}</code>)
+    } else if (token.startsWith("~~")) {
+      nodes.push(<del>{token.slice(2, -2)}</del>)
+    } else if (token.startsWith("$$")) {
+      nodes.push(
+        <span class="md-math" innerHTML={mathHtml(token.slice(2, -2), false)} />,
+      )
+    } else if (token.startsWith("$")) {
+      nodes.push(
+        <span class="md-math" innerHTML={mathHtml(token.slice(1, -1), false)} />,
+      )
+    } else if (token.startsWith("[")) {
+      const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)
+      const href = link ? safeHref(link[2] ?? "") : ""
+      if (link && href.length > 0) {
+        nodes.push(
+          <a href={href} target="_blank" rel="noreferrer">
+            {link[1]}
+          </a>,
+        )
+      } else {
+        pushText(nodes, token)
+      }
+    } else if (token.startsWith("*")) {
+      nodes.push(<em>{token.slice(1, -1)}</em>)
+    } else {
+      nodes.push(<em>{token.slice(1, -1)}</em>)
+    }
+    last = index + token.length
+  }
+  if (last < text.length) pushText(nodes, text.slice(last))
+  return nodes
+}
+
+const isBlockStart = (line: string): boolean =>
+  line.trim().length === 0 ||
+  /^```/.test(line) ||
+  /^#{1,6}\s+/.test(line) ||
+  /^(---|\*\*\*|___)\s*$/.test(line) ||
+  /^\s*[-*+]\s+/.test(line) ||
+  /^\s*\d+\.\s+/.test(line) ||
+  /^>\s?/.test(line) ||
+  /^\s*\|/.test(line) ||
+  /^\s*\$\$/.test(line)
+
+const splitTableRow = (line: string): string[] =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((cell) => cell.trim())
+
+const tableAlign = (line: string): ("left" | "center" | "right")[] =>
+  splitTableRow(line).map((cell) => {
+    const left = cell.startsWith(":")
+    const right = cell.endsWith(":")
+    if (left && right) return "center"
+    if (right) return "right"
+    return "left"
+  })
+
+const blocks = (
+  text: string,
+  renderers: Readonly<Record<string, MarkdownRenderer>> | undefined,
+  streaming: boolean,
+): JSX.Element[] => {
+  const lines = text.replace(/\r\n/g, "\n").split("\n")
+  const nodes: JSX.Element[] = []
+  let index = 0
+
+  while (index < lines.length) {
+    const line = lines[index] ?? ""
+    if (line.trim().length === 0) {
+      index += 1
+      continue
+    }
+
+    if (/^\s*\$\$/.test(line)) {
+      const inlineMath = /^\s*\$\$(.+)\$\$\s*$/.exec(line)
+      if (inlineMath) {
+        nodes.push(<div class="md-math-block" innerHTML={mathHtml(inlineMath[1] ?? "", true)} />)
+        index += 1
+        continue
+      }
+      const math: string[] = []
+      index += 1
+      while (index < lines.length && !/^\s*\$\$\s*$/.test(lines[index] ?? "")) {
+        math.push(lines[index] ?? "")
+        index += 1
+      }
+      if (index < lines.length) index += 1
+      nodes.push(<div class="md-math-block" innerHTML={mathHtml(math.join("\n"), true)} />)
+      continue
+    }
+
+    const fence = /^```(\S*)\s*$/.exec(line)
+    if (fence) {
+      const code: string[] = []
+      index += 1
+      while (index < lines.length && !/^```/.test(lines[index] ?? "")) {
+        code.push(lines[index] ?? "")
+        index += 1
+      }
+      if (index < lines.length) index += 1
+      const language = fence[1] ?? ""
+      const source = code.join("\n")
+      const renderer = renderers?.[language]
+      if (renderer) {
+        nodes.push(renderer({ code: source, language, streaming }))
+      } else if (language === "a2ui") {
+        nodes.push(
+          <div class="md-a2ui">
+            <div class="md-a2ui__title">A2UI</div>
+            <pre>{source}</pre>
+          </div>,
+        )
+      } else {
+        nodes.push(
+          <pre>
+            <code class={language ? `language-${language}` : undefined}>{source}</code>
+          </pre>,
+        )
+      }
+      continue
+    }
+
+    if (
+      line.includes("|") &&
+      index + 1 < lines.length &&
+      /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[index + 1] ?? "")
+    ) {
+      const headers = splitTableRow(line)
+      const align = tableAlign(lines[index + 1] ?? "")
+      index += 2
+      const rows: string[][] = []
+      while (index < lines.length) {
+        const row = lines[index] ?? ""
+        if (row.trim().length === 0 || !row.includes("|")) break
+        rows.push(splitTableRow(row))
+        index += 1
+      }
+      nodes.push(
+        <div class="md-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <For each={headers}>
+                  {(cell, cellIndex) => (
+                    <th style={{ "text-align": align[cellIndex()] ?? "left" }}>
+                      {inline(cell)}
+                    </th>
+                  )}
+                </For>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={rows}>
+                {(row) => (
+                  <tr>
+                    <For each={headers}>
+                      {(_, cellIndex) => (
+                        <td style={{ "text-align": align[cellIndex()] ?? "left" }}>
+                          {inline(row[cellIndex()] ?? "")}
+                        </td>
+                      )}
+                    </For>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        </div>,
+      )
+      continue
+    }
+
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+    if (heading) {
+      const level = heading[1]?.length ?? 1
+      const content = inline(heading[2] ?? "")
+      if (level === 1) nodes.push(<h1>{content}</h1>)
+      else if (level === 2) nodes.push(<h2>{content}</h2>)
+      else if (level === 3) nodes.push(<h3>{content}</h3>)
+      else if (level === 4) nodes.push(<h4>{content}</h4>)
+      else if (level === 5) nodes.push(<h5>{content}</h5>)
+      else nodes.push(<h6>{content}</h6>)
+      index += 1
+      continue
+    }
+
+    if (/^(---|\*\*\*|___)\s*$/.test(line)) {
+      nodes.push(<hr />)
+      index += 1
+      continue
+    }
+
+    if (/^\s*[-*+]\s+/.test(line)) {
+      const items: { text: string; task: boolean; checked: boolean }[] = []
+      while (index < lines.length && /^\s*[-*+]\s+/.test(lines[index] ?? "")) {
+        const raw = (lines[index] ?? "").replace(/^\s*[-*+]\s+/, "")
+        const task = /^\[([ xX])\]\s+(.*)$/.exec(raw)
+        if (task) {
+          items.push({ text: task[2] ?? "", task: true, checked: (task[1] ?? "").toLowerCase() === "x" })
+        } else {
+          items.push({ text: raw, task: false, checked: false })
+        }
+        index += 1
+      }
+      nodes.push(
+        <ul classList={{ "task-list": items.some((item) => item.task) }}>
+          <For each={items}>
+            {(item) => (
+              <li classList={{ "task-item": item.task }}>
+                {item.task ? (
+                  <>
+                    <input type="checkbox" checked={item.checked} disabled />
+                    <span>{inline(item.text)}</span>
+                  </>
+                ) : (
+                  inline(item.text)
+                )}
+              </li>
+            )}
+          </For>
+        </ul>,
+      )
+      continue
+    }
+
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items: string[] = []
+      while (index < lines.length && /^\s*\d+\.\s+/.test(lines[index] ?? "")) {
+        items.push((lines[index] ?? "").replace(/^\s*\d+\.\s+/, ""))
+        index += 1
+      }
+      nodes.push(
+        <ol>
+          <For each={items}>{(item) => <li>{inline(item)}</li>}</For>
+        </ol>,
+      )
+      continue
+    }
+
+    if (/^>\s?/.test(line)) {
+      const quote: string[] = []
+      while (index < lines.length && /^>\s?/.test(lines[index] ?? "")) {
+        quote.push((lines[index] ?? "").replace(/^>\s?/, ""))
+        index += 1
+      }
+      nodes.push(<blockquote>{inline(quote.join(" "))}</blockquote>)
+      continue
+    }
+
+    const paragraph: string[] = []
+    while (index < lines.length) {
+      const current = lines[index] ?? ""
+      if (paragraph.length > 0 && isBlockStart(current)) break
+      paragraph.push(current)
+      index += 1
+    }
+    nodes.push(
+      <p>
+        <For each={paragraph}>
+          {(part, partIndex) => (
+            <>
+              {partIndex() > 0 ? <br /> : null}
+              {inline(part)}
+            </>
+          )}
+        </For>
+      </p>,
+    )
+  }
+
+  return nodes
+}
+
+export const Markdown = (props: MarkdownProps) => {
+  const [shown, setShown] = createSignal(props.text)
+  let target = props.text
+  let current = props.text
+  let timer: number | undefined
+
+  const tick = (): void => {
+    timer = undefined
+    if (current.length > target.length) current = target
+    if (current.length < target.length) {
+      const backlog = target.length - current.length
+      const base = 2
+      const catchUp = backlog > 160 ? Math.ceil((backlog - 160) / 40) : 0
+      current = target.slice(0, current.length + Math.max(base, catchUp))
+      setShown(current)
+    } else if (current !== target) {
+      current = target
+      setShown(current)
+    }
+    if (current.length < target.length) {
+      timer = window.setTimeout(tick, 24)
+    }
+  }
+
+  const start = (): void => {
+    if (timer === undefined && (current.length < target.length || current !== target)) tick()
+  }
+
+  createEffect(() => {
+    target = props.text
+    if (target.length < current.length) {
+      current = target
+      setShown(current)
+    }
+    start()
+  })
+
+  onCleanup(() => window.clearTimeout(timer))
+
+  const cursor = () =>
+    props.cursor === true &&
+    (props.streaming === true || shown().length < target.length)
+
+  return (
+    <div class={`markdown${props.class ? ` ${props.class}` : ""}`}>
+      {blocks(
+        cursor() ? shown().replace(/\n+$/, "") + CURSOR : shown(),
+        props.renderers,
+        props.streaming === true,
+      )}
+    </div>
+  )
+}

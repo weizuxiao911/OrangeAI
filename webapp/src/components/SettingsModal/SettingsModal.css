@@ -1,0 +1,450 @@
+.model-modal.settings-panel {
+  width: min(580px, 100%);
+  max-height: 80vh;
+  min-height: 0;
+  background:
+    radial-gradient(120% 70% at 6% -24%, rgba(255, 184, 112, 0.46), transparent 62%),
+    radial-gradient(70% 40% at 100% 0%, rgba(255, 226, 196, 0.34), transparent 70%),
+    #fffdfa;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 2px 8px rgba(90, 55, 20, 0.04),
+    0 32px 86px rgba(62, 38, 16, 0.22);
+}
+
+.model-modal.settings-panel:focus {
+  outline: none;
+}
+
+.settings-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px 20px 12px;
+}
+
+.settings-head__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-head__text strong {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.settings-head__text span {
+  color: var(--fg-faint);
+  font-size: 12px;
+}
+
+.settings-close {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--fg-muted);
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.settings-close:hover {
+  background: rgba(224, 119, 30, 0.09);
+  color: var(--fg);
+}
+
+.settings-close:focus-visible,
+.settings-tab:focus-visible,
+.settings-refresh:focus-visible,
+.settings-action:focus-visible,
+.settings-retry:focus-visible,
+.settings-toggle:focus-within {
+  outline: 2px solid rgba(224, 119, 30, 0.5);
+  outline-offset: 2px;
+}
+
+.settings-close svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.settings-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 5px;
+  padding: 0 18px 12px;
+}
+
+.settings-tab {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.settings-tab:hover {
+  background: rgba(224, 119, 30, 0.07);
+  color: var(--fg);
+}
+
+.settings-tab.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-active);
+  font-weight: 600;
+}
+
+.settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 18px 20px;
+}
+
+.settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.settings-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 1px 1px 3px;
+}
+
+.settings-count {
+  min-width: 0;
+  color: var(--fg-faint);
+  font-size: 11.5px;
+}
+
+.settings-toolbar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.settings-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 6px;
+}
+
+.settings-toggle input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.settings-refresh,
+.settings-retry {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: rgba(255, 252, 247, 0.9);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(90, 55, 20, 0.05);
+  transition:
+    background 0.15s ease,
+    box-shadow 0.15s ease,
+    color 0.15s ease;
+}
+
+.settings-refresh:hover,
+.settings-retry:hover {
+  background: rgba(224, 119, 30, 0.08);
+  box-shadow: 0 3px 10px rgba(90, 55, 20, 0.07);
+  color: var(--accent-active);
+}
+
+.settings-refresh:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.settings-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 252, 246, 0.74);
+  box-shadow: 0 6px 18px rgba(90, 55, 20, 0.06);
+}
+
+.settings-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.settings-card__title {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.settings-card__title strong {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.settings-pill {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 550;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.settings-pill.is-ok {
+  background: rgba(47, 125, 74, 0.1);
+  color: #2c6b43;
+}
+
+.settings-pill.is-wait {
+  background: rgba(224, 119, 30, 0.13);
+  color: var(--accent-active);
+}
+
+.settings-pill.is-warn {
+  background: rgba(186, 120, 20, 0.12);
+  color: #8a5a0b;
+}
+
+.settings-pill.is-bad {
+  background: rgba(181, 74, 56, 0.1);
+  color: #a23f2f;
+}
+
+.settings-pill.is-off,
+.settings-pill.is-neutral {
+  background: rgba(224, 119, 30, 0.075);
+  color: var(--fg-muted);
+}
+
+.settings-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+  color: var(--fg-faint);
+  font-size: 11px;
+}
+
+.settings-meta > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.settings-meta__text {
+  overflow-wrap: anywhere;
+}
+
+.settings-mono {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(224, 119, 30, 0.07);
+  color: var(--fg-muted);
+  font: 10.5px/1.7 var(--mono);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.settings-mono--action {
+  padding: 2px 8px;
+  color: var(--accent-active);
+  font-size: 11.5px;
+}
+
+.settings-desc {
+  margin: 0;
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.settings-error-text {
+  margin: 0;
+  min-width: 0;
+  color: #a23f2f;
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.settings-action {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-active);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(224, 119, 30, 0.06);
+  transition:
+    background 0.15s ease,
+    box-shadow 0.15s ease,
+    color 0.15s ease;
+}
+
+.settings-action:hover {
+  background: rgba(224, 119, 30, 0.16);
+  box-shadow: 0 4px 12px rgba(224, 119, 30, 0.1);
+}
+
+.settings-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.settings-action.is-danger {
+  background: rgba(181, 74, 56, 0.07);
+  color: #a23f2f;
+  box-shadow: 0 2px 6px rgba(181, 74, 56, 0.05);
+}
+
+.settings-action.is-danger:hover {
+  background: rgba(181, 74, 56, 0.12);
+  box-shadow: 0 4px 12px rgba(181, 74, 56, 0.09);
+}
+
+.settings-action.is-confirming {
+  background: rgba(181, 74, 56, 0.15);
+  color: #8f3325;
+  box-shadow: 0 4px 12px rgba(181, 74, 56, 0.1);
+}
+
+.settings-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 170px;
+  padding: 28px 14px;
+  text-align: center;
+  color: var(--fg-faint);
+}
+
+.settings-state__message {
+  margin: 0;
+  max-width: 36ch;
+  font-size: 12.5px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.settings-state__detail {
+  margin: 0;
+  max-width: 38ch;
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.settings-state.is-error .settings-state__message {
+  color: #a23f2f;
+}
+
+.settings-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(224, 119, 30, 0.18);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: settings-spin 0.7s linear infinite;
+}
+
+@keyframes settings-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 480px) {
+  .settings-head {
+    padding: 15px 14px 10px;
+  }
+
+  .settings-tabs {
+    gap: 3px;
+    padding: 0 11px 10px;
+  }
+
+  .settings-tab {
+    height: 30px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+
+  .settings-body {
+    padding: 12px 12px 16px;
+  }
+
+  .settings-card {
+    padding: 11px 12px;
+  }
+
+  .settings-card__title {
+    flex-basis: 140px;
+  }
+}

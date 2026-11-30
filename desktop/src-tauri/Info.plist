@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- 菜单栏代理应用：无 Dock 图标、无主窗口，只在状态栏显示托盘 -->
+  <key>LSUIElement</key>
+  <true/>
+</dict>
+</plist>

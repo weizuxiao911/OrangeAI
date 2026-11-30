@@ -1,0 +1,442 @@
+import type {
+  CommandInfo,
+  FileSystemEntry,
+  FormInfo,
+  IntegrationInfo,
+  ModelInfo,
+  PermissionRequest,
+  ProviderInfo,
+  SessionInfo,
+  SessionInboxInfo,
+  SessionMessageInfo,
+  SkillInfo,
+  Project,
+} from "@opencode/client"
+import type { AutomationInfo } from "./automation"
+
+/** `POST /api/session/{id}/prompt` 的返回：官方 Session.Inbox.User。 */
+export interface PromptInboxFile {
+  readonly data: string
+  readonly mime: string
+  readonly source: { readonly type: "inline" } | { readonly type: "uri"; readonly uri: string }
+  readonly name?: string
+}
+
+export interface PromptInboxUser {
+  readonly id: string
+  readonly sessionID: string
+  readonly time: { readonly created: number }
+  readonly type: "user"
+  readonly payload: {
+    readonly text: string
+    readonly files?: ReadonlyArray<PromptInboxFile>
+  }
+  readonly delivery: "steer" | "queue"
+}
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly body: unknown
+
+  constructor(status: number, message: string, body: unknown) {
+    super(message)
+    this.name = "ApiError"
+    this.status = status
+    this.body = body
+  }
+}
+
+let apiDirectory: string | undefined
+
+/**
+ * All API calls are location-scoped. Opening a session switches this to the
+ * session's own directory, so messages, prompts and permissions cannot leak
+ * into the previously selected project.
+ */
+export const setApiDirectory = (directory: string | undefined): void => {
+  apiDirectory = directory?.trim() ? directory.trim() : undefined
+}
+
+const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
+  const headers = new Headers(init?.headers)
+  if (init?.body !== undefined) headers.set("content-type", "application/json")
+  if (apiDirectory !== undefined && !headers.has("x-opencode-directory")) {
+    headers.set("x-opencode-directory", encodeURIComponent(apiDirectory))
+  }
+  const response = await fetch(path, { ...init, headers })
+  if (!response.ok) {
+    let body: unknown = null
+    try {
+      body = await response.json()
+    } catch {
+      body = await response.text().catch(() => null)
+    }
+    const message =
+      typeof body === "object" && body !== null && "message" in body
+        ? String((body as { message: unknown }).message)
+        : `${response.status} ${response.statusText}`
+    throw new ApiError(response.status, message, body)
+  }
+  if (response.status === 204) return undefined as T
+  return (await response.json()) as T
+}
+
+const dataOf = async <T>(path: string, init?: RequestInit): Promise<T> => {
+  const payload = await request<{ data: T }>(path, init)
+  return payload.data
+}
+
+export interface ShellRun {
+  readonly id: string
+  readonly status: "running" | "exited" | "failed"
+  readonly command: string
+  readonly cwd: string
+  readonly exit?: number
+}
+
+export const api = {
+  models: () => dataOf<ModelInfo[]>("/api/model"),
+  providers: () => dataOf<ProviderInfo[]>("/api/provider"),
+  defaultModel: () => dataOf<ModelInfo | null>("/api/model/default"),
+  integrations: () => dataOf<IntegrationInfo[]>("/api/integration"),
+  credentials: () =>
+    dataOf<Array<{ id: string; integrationID: string; label: string; active: boolean }>>(
+      "/api/credential",
+    ),
+  deleteCredential: (credentialID: string) =>
+    request<null>(`/api/credential/${encodeURIComponent(credentialID)}`, { method: "DELETE" }),
+  activateCredential: (credentialID: string) =>
+    request<null>(`/api/credential/${encodeURIComponent(credentialID)}/activate`, {
+      method: "POST",
+    }),
+  agents: () =>
+    dataOf<
+      Array<{
+        id: string
+        name: string
+        description?: string
+        mode: "subagent" | "primary" | "all"
+        hidden: boolean
+      }>
+    >("/api/agent"),
+  skills: () => dataOf<SkillInfo[]>("/api/skill"),
+  projects: () => request<Project[]>("/api/project"),
+  renameProject: (projectID: string, name: string) =>
+    request<Project>(`/api/project/${encodeURIComponent(projectID)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+  commands: () => dataOf<CommandInfo[]>("/api/command"),
+  findFiles: (query: string) =>
+    dataOf<FileSystemEntry[]>(`/api/fs/find?query=${encodeURIComponent(query)}&limit=30`),
+  listDirectory: (path: string) =>
+    request<{ path: string; entries: FileSystemEntry[] }>(
+      `/api/fs/browse?path=${encodeURIComponent(path)}`,
+    ),
+  createDirectory: (path: string) =>
+    request<null>(`/api/fs/mkdir?path=${encodeURIComponent(path)}`, { method: "POST" }),
+  createShell: (command: string, cwd: string) =>
+    dataOf<ShellRun>("/api/shell", {
+      method: "POST",
+      body: JSON.stringify({ command, cwd }),
+    }),
+  shellInfo: (shellID: string) =>
+    dataOf<ShellRun>(`/api/shell/${encodeURIComponent(shellID)}`),
+  shellOutput: (shellID: string) =>
+    dataOf<{ output: string; cursor: number; size: number; truncated: boolean }>(
+      `/api/shell/${encodeURIComponent(shellID)}/output`,
+    ),
+  removeShell: (shellID: string) =>
+    request<null>(`/api/shell/${encodeURIComponent(shellID)}`, { method: "DELETE" }),
+  runCommand: (
+    sessionID: string,
+    name: string,
+    text: string,
+    delivery?: "steer" | "queue",
+  ) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}/command`, {
+      method: "POST",
+      body: JSON.stringify({ name, text, ...(delivery ? { delivery } : {}) }),
+    }),
+  runShell: (sessionID: string, command: string) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}/shell`, {
+      method: "POST",
+      body: JSON.stringify({ command }),
+    }),
+  switchAgent: (sessionID: string, agent: string) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}/agent`, {
+      method: "POST",
+      body: JSON.stringify({ agent }),
+    }),
+
+  createSession: (body: Record<string, unknown>) =>
+    dataOf<SessionInfo>("/api/session", { method: "POST", body: JSON.stringify(body) }),
+  sessions: (options?: {
+    readonly directory?: string
+    readonly project?: string
+    readonly parentID?: string
+    readonly order?: "asc" | "desc"
+    readonly limit?: number
+    readonly archived?: boolean
+  }) => {
+    const params = new URLSearchParams()
+    if (options?.directory) params.set("directory", options.directory)
+    if (options?.project) params.set("project", options.project)
+    if (options?.parentID) params.set("parentID", options.parentID)
+    if (options?.order) params.set("order", options.order)
+    if (options?.limit !== undefined) params.set("limit", String(options.limit))
+    if (options?.archived !== undefined) params.set("archived", String(options.archived))
+    const query = params.toString()
+    return dataOf<SessionInfo[]>(`/api/session${query ? `?${query}` : ""}`)
+  },
+  renameSession: (sessionID: string, title: string) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
+  deleteSession: (sessionID: string) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}`, { method: "DELETE" }),
+  archiveSession: (sessionID: string, archived: boolean) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ archived }),
+    }),
+  moveSession: (sessionID: string, directory: string) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}/move`, {
+      method: "POST",
+      body: JSON.stringify({ directory }),
+    }),
+
+  automations: (options?: { readonly directory?: string; readonly sessionID?: string }) => {
+    const params = new URLSearchParams()
+    if (options?.directory) params.set("directory", options.directory)
+    if (options?.sessionID) params.set("sessionID", options.sessionID)
+    const query = params.toString()
+    return dataOf<AutomationInfo[]>(`/api/experimental/automation${query ? `?${query}` : ""}`)
+  },
+  pauseAutomation: (automationID: string) =>
+    dataOf<AutomationInfo>(
+      `/api/experimental/automation/${encodeURIComponent(automationID)}/pause`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
+  resumeAutomation: (automationID: string) =>
+    dataOf<AutomationInfo>(
+      `/api/experimental/automation/${encodeURIComponent(automationID)}/resume`,
+      { method: "POST", body: JSON.stringify({}) },
+    ),
+  deleteAutomation: (automationID: string) =>
+    request<void>(`/api/experimental/automation/${encodeURIComponent(automationID)}`, {
+      method: "DELETE",
+    }),
+  forkSession: (sessionID: string, before?: string) =>
+    dataOf<SessionInfo>(`/api/session/${encodeURIComponent(sessionID)}/fork`, {
+      method: "POST",
+      body: JSON.stringify(before ? { before } : {}),
+    }),
+  stageRevert: (sessionID: string, messageID: string) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}/revert/stage`, {
+      method: "POST",
+      body: JSON.stringify({ messageID, files: false }),
+    }),
+  commitRevert: (sessionID: string) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}/revert/commit`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  clearRevert: (sessionID: string) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}/revert`, {
+      method: "DELETE",
+    }),
+  compactSession: (sessionID: string) =>
+    dataOf<unknown>(`/api/session/${encodeURIComponent(sessionID)}/compact`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  switchModel: (sessionID: string, model: { id: string; providerID: string; variant?: string }) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}/model`, {
+      method: "POST",
+      body: JSON.stringify({ model }),
+    }),
+  prompt: (
+    sessionID: string,
+    text: string,
+    options?: {
+      readonly files?: ReadonlyArray<{
+        readonly uri: string
+        readonly name?: string
+        readonly mime?: string
+        readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
+      }>
+      readonly agents?: ReadonlyArray<{
+        readonly name: string
+        readonly mention: { readonly start: number; readonly end: number; readonly text: string }
+      }>
+      readonly skills?: ReadonlyArray<{
+        readonly id: string
+        readonly name: string
+        readonly mention: { readonly start: number; readonly end: number; readonly text: string }
+      }>
+      readonly delivery?: "steer" | "queue"
+    },
+  ) =>
+    // 服务端返回 Session.Inbox.User（payload.text），据此渲染真实用户消息。
+    dataOf<PromptInboxUser>(`/api/session/${encodeURIComponent(sessionID)}/prompt`, {
+      method: "POST",
+      body: JSON.stringify({
+        text,
+        ...(options?.files && options.files.length > 0 ? { files: options.files } : {}),
+        ...(options?.delivery ? { delivery: options.delivery } : {}),
+      }),
+    }),
+  interrupt: (sessionID: string) =>
+    request<{ interrupted: boolean }>(`/api/session/${encodeURIComponent(sessionID)}/interrupt`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  messages: (sessionID: string) =>
+    request<{ data: SessionMessageInfo[] }>(`/api/session/${encodeURIComponent(sessionID)}/message`),
+  sessionInfo: (sessionID: string) =>
+    dataOf<SessionInfo>(`/api/session/${encodeURIComponent(sessionID)}`),
+  inbox: (sessionID: string) =>
+    dataOf<SessionInboxInfo[]>(`/api/session/${encodeURIComponent(sessionID)}/inbox`),
+  cancelInbox: (sessionID: string, inboxID: string) =>
+    request<null>(
+      `/api/session/${encodeURIComponent(sessionID)}/inbox/${encodeURIComponent(inboxID)}`,
+      { method: "DELETE" },
+    ),
+  updateInbox: (sessionID: string, inboxID: string, delivery: "steer" | "queue") =>
+    request<null>(
+      `/api/session/${encodeURIComponent(sessionID)}/inbox/${encodeURIComponent(inboxID)}`,
+      { method: "PATCH", body: JSON.stringify({ delivery }) },
+    ),
+
+  permissions: (sessionID: string) =>
+    dataOf<PermissionRequest[]>(`/api/session/${encodeURIComponent(sessionID)}/permission`),
+  replyPermission: (sessionID: string, requestID: string, decision: "once" | "always" | "reject") =>
+    request<null>(
+      `/api/session/${encodeURIComponent(sessionID)}/permission/${encodeURIComponent(requestID)}/reply`,
+      { method: "POST", body: JSON.stringify({ decision }) },
+    ),
+
+  forms: (sessionID: string) =>
+    dataOf<FormInfo[]>(`/api/session/${encodeURIComponent(sessionID)}/form`),
+  replyForm: (sessionID: string, formID: string, answer: Record<string, unknown>) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}/form/${encodeURIComponent(formID)}/reply`, {
+      method: "POST",
+      body: JSON.stringify({ answer }),
+    }),
+  cancelForm: (sessionID: string, formID: string, message?: string) =>
+    request<null>(
+      `/api/session/${encodeURIComponent(sessionID)}/form/${encodeURIComponent(formID)}${
+        message ? `?message=${encodeURIComponent(message)}` : ""
+      }`,
+      { method: "DELETE" },
+    ),
+
+  connectKey: (integrationID: string, key: string) =>
+    request<null>(`/api/integration/${encodeURIComponent(integrationID)}/connect/key`, {
+      method: "POST",
+      body: JSON.stringify({ key }),
+    }),
+  connectOAuth: (integrationID: string, methodID: string) =>
+    dataOf<{
+      attemptID: string
+      url: string
+      instructions: string
+      mode: "auto" | "code"
+      paste?: true
+    }>(`/api/integration/${encodeURIComponent(integrationID)}/connect/oauth`, {
+      method: "POST",
+      body: JSON.stringify({ methodID }),
+    }),
+  oauthStatus: (integrationID: string, attemptID: string) =>
+    dataOf<{
+      status: "pending" | "complete" | "failed" | "expired"
+      message?: string
+    }>(
+      `/api/integration/${encodeURIComponent(integrationID)}/connect/oauth/${encodeURIComponent(attemptID)}`,
+    ),
+  completeOAuth: (
+    integrationID: string,
+    attemptID: string,
+    code?: string,
+  ) =>
+    request<null>(
+      `/api/integration/${encodeURIComponent(integrationID)}/connect/oauth/${encodeURIComponent(attemptID)}/complete`,
+      {
+        method: "POST",
+        body: JSON.stringify({ code: code ?? null }),
+      },
+    ),
+}
+
+export interface ServerEvent {
+  id?: string
+  type: string
+  created?: number
+  data?: Record<string, unknown>
+  location?: { directory?: string; workspaceID?: string }
+}
+
+export interface EventHandlers {
+  readonly onEvent: (event: ServerEvent) => void
+  readonly onState?: (state: "open" | "closed" | "error") => void
+}
+
+export const subscribeEvents = async (handlers: EventHandlers, signal: AbortSignal): Promise<void> => {
+  let retry = 0
+  while (!signal.aborted) {
+    try {
+      const response = await fetch("/api/event", {
+        headers: { accept: "text/event-stream" },
+        signal,
+      })
+      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`)
+      if (!response.body) throw new Error("Event stream has no body")
+      handlers.onState?.("open")
+      retry = 0
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ""
+
+      while (!signal.aborted) {
+        const chunk = await reader.read()
+        if (chunk.done) break
+        buffer += decoder.decode(chunk.value, { stream: true })
+        let boundary = buffer.indexOf("\n\n")
+        while (boundary >= 0) {
+          const block = buffer.slice(0, boundary)
+          buffer = buffer.slice(boundary + 2)
+          if (block.length > 512 * 1024) {
+            handlers.onEvent({
+              type: "stream.oversized",
+              data: { size: block.length },
+            })
+            boundary = buffer.indexOf("\n\n")
+            continue
+          }
+          const data = block
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trimStart())
+            .join("\n")
+          if (data) {
+            try {
+              handlers.onEvent(JSON.parse(data) as ServerEvent)
+            } catch {
+              // Ignore one malformed event; keep the stream alive.
+            }
+          }
+          boundary = buffer.indexOf("\n\n")
+        }
+      }
+    } catch {
+      if (signal.aborted) break
+      handlers.onState?.("error")
+    }
+    if (signal.aborted) break
+    retry += 1
+    await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * retry, 5000)))
+  }
+  handlers.onState?.("closed")
+}

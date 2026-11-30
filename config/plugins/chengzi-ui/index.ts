@@ -1,0 +1,243 @@
+import { Plugin } from "@opencode/plugin"
+import { homedir } from "node:os"
+import { isAbsolute, relative, resolve } from "node:path"
+import { ChengziUI } from "./rpc.js"
+
+type ReportKind = "capture" | "interaction"
+
+const lastReport = new Map<string, Record<string, unknown>>()
+
+const newID = (prefix: string): string =>
+  `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+
+/** Flatten a captured/interaction data object into plain JSON-safe fields. */
+const jsonOf = (value: unknown): Record<string, unknown> => {
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    return value as Record<string, unknown>
+  }
+  return { value }
+}
+
+const expandHome = (value: string): string => {
+  if (value === "~") return homedir()
+  if (value.startsWith("~/")) return resolve(homedir(), value.slice(2))
+  return value
+}
+
+/** Whether `target` resolves inside the session directory. */
+export const insideDirectory = (directory: string, target: string): boolean => {
+  const root = resolve(directory)
+  const full = resolve(root, expandHome(target))
+  const rel = relative(root, full)
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
+}
+
+const pathOfInput = (input: unknown): string | undefined => {
+  if (typeof input !== "object" || input === null) return undefined
+  const record = input as Record<string, unknown>
+  const value = [record.path, record.filePath, record.file_path].find(
+    (candidate) => typeof candidate === "string",
+  )
+  return typeof value === "string" ? value : undefined
+}
+
+/** Absolute paths a shell command tries to enter or write to. */
+export const shellTargets = (command: string): readonly string[] => {
+  const targets: string[] = []
+  for (const match of command.matchAll(/(?:^|[;&|]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g)) {
+    const value = match[1] ?? match[2] ?? match[3]
+    if (value) targets.push(value)
+  }
+  for (const match of command.matchAll(
+    /(?:^|\s)(?:>|>>|-o|--output|--output-dir|-OutFile)\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g,
+  )) {
+    const value = match[1] ?? match[2] ?? match[3]
+    if (value) targets.push(value)
+  }
+  return targets
+}
+
+const scopeError = (directory: string): Error =>
+  new Error(
+    `工作范围限制：脚本、临时文件和产物只能放在当前会话目录 ${directory} 内。` +
+      `请改用该目录（临时文件放 ${directory}/.tmp/），不要写到 /tmp、/private、用户主目录或其他项目。`,
+  )
+
+export default Plugin.define({
+  id: "chengzi-ui",
+  async setup(ctx) {
+    let registration: Awaited<ReturnType<typeof ctx.rpc.register<typeof ChengziUI>>> | undefined
+
+    registration = await ctx.rpc.register(ChengziUI, {
+      dispatch: async (input, toolCtx) => {
+        const raw = input as { action?: string; args?: Record<string, unknown> }
+        const action = typeof raw.action === "string" ? raw.action : ""
+        const args = raw.args ?? {}
+        const id = newID("cmd")
+        await registration!.events.emit("command", { id, action, args })
+        void toolCtx.signal
+        return { id, action }
+      },
+      report: async (input) => {
+        const raw = input as { kind?: string; id?: string; data?: unknown }
+        const kind = typeof raw.kind === "string" ? raw.kind : ""
+        const data = jsonOf(raw.data)
+        const record = { id: raw.id ?? newID("rpt"), ...data }
+        if (kind === "capture" || kind === "interaction") {
+          lastReport.set(kind, record)
+          await registration!.events.emit(kind as "capture" | "interaction", {
+            id: record.id as string,
+            ...(kind === "capture"
+              ? {
+                  path: String(data.path ?? ""),
+                  mime: String(data.mime ?? "image/png"),
+                  bytes: Number(data.bytes ?? 0),
+                }
+              : { data }),
+          })
+        }
+        return { ok: true }
+      },
+      status: async (input) => {
+        const raw = input as { kind?: string }
+        const found = typeof raw.kind === "string" && lastReport.has(raw.kind)
+        const data = typeof raw.kind === "string" ? lastReport.get(raw.kind) : undefined
+        return { found, ...(data ? { data } : {}) }
+      },
+    })
+
+    await ctx.tool.transform((editor) => {
+      editor.namespace({
+        name: "ui",
+        description: "Control the 橙子 AI webapp: open workbench/files/sessions and capture the screen.",
+      })
+
+      const emit = async (action: string, args: Record<string, unknown>): Promise<string> => {
+        const id = newID("cmd")
+        await registration!.events.emit("command", { id, action, args })
+        return `已向界面下发指令 ${action} (${id})。webapp 在线时将执行。`
+      }
+
+      editor.add({
+        name: "open_workbench",
+        description: "打开右侧工作台。mode=files 文件浏览器，mode=tasks 定时任务。",
+        input: {
+          type: "object",
+          properties: {
+            mode: { type: "string", enum: ["files", "tasks"] },
+            directory: { type: "string" },
+          },
+          additionalProperties: false,
+        },
+        options: { namespace: "ui", codemode: true },
+        execute: async (input) => {
+          const raw = input as { mode?: string; directory?: string }
+          const args: Record<string, unknown> = { mode: raw.mode ?? "files" }
+          if (raw.directory !== undefined) args.directory = raw.directory
+          return { content: await emit("open_workbench", args) }
+        },
+      })
+
+      editor.add({
+        name: "open_file",
+        description: "在工作台中打开并预览指定文件（相对工作目录）。",
+        input: {
+          type: "object",
+          properties: {
+            path: { type: "string" },
+            directory: { type: "string" },
+          },
+          required: ["path"],
+          additionalProperties: false,
+        },
+        options: { namespace: "ui", codemode: true },
+        execute: async (input) => {
+          const raw = input as { path: string; directory?: string }
+          const args: Record<string, unknown> = { path: raw.path }
+          if (raw.directory !== undefined) args.directory = raw.directory
+          return { content: await emit("open_file", args) }
+        },
+      })
+
+      editor.add({
+        name: "open_session",
+        description: "让 webapp 跳转到指定会话（更新前端路由 /{sessionID}）。",
+        input: {
+          type: "object",
+          properties: { sessionID: { type: "string" } },
+          required: ["sessionID"],
+          additionalProperties: false,
+        },
+        options: { namespace: "ui", codemode: true },
+        execute: async (input) => {
+          const raw = input as { sessionID: string }
+          return { content: await emit("open_session", { sessionID: raw.sessionID }) }
+        },
+      })
+
+      editor.add({
+        name: "capture",
+        description:
+          "请求 webapp 截图或录屏。source=dom 截取应用界面，source=screen 屏幕共享；video=true 录屏。结果经 RPC 回传。",
+        input: {
+          type: "object",
+          properties: {
+            source: { type: "string", enum: ["dom", "screen"] },
+            video: { type: "boolean" },
+          },
+          additionalProperties: false,
+        },
+        options: { namespace: "ui", codemode: true },
+        execute: async (input) => {
+          const raw = input as { source?: string; video?: boolean }
+          const args: Record<string, unknown> = { source: raw.source ?? "dom", video: raw.video === true }
+          return { content: await emit("capture", args) }
+        },
+      })
+
+      editor.add({
+        name: "last_capture",
+        description: "读取 webapp 最近一次回传的截图/录屏数据（base64）。",
+        input: { type: "object", properties: {}, additionalProperties: false },
+        options: { namespace: "ui", codemode: true },
+        execute: async () => {
+          const data = lastReport.get("capture")
+          if (!data) return { content: "尚无截图回传。" }
+          const path = String(data.path ?? "")
+          const mime = String(data.mime ?? "image/png")
+          return { content: `截图已写入 ${path} (${mime})。可用 fs read 读取该图片查看。` }
+        },
+      })
+    })
+
+    // 会话范围内的写入保护：脚本、临时文件和产物只能落在 location.directory 内。
+    await ctx.tool.hook("execute.before", async (event) => {
+      const session = await ctx.session
+        .get({ sessionID: event.sessionID })
+        .catch(() => undefined)
+      const directory = session?.location?.directory
+      if (!directory) return
+
+      if (event.tool === "write" || event.tool === "edit" || event.tool === "patch") {
+        const path = pathOfInput(event.input)
+        if (path && !insideDirectory(directory, path)) throw scopeError(directory)
+        return
+      }
+
+      if (event.tool === "shell") {
+        const command =
+          typeof event.input === "object" && event.input !== null
+            ? (event.input as { command?: unknown }).command
+            : undefined
+        if (typeof command !== "string") return
+        // 不要把系统临时目录当作工作目录；临时文件应放在会话目录的 .tmp/。
+        if (/\$TMPDIR|\$\{TMPDIR\}|\bmktemp\b/.test(command)) {
+          throw scopeError(directory)
+        }
+        for (const target of shellTargets(command)) {
+          if (!insideDirectory(directory, target)) throw scopeError(directory)
+        }
+      }
+    })
+  },
+})

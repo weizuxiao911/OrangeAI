@@ -1,0 +1,128 @@
+# AGENTS.md — 橙子 AI 嵌入式服务协作规则
+
+本文件是项目级协作约束。与用户级 `~/.config/opencode/AGENTS.md` 冲突时，以用户级为准。
+
+## 1. 项目目标
+
+单进程应用服务：在进程内嵌入 `@opencode/sdk`，对外暴露 OpenCode V2 HTTP/SSE 契约，同时托管 webapp。
+
+```text
+一个 Bun 进程
+  ├─ Fastify 监听 :34096
+  ├─ /api/*  → 178 个官方 operation → SDK in-memory router
+  ├─ /openapi.json
+  ├─ /api/event、session.log → SSE
+  ├─ /* → webapp/ 正式构建产物
+  └─ /prototype/* → 评审稿（明确不是产物）
+```
+
+## 2. 不可破坏的架构约束
+
+1. **禁止 `opencode serve`**：不得启动 `opencode serve`、不得 fork OpenCode 子进程、不得要求本机预先运行 OpenCode。
+2. **只允许 `OpenCode.create()`**：嵌入式宿主必须来自 `@opencode/sdk`；`server/src/host.ts` 是唯一宿主创建入口。
+3. **Fastify 是唯一监听层**：`server/src/server.ts` 负责全部 HTTP/SSE；不得再起第二个 UI/API 监听端口。
+4. **契约以官方 OpenAPI 为准**：`server/src/contract/openapi.json` 是官方原文；`server/src/contract/operations.generated.ts` 由脚本生成，禁止手改。
+5. **全量 operation 可寻址**：178 个 operation 必须全部注册；不能用“先不暴露”省略路由。
+6. **不要伪造 WebSocket**：`pty.connect`、`experimental.persistentPty.connect`、`experimental.mcp.client`、`experimental.machine.link` 在 SDK in-memory fetch 中无法 upgrade，保持显式 `501 NotImplementedError`，不得假装可用。
+7. **默认无边缘鉴权**：这是用户明确选择。默认只绑定 `127.0.0.1`；改为对外监听前必须让用户拍板，不得自行加 token 或开放公网。
+8. **默认端口 34096**：修改端口需要用户确认。
+9. **通信边界**：HTTP/SSE + 官方插件 RPC 是唯一通道；不得自行加 Unix socket、stdio RPC、Electron IPC 或自定义 WebSocket RPC。
+10. **职责边界**：server 只提供稳定原子能力，不新增 `/api/ui/*` 等 UI/业务语义接口；面板、侧栏、编排等预设属于 webapp 域。OpenCode 缺失的通用能力只补充文件、运行时等无业务语义的原子 API。
+11. **业务规则不进 server**：项目必须是 git 仓库、默认项目、项目挂载/移除、会话归属等规则由 webapp 组合原子能力实现。需要执行命令时使用 OpenCode 提供的 shell / pty operation，不在 server 新增 `vcs`、`project` 等业务端点。
+
+## 3. 代码风格
+
+1. **箭头函数常量**：业务代码统一 `const fn = (...) => { ... }`；不写 `function fn()`。类、类型、接口保留。
+2. 箭头函数有 TDZ，必须按调用顺序定义；需要提升时显式重排，不靠函数声明。
+3. TypeScript strict；边界输入用 `unknown`，收窄后再用；禁止用 `any` 绕过契约。
+4. ESM + `.ts` 后缀导入；保持 `verbatimModuleSyntax` 与 `exactOptionalPropertyTypes` 通过。
+5. 单个文件只做一件事：契约解析、输入还原、SSE、错误映射、服务注册分开。
+6. 日志不得输出模型密钥、Authorization、完整 prompt 或用户文件内容。
+
+## 4. 容错要求
+
+1. 请求级异常不得升级为进程退出；统一走 Fastify `setErrorHandler` + `server/src/api/errors.ts`。
+2. `uncaughtException` / `unhandledRejection` 只记录并保持存活；启动失败才允许退出。
+3. SSE 必须有心跳、背压处理、单事件序列化失败保护。
+4. 文件读取、静态资源、HTTP `clientError`、socket error 都要兜底。
+5. 不得用 `catch {}` 吞掉关键错误；至少记录可定位的上下文。
+6. 二进制响应支持单段 `Range`；不得把二进制当 JSON 包装。
+
+## 5. 契约变更流程
+
+任何新增/升级 OpenCode 版本：
+
+1. `bun run contract:update` 拉取官方 OpenAPI。
+2. `bun run contract:generate` 重新生成 operation 清单。
+3. 检查 `sdk` 映射、`wrapData`、`response` 类型、`pathParams`、`query`、`body`。
+4. 如有 SDK 方法差异，更新 `SDK_METHOD_OVERRIDES` / `UNSUPPORTED`，不要手改生成文件。
+5. `bun run contract:check` 必须通过。
+6. 更新 README 的 operation 数量与基线版本。
+
+新增路由后，必须验证：
+
+- 官方 `@opencode/client` 能调用；
+- 错误能映射到官方状态码；
+- SSE/二进制类型正确；
+- 不破坏 178 个 operation 的全量注册。
+
+## 6. 验证门禁
+
+交付前必须实际执行并看输出：
+
+```bash
+bun run typecheck
+bun run test
+bun run contract:check
+```
+
+最低测试覆盖：
+
+- 178 个 operation 与 SDK 方法逐一可解析；
+- 官方 client 的 wrapper 形状（`{data}` / `{location,data}` / 裸值）；
+- session 创建/读取/错误映射；
+- `@opencode/client` 的 SSE 订阅；
+- 二进制读写与 `Range`；
+- webapp、`/openapi.json`、`/health`、`/api/fs/*` 原子文件能力；
+- 4 个受限 WebSocket operation 的显式 501。
+
+没有命令输出、测试结果或产物证据，不得声称“已完成”。
+
+## 7. 目录边界
+
+| 路径 | 规则 |
+| --- | --- |
+| `server/src/` | 服务端代码，只放嵌入式宿主、Fastify API 与契约实现 |
+| `server/src/contract/openapi.json` | 官方原文，禁止手改 |
+| `server/src/contract/operations.generated.ts` | 脚本生成，禁止手改 |
+| `server/src/api/fs.ts` | OpenCode 缺失的通用文件原子能力，不含 UI/业务语义 |
+| `webapp/` | 正式 UI（Solid + Vite）；构建产物 `webapp/dist`，由 Fastify 同进程托管 |
+| `webapp/public/presets/` | webapp 预设资产（面板 MDX、侧栏等），不进入 server API |
+| `prototype/` | 交互主页评审稿，不是生产 UI；只能挂在 `/prototype/`，不得作为 `/` 的产物 |
+| `desktop/` | Tauri 托盘壳：菜单栏常驻、拉起并守护内置 bun server、打开系统浏览器；不渲染 UI、不含业务逻辑，资源经官方 HTTP/SSE 通道 |
+| `server/tests/` | 端到端与契约测试 |
+| `server/scripts/` | 契约生成等构建脚本 |
+| `scripts/` | 仓库级开发脚本（重启等） |
+
+## 8. 与用户协作
+
+1. 涉及端口、鉴权、框架、依赖、WebSocket 实现、目录迁移、删除文件的决策，必须先问用户。
+2. 已确认的决策直接执行，不重复问：Fastify、端口 34096、无边缘鉴权、箭头函数风格。
+3. 用户只描述现状或方向时，先复述理解，不直接当执行指令。
+4. 不把能从代码/文档/命令查到的事实拿去问用户。
+5. 对外输出先给结论，再给证据路径与命令输出。
+
+## 9. 存储边界
+
+| 类别 | 内容 | 位置 |
+| --- | --- | --- |
+| 应用配置 | `opencode.json`、专家/agents、技能/skills、commands、plugins | `<应用数据根>/.config/opencode/` |
+| 运行时数据 | `opencode.db`、会话、凭据、日志、缓存、repos | `<应用数据根>/.local/share/opencode/`、`.local/state/opencode/`、`.cache/opencode/` |
+| 用户项目 | 用户让 AI 读写、修改的代码和文件 | 默认 `~/Documents/橙子AI/`，作为 workspace |
+
+1. 应用数据根：开发环境用仓库根 `.data/`；打包后的 macOS App 用 `~/Library/Application Support/橙子AI/`。不得写入 `.app` bundle。
+2. 内部采用 OpenCode 原生 XDG 布局：配置在 `.config/opencode/`，数据在 `.local/share/opencode/`，状态在 `.local/state/opencode/`，缓存在 `.cache/opencode/`。
+3. 应用配置模板源在仓库 `config/`；开发期 `config.directory` 直接指向它，打包时复制到 `<应用数据根>/.config/opencode/`。项目级配置仍从 workspace 发现。
+4. 只使用 `opencode.json`，不使用 `opencode.jsonc`。
+5. 配置根用 `OPENCODE_CONFIG_DIR` / `config.directory` 覆盖；`XDG_DATA_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME` 必须在导入 SDK 前设置。不得修改 `HOME`，也不得用 `XDG_CONFIG_HOME` 覆盖配置根，避免影响 git 等外部工具。
+6. 用户项目与应用数据严格分离；不得把用户项目放进应用数据根，也不得把数据库、凭据、日志写进用户项目。

@@ -1,0 +1,236 @@
+.model-modal.agent-modal {
+  width: min(520px, 100%);
+  /* 固定高度，内容区滚动，避免弹框随列表长度跳动 */
+  height: min(76vh, 640px);
+  max-height: min(76vh, 640px);
+}
+
+.agent-modal__tabs {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 0 20px 12px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(120, 80, 40, 0.06);
+}
+
+.agent-modal__thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 6px);
+  border-radius: 999px;
+  background: #fffdfa;
+  box-shadow:
+    0 1px 3px rgba(90, 55, 20, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.agent-modal__thumb.is-manage {
+  transform: translateX(calc(100% + 4px));
+}
+
+.agent-modal__tab {
+  position: relative;
+  z-index: 1;
+  height: 30px;
+  border-radius: 999px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  transition: color 0.18s ease;
+}
+
+.agent-modal__tab.is-active {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.agent-modal__list,
+.agent-manage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: agent-tab-in 0.22s ease-out;
+}
+
+@keyframes agent-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.agent-manage__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 2px 8px;
+  color: var(--fg-faint);
+  font-size: 11px;
+}
+
+.agent-manage__create {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-active);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.agent-manage__create:hover {
+  background: rgba(224, 119, 30, 0.16);
+}
+
+.agent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.46);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+.agent-row__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-row__title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.agent-row__title strong {
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-row__mode {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(120, 80, 40, 0.06);
+  color: var(--fg-faint);
+  font-size: 9.5px;
+}
+
+.agent-row p {
+  margin: 4px 0 0;
+  color: var(--fg-faint);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.agent-row__delete {
+  flex: none;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--fg-faint);
+  font-size: 10.5px;
+}
+
+.agent-row__delete:hover {
+  background: rgba(186, 70, 46, 0.08);
+  color: #b44932;
+}
+
+.agent-row__delete.is-confirm {
+  background: rgba(186, 70, 46, 0.12);
+  color: #a83b26;
+  font-weight: 600;
+}
+
+.agent-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: agent-tab-in 0.22s ease-out;
+}
+
+.agent-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+.agent-form input,
+.agent-form textarea {
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.65);
+  box-shadow: inset 0 0 0 1px rgba(120, 80, 40, 0.1);
+  color: var(--fg);
+  font: 12px/1.55 var(--sans);
+  resize: vertical;
+}
+
+.agent-form textarea {
+  min-height: 92px;
+}
+
+.agent-form input:focus,
+.agent-form textarea:focus {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px rgba(224, 119, 30, 0.42),
+    0 0 0 3px rgba(224, 119, 30, 0.08);
+}
+
+.agent-form__error {
+  margin: 0;
+  color: #a83b26;
+  font-size: 11px;
+}
+
+.agent-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.agent-form__cancel,
+.agent-form__save {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.agent-form__cancel {
+  color: var(--fg-muted);
+}
+
+.agent-form__cancel:hover {
+  background: rgba(120, 80, 40, 0.06);
+}
+
+.agent-form__save {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 6px 16px -8px rgba(224, 119, 30, 0.7);
+}
+
+.agent-form__save:disabled {
+  opacity: 0.6;
+}

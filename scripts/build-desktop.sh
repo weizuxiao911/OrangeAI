@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 构建 Tauri 托盘版 橙子AI.app（菜单栏常驻 + 内置 bun server）。
+# 关键：bun 的 node_modules 是「.bun 实体 + 符号链接」布局，而 Tauri 复制 bundle
+# resources 时会破坏符号链接，导致 server 启动即崩。因此把整个 runtime 打成 tar
+# （tar 保留符号链接），Tauri 只复制这一个归档文件，壳启动时解压到数据目录。
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DESKTOP="$ROOT/desktop"
+STAGING="$DESKTOP/staging"
+TAURI="$DESKTOP/src-tauri"
+APP="$ROOT/橙子AI.app"
+
+cd "$ROOT"
+
+echo "[1/5] typecheck"
+bun run typecheck
+
+echo "[2/5] webapp build"
+bun run webapp:build
+
+echo "[3/5] stage runtime into desktop/staging"
+rm -rf "$STAGING"
+mkdir -p "$STAGING/payload/app" "$STAGING/payload/runtime"
+
+# 与 build-macos-app.sh 一致的文件集，排除旧依赖垃圾与开发资产
+rsync -a \
+  --exclude '橙子AI.app' \
+  --exclude '.data' \
+  --exclude '.cache' \
+  --exclude '.git' \
+  --exclude 'prototype' \
+  --exclude 'docs' \
+  --exclude 'scripts' \
+  --exclude 'webapp/src' \
+  --exclude 'webapp/node_modules' \
+  --exclude 'webapp/public' \
+  "$ROOT/server" \
+  "$ROOT/config" \
+  "$ROOT/node_modules" \
+  "$ROOT/package.json" \
+  "$ROOT/bun.lock" \
+  "$ROOT/tsconfig.base.json" \
+  "$STAGING/payload/app/"
+rm -rf "$STAGING/payload/app/node_modules/.old_modules-"*
+mkdir -p "$STAGING/payload/app/webapp"
+rsync -a "$ROOT/webapp/dist" "$STAGING/payload/app/webapp/"
+
+BUN="$(command -v bun)"
+cp "$BUN" "$STAGING/payload/runtime/bun"
+chmod +x "$STAGING/payload/runtime/bun"
+
+# 打成 tar（保留符号链接），放到 src-tauri 下供 Tauri 作为单个资源复制
+echo "  打包 runtime.tar（保留符号链接）..."
+tar -C "$STAGING/payload" -cf "$TAURI/resources/runtime.tar" .
+echo "  runtime.tar size: $(du -sh "$TAURI/resources/runtime.tar" | cut -f1)"
+
+echo "[4/5] cargo tauri build (app + dmg)"
+cd "$TAURI"
+cargo tauri build --bundles app,dmg
+
+echo "[5/5] install bundle -> $APP 与 dmg"
+BUILT="$(find "$TAURI/target/release/bundle/macos" -maxdepth 1 -name '*.app' -type d 2>/dev/null | head -1)"
+if [ -z "$BUILT" ]; then
+  echo "tauri build 未产出 .app" >&2
+  exit 1
+fi
+rm -rf "$APP"
+cp -R "$BUILT" "$APP"
+echo "built $APP"
+echo "size: $(du -sh "$APP" | cut -f1)"
+DMG="$(find "$TAURI/target/release/bundle/dmg" -maxdepth 1 -name '*.dmg' -type f 2>/dev/null | head -1)"
+if [ -n "$DMG" ]; then
+  cp "$DMG" "$ROOT/橙子AI.dmg"
+  echo "built $ROOT/橙子AI.dmg ($(du -sh "$ROOT/橙子AI.dmg" | cut -f1))"
+else
+  echo "warn: 未产出 dmg" >&2
+fi

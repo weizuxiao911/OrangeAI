@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+
+# runtime data / user workspaces
+.data/
+.cache/
+.playwright-mcp/
+workspaces/
+prototype/
+.tmp/
+*.db
+*.db-shm
+*.db-wal
+*.log
+.env
+.DS_Store
+
+# build outputs
+webapp/dist/
+desktop/staging/
+desktop/src-tauri/target/
+desktop/src-tauri/resources/
+desktop/src-tauri/gen/
+橙子AI.app/
+橙子AI.dmg
+*.dmg

@@ -1,0 +1,22 @@
+[package]
+name = "chengzi-tray"
+version = "0.1.0"
+description = "橙子 AI 桌面托盘壳：菜单栏常驻、拉起并守护本机 bun server、打开工作台"
+edition = "2021"
+rust-version = "1.77"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+ctrlc = { version = "3", features = ["termination"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

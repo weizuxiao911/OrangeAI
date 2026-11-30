@@ -1,0 +1,831 @@
+import {
+  For,
+  Index,
+  Match,
+  Show,
+  Switch,
+  createMemo,
+  createSignal,
+  onCleanup,
+  type Accessor,
+  type JSX,
+} from "solid-js"
+import { render } from "solid-js/web"
+import type { SessionMessageAssistant, SessionMessageAssistantTool, SessionMessageInfo, SessionMessageShell } from "@opencode/client"
+import { Markdown } from "../Markdown"
+import "./Chat.css"
+
+interface ImagePreview {
+  readonly src: string
+  readonly name: string
+}
+
+/** Open an image in a modal lightbox. data: URLs cannot be top-level navigations,
+ * so a modal (not target=_blank) is the only reliable preview. */
+export const openImagePreview = (src: string, name: string): void => {
+  const host = document.createElement("div")
+  document.body.appendChild(host)
+  let dispose: (() => void) | undefined
+  const onKey = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") close()
+  }
+  const close = (): void => {
+    dispose?.()
+    host.remove()
+    document.removeEventListener("keydown", onKey)
+  }
+  document.addEventListener("keydown", onKey)
+  dispose = render(() => <ImageLightbox preview={{ src, name }} onClose={close} />, host)
+}
+
+const ImageLightbox = (props: {
+  readonly preview: ImagePreview
+  readonly onClose: () => void
+}) => (
+  <div
+    class="modal-layer image-lightbox"
+    role="dialog"
+    aria-modal="true"
+    aria-label={props.preview.name}
+    onClick={(event) => {
+      if (event.target === event.currentTarget) props.onClose()
+    }}
+  >
+    <div class="image-lightbox__panel">
+      <div class="image-lightbox__head">
+        <strong>{props.preview.name}</strong>
+        <button
+          type="button"
+          class="image-lightbox__close"
+          aria-label="关闭预览"
+          onClick={props.onClose}
+        >
+          ×
+        </button>
+      </div>
+      <img class="image-lightbox__img" src={props.preview.src} alt={props.preview.name} />
+    </div>
+  </div>
+)
+
+export interface ChatProps {
+  readonly messages: readonly SessionMessageInfo[]
+  readonly sending: boolean
+  readonly empty?: JSX.Element | undefined
+  readonly onFork?: (messageID: string) => void
+  readonly onRevert?: (messageID: string) => void
+}
+
+const toolInput = (
+  tool: SessionMessageAssistantTool,
+): Record<string, unknown> | undefined => {
+  if (tool.state.status === "streaming") return undefined
+  return tool.state.input
+}
+
+const inputText = (input: Record<string, unknown> | undefined, key: string): string | undefined => {
+  const value = input?.[key]
+  return typeof value === "string" && value.length > 0 ? value : undefined
+}
+
+const baseName = (path: string): string => path.split("/").filter(Boolean).pop() ?? path
+
+const clip = (text: string, max = 64): string =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text
+
+const OUTPUT_LIMIT = 12_000
+
+const limitOutput = (text: string): string =>
+  text.length <= OUTPUT_LIMIT
+    ? text
+    : `${text.slice(0, OUTPUT_LIMIT)}\n\n… 输出过长，已截断 ${text.length - OUTPUT_LIMIT} 字符`
+
+const toolLabel = (tool: SessionMessageAssistantTool): string => {
+  const input = toolInput(tool)
+  const path = inputText(input, "path") ?? inputText(input, "filePath") ?? inputText(input, "file")
+  const name = tool.name.split(".").pop() ?? tool.name
+  switch (name) {
+    case "read":
+      return path ? `读取 ${baseName(path)}` : "读取文件"
+    case "write":
+      return path ? `写入 ${baseName(path)}` : "写入文件"
+    case "edit":
+      return path ? `编辑 ${baseName(path)}` : "编辑文件"
+    case "list":
+      return path ? `列出 ${baseName(path)}` : "列出目录"
+    case "bash":
+    case "shell":
+      return `执行 ${clip(inputText(input, "command") ?? "命令")}`
+    case "grep":
+      return `搜索 ${clip(inputText(input, "pattern") ?? "内容")}`
+    case "glob":
+      return `查找 ${clip(inputText(input, "pattern") ?? "文件")}`
+    case "webfetch":
+      return `抓取 ${clip(inputText(input, "url") ?? "网页")}`
+    case "websearch":
+      return `搜索 ${clip(inputText(input, "query") ?? "网络")}`
+    default:
+      return name
+  }
+}
+
+const AssistantTool = (props: { readonly tool: SessionMessageAssistantTool }) => {
+  const state = () => props.tool.state
+  const status = () => {
+    if (state().status === "completed") return "完成"
+    if (state().status === "error") return "失败"
+    if (state().status === "running") return "运行中"
+    return "准备中"
+  }
+  const input = () => toolInput(props.tool)
+  const command = () => inputText(input(), "command") ?? inputText(input(), "cmd")
+  const path = () =>
+    inputText(input(), "path") ?? inputText(input(), "filePath") ?? inputText(input(), "file")
+  const output = () => {
+    const current = state()
+    if (current.status === "streaming" || current.status === "running") return ""
+    const content = current.status === "completed" || current.status === "error" ? current.content : undefined
+    if (!content || content.length === 0) return ""
+    return limitOutput(
+      content
+        .map((part) => (part.type === "text" ? part.text : `[文件] ${part.name ?? part.uri}`))
+        .join("\n"),
+    )
+  }
+  const error = () => {
+    const current = state()
+    return current.status === "error" && current.error?.message
+      ? limitOutput(current.error.message)
+      : undefined
+  }
+  const body = () => command() || path() || output() || error()
+
+  return (
+    <details class="tool-card" data-status={state().status}>
+      <summary class="tool-chip">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 19h16M6 15l5-5 4 4 4-7" />
+        </svg>
+        <span class="tool-chip__label">{toolLabel(props.tool)}</span>
+        <small>{status()}</small>
+        <svg class="tool-card__chevron" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </summary>
+      <div class="tool-card__body">
+        <Show when={command()}>
+          <div class="tool-card__cmd">
+            <span>$</span>
+            <code>{command()}</code>
+          </div>
+        </Show>
+        <Show when={path() && !command()}>
+          <div class="tool-card__path">{path()}</div>
+        </Show>
+        <Show when={output()}>
+          <pre class="tool-card__output">{output()}</pre>
+        </Show>
+        <Show when={error()}>
+          <div class="tool-card__error">{error()}</div>
+        </Show>
+        <Show when={!body()}>
+          <div class="tool-card__empty">没有可显示的输出</div>
+        </Show>
+      </div>
+    </details>
+  )
+}
+
+const CopyButton = (props: { readonly text: string; readonly class?: string }) => {
+  const [copied, setCopied] = createSignal(false)
+  let timer: number | undefined
+
+  onCleanup(() => window.clearTimeout(timer))
+
+  const copy = async (event: MouseEvent) => {
+    event.stopPropagation()
+    if (props.text.length === 0) return
+    try {
+      await navigator.clipboard.writeText(props.text)
+    } catch {
+      const area = document.createElement("textarea")
+      area.value = props.text
+      area.style.position = "fixed"
+      area.style.opacity = "0"
+      document.body.appendChild(area)
+      area.select()
+      document.execCommand("copy")
+      area.remove()
+    }
+    setCopied(true)
+    window.clearTimeout(timer)
+    timer = window.setTimeout(() => setCopied(false), 1600)
+  }
+
+  return (
+    <button
+      type="button"
+      class={`copy-button${props.class ? ` ${props.class}` : ""}`}
+      aria-label={copied() ? "已复制" : "复制消息"}
+      title={copied() ? "已复制" : "复制消息"}
+      onClick={(event) => void copy(event)}
+    >
+      <Show
+        when={copied()}
+        fallback={
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="9" width="10" height="11" rx="2" />
+            <path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3" />
+          </svg>
+        }
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m5 12.5 4.3 4.3L19 7" />
+        </svg>
+      </Show>
+    </button>
+  )
+}
+
+const formatDuration = (ms: number): string => {
+  if (ms < 1000) return `${Math.round(ms)}ms`
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}秒`
+  const minutes = Math.floor(ms / 60_000)
+  const seconds = Math.round((ms % 60_000) / 1000)
+  return `${minutes}分${seconds}秒`
+}
+
+type AssistantPart = SessionMessageAssistant["content"][number]
+type PartBlock =
+  | { readonly kind: "part"; readonly part: AssistantPart; readonly index: number }
+  | { readonly kind: "explore"; readonly parts: readonly SessionMessageAssistantTool[]; readonly index: number }
+
+interface QuestionInfo {
+  readonly question: string
+  readonly options?: readonly string[]
+}
+
+const EXPLORATION_TOOLS = new Set(["read", "grep", "glob", "list", "ls"])
+
+const partName = (name: string): string => (name.split(".").pop() ?? name).toLowerCase()
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+const parseMaybeJson = (value: unknown): unknown => {
+  if (typeof value !== "string") return value
+  try {
+    return JSON.parse(value) as unknown
+  } catch {
+    return undefined
+  }
+}
+
+const normalizeQuestions = (value: unknown): readonly QuestionInfo[] | undefined => {
+  const parsed = parseMaybeJson(value)
+  const list = Array.isArray(parsed)
+    ? parsed
+    : isRecord(parsed) && Array.isArray(parsed.questions)
+      ? parsed.questions
+      : undefined
+  if (!list) return undefined
+  const questions = list.flatMap((item): QuestionInfo[] => {
+    if (!isRecord(item) || typeof item.question !== "string") return []
+    const options = Array.isArray(item.options)
+      ? item.options.flatMap((option): string[] => {
+          if (typeof option === "string") return [option]
+          return isRecord(option) && typeof option.label === "string" ? [option.label] : []
+        })
+      : undefined
+    return [{ question: item.question, ...(options === undefined ? {} : { options }) }]
+  })
+  return questions.length > 0 ? questions : undefined
+}
+
+const contentText = (tool: SessionMessageAssistantTool): string | undefined => {
+  const state = tool.state
+  if (!("content" in state) || !Array.isArray(state.content)) return undefined
+  return state.content
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("\n")
+}
+
+const extractQuestions = (tool: SessionMessageAssistantTool): readonly QuestionInfo[] | undefined => {
+  const state = tool.state
+  const metadata = "metadata" in state ? state.metadata : undefined
+  for (const candidate of [state.status === "streaming" ? undefined : state.input, metadata, contentText(tool)]) {
+    const questions = normalizeQuestions(candidate)
+    if (questions) return questions
+  }
+  return undefined
+}
+
+const questionAnswers = (tool: SessionMessageAssistantTool): readonly unknown[] | undefined => {
+  const state = tool.state
+  const metadata = "metadata" in state ? state.metadata : undefined
+  if (!isRecord(metadata) || !Array.isArray(metadata.answers)) return undefined
+  return metadata.answers
+}
+
+const answerText = (value: unknown): string => {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).replace(/^__custom__:/, "")).join(", ")
+  }
+  return value === undefined || value === null || value === "" ? "未回答" : String(value)
+}
+
+
+
+const QuestionCard = (props: { readonly tool: SessionMessageAssistantTool }) => {
+  const questions = () => extractQuestions(props.tool)
+  const answers = () => questionAnswers(props.tool)
+  const status = () => {
+    const current = props.tool.state
+    if (current.status === "error") return "已忽略"
+    if (current.status === "streaming" || current.status === "running") return "等待回答"
+    return questions()?.length === 1 ? "已回答" : `${questions()?.length ?? 0} 个已回答`
+  }
+  return (
+    <Show
+      when={questions()}
+      fallback={<AssistantTool tool={props.tool} />}
+    >
+      {(items) => (
+        <details
+          class="question-card"
+          data-status={props.tool.state.status}
+          open={props.tool.state.status === "error"}
+        >
+          <summary class="question-card__summary">
+            <span class="question-card__title">问题</span>
+            <small>{status()}</small>
+            <svg class="question-card__chevron" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </summary>
+          <div class="question-card__body">
+            <For each={items()}>
+              {(item, index) => (
+                <div class="question-card__item">
+                  <div class="question-card__question">{item.question}</div>
+                  <Show when={(item.options?.length ?? 0) > 0}>
+                    <div class="question-card__options">
+                      <For each={item.options}>
+                        {(option) => <span class="question-card__option">{option}</span>}
+                      </For>
+                    </div>
+                  </Show>
+                  <Show when={props.tool.state.status !== "streaming" && props.tool.state.status !== "running"}>
+                    <div class="question-card__answer">
+                      回答：{answerText(answers()?.[index()])}
+                    </div>
+                  </Show>
+                </div>
+              )}
+            </For>
+          </div>
+        </details>
+      )}
+    </Show>
+  )
+}
+
+const explorationLabel = (name: string): string => {
+  switch (partName(name)) {
+    case "read":
+      return "读取"
+    case "grep":
+    case "glob":
+      return "搜索"
+    case "list":
+    case "ls":
+      return "目录"
+    default:
+      return "工具"
+  }
+}
+
+const ExploreGroup = (props: { readonly parts: readonly SessionMessageAssistantTool[] }) => {
+  const summary = () => {
+    const counts = new Map<string, number>()
+    for (const part of props.parts) {
+      const label = explorationLabel(part.name)
+      counts.set(label, (counts.get(label) ?? 0) + 1)
+    }
+    return [...counts].map(([label, count]) => `${label} ${count}`).join(" · ")
+  }
+  return (
+    <details class="tool-card explore-card">
+      <summary class="tool-chip">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 19h16M6 15l5-5 4 4 4-7" />
+        </svg>
+        <span class="tool-chip__label">已探索</span>
+        <small>{summary()}</small>
+        <svg class="tool-card__chevron" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </summary>
+      <div class="tool-card__body explore-card__body">
+        <For each={props.parts}>{(part) => <AssistantTool tool={part} />}</For>
+      </div>
+    </details>
+  )
+}
+
+const groupParts = (parts: readonly AssistantPart[]): readonly PartBlock[] => {
+  const blocks: PartBlock[] = []
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index]
+    if (part === undefined) continue
+    if (part.type === "tool" && EXPLORATION_TOOLS.has(partName(part.name))) {
+      const group: SessionMessageAssistantTool[] = [part]
+      let cursor = index + 1
+      while (cursor < parts.length) {
+        const next = parts[cursor]
+        if (next === undefined || next.type !== "tool" || !EXPLORATION_TOOLS.has(partName(next.name))) break
+        group.push(next)
+        cursor += 1
+      }
+      if (group.length > 1) {
+        blocks.push({ kind: "explore", parts: group, index })
+        index = cursor - 1
+        continue
+      }
+    }
+    blocks.push({ kind: "part", part, index })
+  }
+  return blocks
+}
+
+const PartView = (props: {
+  readonly part: Accessor<AssistantPart>
+  readonly streaming: Accessor<boolean>
+  readonly cursor: Accessor<boolean>
+}) => {
+  const text = () => {
+    const value = props.part()
+    return value.type === "text" ? value.text : undefined
+  }
+  const reasoning = () => {
+    const value = props.part()
+    return value.type === "reasoning" ? value.text : undefined
+  }
+  const tool = () => {
+    const value = props.part()
+    return value.type === "tool" ? value : undefined
+  }
+  return (
+    <Switch>
+      <Match when={text() !== undefined}>
+        <Markdown
+          class="message__text"
+          text={text() ?? ""}
+          streaming={props.streaming()}
+          cursor={props.cursor()}
+        />
+      </Match>
+      <Match when={reasoning() !== undefined}>
+        <details class="reasoning">
+          <summary>
+            <span>思考过程</span>
+          </summary>
+          <div>{reasoning()}</div>
+        </details>
+      </Match>
+      <Match when={tool()}>
+        {partName(tool()!.name) === "question"
+          ? <QuestionCard tool={tool()!} />
+          : <AssistantTool tool={tool()!} />}
+      </Match>
+    </Switch>
+  )
+}
+
+const Assistant = (props: { readonly messages: readonly SessionMessageAssistant[] }) => {
+  const parts = () => props.messages.flatMap((message) => message.content)
+  const blocks = () => groupParts(parts())
+  const streaming = () => props.messages.some((message) => message.time.completed === undefined)
+  const lastTextIndex = () => {
+    let index = -1
+    parts().forEach((part, position) => {
+      if (part.type === "text") index = position
+    })
+    return index
+  }
+  const agent = () => props.messages.find((message) => message.agent)?.agent ?? "AI助手"
+  const model = () => props.messages.find((message) => message.model)?.model.id ?? ""
+  const text = () =>
+    parts()
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("\n")
+  const error = () => [...props.messages].reverse().find((message) => message.error)?.error
+
+  const meta = () => {
+    const created = Math.min(...props.messages.map((message) => message.time.created))
+    const completedAt = Math.max(
+      ...props.messages.map((message) => message.time.completed ?? message.time.created),
+    )
+    if (streaming()) return undefined
+    const duration = Math.max(0, completedAt - created)
+    const output = props.messages.reduce((total, message) => {
+      const tokens = message.tokens
+      return total + (tokens?.output ?? 0) + (tokens?.reasoning ?? 0)
+    }, 0)
+    const streamMs = Math.max(0, completedAt - created)
+    const speed = output > 0 && streamMs > 0 ? output / (streamMs / 1000) : undefined
+    return { duration, speed }
+  }
+
+  return (
+    <article class="message message--assistant">
+      <header class="message__head">
+        <span class="status-dot" classList={{ "is-live": streaming() }} data-status={streaming() ? "streaming" : "done"} />
+        <strong>{agent()}</strong>
+        <span class="message__model">{model()}</span>
+        <span class="grow" />
+        <span class="message__state" classList={{ "is-done": !streaming() }}>
+          {streaming() ? "进行中" : error() ? "失败" : "已完成"}
+        </span>
+      </header>
+      <div class="assistant-flow">
+        <Index each={blocks()}>
+          {(block) => {
+            const explore = () => {
+              const value = block()
+              return value.kind === "explore" ? value : undefined
+            }
+            const part = () => {
+              const value = block()
+              return value.kind === "part" ? value.part : undefined
+            }
+            const cursor = () => {
+              const value = block()
+              return value.kind === "part" && value.index === lastTextIndex()
+            }
+            return (
+              <Show
+                when={explore()}
+                fallback={
+                  <Show when={part()}>
+                    {(value) => (
+                      <PartView
+                        part={value}
+                        streaming={streaming}
+                        cursor={cursor}
+                      />
+                    )}
+                  </Show>
+                }
+              >
+                {(value) => <ExploreGroup parts={value().parts} />}
+              </Show>
+            )
+          }}
+        </Index>
+      </div>
+      <Show when={error()}>
+        <div class="message__error">{error()?.message ?? "模型请求失败"}</div>
+      </Show>
+      <Show when={!streaming() && meta()}>
+        <div class="message__meta">
+          <Show when={text().length > 0}>
+            <CopyButton text={text()} />
+          </Show>
+          <span>{formatDuration(meta()!.duration)}</span>
+          <Show when={meta()!.speed !== undefined}>
+            <span>·</span>
+            <span>{meta()!.speed!.toFixed(1)} token/s</span>
+          </Show>
+        </div>
+      </Show>
+    </article>
+  )
+}
+
+const Shell = (props: { readonly message: SessionMessageShell }) => {
+  const output = () => limitOutput(props.message.output?.output ?? "")
+  const running = () => props.message.status === "running"
+  const state = () => {
+    if (props.message.status === "running") return "进行中"
+    if (props.message.status === "timeout") return "超时"
+    if (props.message.status === "killed") return "已终止"
+    return typeof props.message.exit === "number" && props.message.exit !== 0
+      ? `已完成 · 退出 ${props.message.exit}`
+      : "已完成"
+  }
+  const duration = () => {
+    const completed = props.message.time.completed
+    if (completed === undefined) return undefined
+    return Math.max(0, completed - props.message.time.created)
+  }
+  return (
+    <article class="message message--shell">
+      <header class="message__head">
+        <span class="status-dot" classList={{ "is-live": running() }} />
+        <strong>Shell</strong>
+        <code class="message__model">{props.message.command}</code>
+        <span class="grow" />
+        <span class="message__state" classList={{ "is-done": !running() }}>
+          {state()}
+        </span>
+        <Show when={duration() !== undefined}>
+          <span class="shell-card__time">{Math.round((duration() ?? 0) / 1000)}s</span>
+        </Show>
+      </header>
+      <Show when={output().length > 0}>
+        <pre class="shell-card__output">{output()}</pre>
+      </Show>
+    </article>
+  )
+}
+
+type UserMessage = Extract<SessionMessageInfo, { readonly type: "user" }>
+type ShellMessage = Extract<SessionMessageInfo, { readonly type: "shell" }>
+type CompactionMessage = Extract<SessionMessageInfo, { readonly type: "compaction" }>
+
+type ChatBlock =
+  | { readonly kind: "user"; readonly message: UserMessage }
+  | { readonly kind: "assistant"; readonly messages: readonly SessionMessageAssistant[] }
+  | { readonly kind: "shell"; readonly message: ShellMessage }
+  | { readonly kind: "compaction"; readonly message: CompactionMessage }
+
+const UserCard = (props: {
+  readonly message: UserMessage
+  readonly onFork?: ((messageID: string) => void) | undefined
+  readonly onRevert?: ((messageID: string) => void) | undefined
+}) => {
+  const [revertArmed, setRevertArmed] = createSignal(false)
+  const text = () => props.message.text ?? ""
+  const files = () => props.message.files ?? []
+  const ordinal = (
+    file: NonNullable<ReturnType<typeof files>>[number],
+    images: boolean,
+  ): number => {
+    let count = 0
+    for (const item of files()) {
+      if (images && !(item.mime ?? "").startsWith("image/")) continue
+      if (!images && (item.mime ?? "").startsWith("image/")) continue
+      count += 1
+      if (item === file) return count
+    }
+    return count
+  }
+  return (
+    <article class="message message--user">
+      <div class="message__stack">
+        <div class="message__bubble">
+          <Show when={text().length > 0}>
+            <div class="message__user-text">{text()}</div>
+          </Show>
+          <Show when={files().length > 0}>
+            <div class="message__files">
+              <For each={files()}>
+                {(file) => {
+                  const src = () => {
+                    if (file.source.type === "uri") return file.source.uri
+                    return `data:${file.mime};base64,${file.data}`
+                  }
+                  return (file.mime ?? "").startsWith("image/") ? (
+                    <button
+                      type="button"
+                      class="message__image"
+                      title="点击预览大图"
+                      onClick={() => openImagePreview(src(), file.name ?? `Image ${ordinal(file, true)}`)}
+                    >
+                      <img src={src()} alt={file.name ?? "图片附件"} />
+                      <span class="message__image-tag">
+                        Image {ordinal(file, true)}
+                      </span>
+                    </button>
+                  ) : (
+                    <span class="message__file">
+                      <strong>File {ordinal(file, false)}</strong>
+                      {file.name ?? "附件"}
+                    </span>
+                  )
+                }}
+              </For>
+            </div>
+          </Show>
+        </div>
+        <Show when={text().length > 0}>
+          <div class="message__meta message__meta--user">
+            <CopyButton text={text()} />
+            <Show when={props.onRevert && !props.message.id.startsWith("local-")}>
+              <button
+                class="message__action"
+                classList={{ "message__action--danger": revertArmed() }}
+                onClick={() => {
+                  if (revertArmed()) {
+                    setRevertArmed(false)
+                    props.onRevert?.(props.message.id)
+                    return
+                  }
+                  setRevertArmed(true)
+                }}
+              >
+                {revertArmed() ? "确认回退" : "回退"}
+              </button>
+            </Show>
+          </div>
+        </Show>
+      </div>
+    </article>
+  )
+}
+
+export const Chat = (props: ChatProps) => {
+  const visible = () =>
+    props.messages.filter(
+      (message) =>
+        message.type === "user" ||
+        message.type === "assistant" ||
+        message.type === "compaction" ||
+        message.type === "shell",
+    )
+
+  const blocks = createMemo<readonly ChatBlock[]>(() => {
+    const result: ChatBlock[] = []
+    let assistants: SessionMessageAssistant[] = []
+    const flush = () => {
+      if (assistants.length === 0) return
+      result.push({ kind: "assistant", messages: [...assistants] })
+      assistants = []
+    }
+    for (const message of visible()) {
+      if (message.type === "assistant") {
+        assistants.push(message)
+        continue
+      }
+      flush()
+      if (message.type === "user") result.push({ kind: "user", message })
+      else if (message.type === "shell") result.push({ kind: "shell", message })
+      else if (message.type === "compaction") result.push({ kind: "compaction", message })
+    }
+    flush()
+    return result
+  })
+
+  return (
+    <Show
+      when={visible().length > 0 || props.sending}
+      fallback={
+        props.empty ? (
+          <div class="empty-state">{props.empty}</div>
+        ) : null
+      }
+    >
+      <div class="messages">
+        <Index each={blocks()}>
+          {(block) => {
+            const user = () => {
+              const value = block()
+              return value.kind === "user" ? value : undefined
+            }
+            const assistant = () => {
+              const value = block()
+              return value.kind === "assistant" ? value : undefined
+            }
+            const shell = () => {
+              const value = block()
+              return value.kind === "shell" ? value : undefined
+            }
+            const compaction = () => {
+              const value = block()
+              return value.kind === "compaction" ? value : undefined
+            }
+            return (
+              <Switch>
+                <Match when={user()}>
+                  {(value) => (
+                    <UserCard
+                      message={value().message}
+                      onFork={props.onFork}
+                      onRevert={props.onRevert}
+                    />
+                  )}
+                </Match>
+                <Match when={assistant()}>
+                  {(value) => <Assistant messages={value().messages} />}
+                </Match>
+                <Match when={shell()}>
+                  {(value) => <Shell message={value().message} />}
+                </Match>
+                <Match when={compaction()}>
+                  {(value) => (
+                    <div class="message message--meta">
+                      上下文压缩 · {value().message.status}
+                    </div>
+                  )}
+                </Match>
+              </Switch>
+            )
+          }}
+        </Index>
+      </div>
+    </Show>
+  )
+}

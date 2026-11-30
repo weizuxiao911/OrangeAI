@@ -1,0 +1,78 @@
+# desktop — 橙子 AI 桌面托盘壳
+
+Tauri 托盘应用：常驻 macOS 菜单栏，拉起并守护内置 bun server（`:34096`），用系统浏览器打开工作台。
+
+## 设计
+
+只做四件事，不渲染任何页面：
+
+1. **菜单栏托盘**：无 Dock 图标、无主窗口（`LSUIElement` + `ActivationPolicy::Accessory`），右键菜单 5 项；
+2. **拉起并守护 server**：启动 bundle 内的 `bun server/src/index.ts`，`/health` 就绪才显示「运行中」，意外退出自动重启（60s 内连续失败 3 次则退出壳）；
+3. **打开工作台**：`open http://127.0.0.1:{端口}/`（系统默认浏览器）；
+4. **优雅退出**：退出 / SIGINT / SIGTERM 时先给 server 发 SIGTERM（3s 超时才 SIGKILL），再收掉托盘。
+
+**端口自动探测**：从 `34096` 起尝试 bind，选第一个空闲端口（最多顺延 100 个），经 `CHENGZI_PORT` 传给 server。客户机若占用了 34096 会自动用 34097 等。托盘菜单的状态项会显示实际端口（如 `server：运行中 :34097`），「打开工作台」也用该端口。
+
+**为什么用 runtime.tar**：bun 的 `node_modules` 是「`.bun/` 实体 + 符号链接」布局，而 Tauri 复制 bundle resources 时会破坏符号链接，导致 server 启动即报 `Cannot find package`。因此把整个 runtime 打成 `runtime.tar`（tar 保留符号链接），Tauri 只复制这一个归档文件；壳首次启动时解压到 `~/Library/Application Support/橙子AI/runtime/`，用其中的 bun 启动 server。客户机无需安装 node/bun。
+
+**双击行为**：server 首次就绪时自动用系统浏览器打开工作台（只弹一次；后续 server 重启不再弹）。
+
+右键菜单（精简 5 项）：
+
+- `server：运行中/未运行`（状态，不可点）
+- 打开工作台
+- 重启 server
+- 打开日志
+- 退出
+
+## 为什么用独立托盘进程（`--tray-helper`）
+
+macOS 26 会把 **`.app` 主可执行文件**创建的状态栏项判定为不显示（AX 坐标落到屏幕外）。所以托盘由「同一份二进制 + `--tray-helper`」的独立进程创建：
+
+- 主进程把当前二进制复制到 `~/Library/Application Support/橙子AI/bin/chengzi-tray` 再拉起（必须在 `.app` 之外）；
+- helper 只画托盘和菜单，点击事件打到 stdout（一行一条 JSON），状态从 stdin 读；
+- 主进程解析事件并执行菜单动作。
+
+参考实现（`~/Documents/workspace/packages/desktop`）在 macOS 26 上踩过并解决了同一个坑。
+
+## 目录
+
+```text
+desktop/
+  src-tauri/
+    src/main.rs          托盘壳 + helper + server 生命周期
+    tauri.conf.json      bundle 配置（app bundle + resources）
+    Info.plist           LSUIElement
+    icons/               app 图标（icns）+ 托盘模板（template PNG）
+  assets/                图标源（app.iconset / trayTemplate / preview）
+  scripts/make-icons.py  程序化生成图标（Pillow），可重复执行
+  staging/               构建期生成的 runtime（app/ + runtime/bun），不入库
+  ui/index.html          frontendDist 占位（不渲染业务）
+```
+
+## 构建
+
+```bash
+bash scripts/build-desktop.sh
+```
+
+流程：typecheck → webapp build → 组装 runtime 并打成 `runtime.tar`（保留符号链接）→ `cargo tauri build --bundles app,dmg` → 安装到仓库根 `橙子AI.app` 与 `橙子AI.dmg`。
+
+升级机制：解压 marker 记录 `runtime.tar` 的「大小:修改时间」指纹，客户端启动时若指纹变化则清掉旧 runtime 重新解压——同版本号重建也能拿到新代码。
+
+依赖：`cargo`/`rustc`（已装）、Tauri CLI（`cargo tauri`，已装 2.11.4）、Pillow（生成图标时用）。
+
+## 数据目录
+
+`~/Library/Application Support/橙子AI/`（与单进程版 launcher 一致）：
+
+- `.config/opencode/` 应用配置（首次从 bundle 的 `config/` 复制）
+- `logs/server.log` server 日志（托盘「打开日志」）
+- `shell.log` 壳自身日志
+- `bin/chengzi-tray` 托盘 helper 副本
+- `.local/share/opencode/`、`.local/state/` 等 OpenCode 运行时数据
+
+## 相关
+
+- 主服务实现见 `../server/`，webapp 见 `../webapp/`。
+- 未改动任何 server 业务代码与 178 个 operation；通信边界仍是 HTTP/SSE + 官方插件 RPC。

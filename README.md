@@ -1,0 +1,248 @@
+# 橙子 AI · Embedded OpenCode Service
+
+单进程应用服务：**在进程内嵌入 `@opencode/sdk`**，对外暴露完整 OpenCode V2 HTTP/SSE 契约，同时托管 webapp。
+
+不启动 `opencode serve`，不 fork 子进程，不要求本机先运行 OpenCode 服务。
+
+## 1. 架构
+
+```text
+┌─────────────────────────────────────────────────────────────┐
+│  单个 Bun 进程                                              │
+│                                                             │
+│  Fastify (唯一监听 :34096)                                  │
+│    ├─ /api/*  ── 178 个官方 operation ──► SDK in-memory     │
+│    ├─ /api/event / session.log ────────► SSE               │
+│    ├─ /openapi.json ───────────────────► 官方 OpenAPI 契约  │
+│    ├─ /* ──────────────────────────────► webapp/ 构建产物   │
+│    └─ /prototype/* ────────────────────► 评审稿（非产物）   │
+│                                                             │
+│  @opencode/sdk  OpenCode.create()                           │
+│    └─ 内存 HTTP router，无端口、无子进程                    │
+└─────────────────────────────────────────────────────────────┘
+```
+
+关键点：
+
+- `server/src/host.ts` 只调用 `OpenCode.create()`；没有任何 `opencode serve` 或 `Bun.spawn`。
+- `server/src/server.ts` 是唯一 HTTP 监听层；它按官方 OpenAPI 清单注册路由。
+- `server/src/api/input.ts` 把官方 HTTP 请求还原成 SDK 方法输入（包括 `location[directory]`、数组、二进制 body）。
+- `server/src/api/sse.ts` 把 SDK 的 `AsyncIterable` 写成官方 `text/event-stream`。
+- 默认 location 注入为 `CHENGZI_WORKSPACE`，UI 不需要每个请求都带 `location`。
+
+## 2. 目录
+
+仓库使用 Bun workspaces：根 `package.json` 只做编排，`server` 与 `webapp` 各自维护依赖、脚本与 tsconfig。
+
+```text
+package.json               根编排：workspaces、统一脚本
+tsconfig.base.json         共享 TypeScript 编译选项
+server/
+  package.json             @chengzi/server
+  tsconfig.json
+  src/
+    index.ts               启动、进程守卫、优雅退出
+    config.ts              环境变量
+    host.ts                OpenCode.create() 嵌入式宿主
+    server.ts              Fastify 服务、178 路由、静态 webapp
+    runtime.ts             uncaughtException / unhandledRejection 守卫
+    api/
+      input.ts             HTTP -> SDK input
+      sse.ts               SSE
+      errors.ts            SDK error -> 官方 HTTP status
+      cors.ts              CORS / SSE headers
+    contract/
+      openapi.json         官方 OpenAPI 3.1 原文
+      operations.generated.ts 178 个 operation 清单
+  scripts/
+    generate-contract.ts   契约生成 / 校验
+  tests/
+    api.test.ts            官方 client 端到端 + SSE + 错误映射
+webapp/
+  package.json             @chengzi/webapp
+  tsconfig.json
+  src/                     SolidJS UI 源码
+  public/presets/          webapp 预设（面板 MDX、侧栏等）
+  dist/                    Vite 构建产物（由 server 托管）
+config/
+  opencode.json            应用级 OpenCode 配置
+  agents/                  专家
+  skills/                  技能
+  commands/                命令
+  plugins/                 插件
+scripts/
+  dev-restart.sh           本地类型检查、构建与重启
+prototype/
+  index.html               交互主页评审稿（不是产物）
+  styles.css               毛玻璃 / 光晕 / 动效
+  app.js                   Popover、发送与场景交互
+```
+
+## 3. 启动
+
+```bash
+bun install        # 根目录一次安装全部 workspace
+bun run dev        # 启动 @chengzi/server
+```
+
+- 正式 webapp：<http://127.0.0.1:34096/>（未构建时返回服务信息，不回退原型）
+- 交互主页评审稿：<http://127.0.0.1:34096/prototype/>（不是产物）
+
+生产启动：
+
+```bash
+bun run start
+```
+
+macOS 桌面托盘应用（菜单栏常驻，推荐交付形态）：
+
+```bash
+bash scripts/build-desktop.sh   # Tauri 托盘壳，产出 橙子AI.app
+```
+
+托盘右键菜单：server 状态 / 打开工作台 / 重启 server / 打开日志 / 退出。详见 `desktop/README.md`。
+
+## 4. 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `CHENGZI_HOST` | `127.0.0.1` | 监听地址 |
+| `CHENGZI_PORT` | `34096` | 监听端口 |
+| `CHENGZI_DATA_ROOT` | 开发 `<仓库>/.data`；打包 `~/Library/Application Support/橙子AI` | 应用配置与运行时数据根 |
+| `CHENGZI_CONFIG_DIR` | 开发 `<仓库>/config`；打包 `<数据根>/.config/opencode` | OpenCode 全局配置根 |
+| `CHENGZI_WORKSPACE` | `~/Documents/橙子AI` | 默认用户项目目录 |
+| `CHENGZI_DATABASE` | `<数据根>/.local/share/opencode/opencode.db` | SQLite 路径；`:memory:` 为内存库 |
+| `CHENGZI_WEBAPP_DIR` | `<仓库>/webapp/dist` | 正式 webapp 构建目录；缺失时 `/` 返回服务信息 |
+| `CHENGZI_PROTOTYPE_DIR` | `<仓库>/prototype` | 评审稿目录；只挂在 `/prototype/` |
+| `CHENGZI_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
+| `CHENGZI_CORS_ORIGINS` | `*` | 逗号分隔的允许来源 |
+| `CHENGZI_EVENTS_PERSIST` | `true` | 是否持久化事件 |
+| `CHENGZI_REUSE_GLOBAL_CREDENTIALS` | `true` | 是否导入全局 OpenCode 凭据 |
+| `CHENGZI_MAX_BODY_BYTES` | `64mb` | 请求体上限 |
+
+鉴权：当前按你的要求**不做边缘鉴权**。默认只绑定 `127.0.0.1`；如果要暴露到局域网或公网，请在前面加反向代理鉴权，不要直接开放 `34096`。
+
+## 5. 存储
+
+开发环境应用数据根为仓库 `.data/`，打包后为 `~/Library/Application Support/橙子AI/`。内部遵循 OpenCode 原生 XDG 布局：
+
+```text
+<应用数据根>/
+  .config/opencode/         应用配置（开发时直接用仓库 config/）
+  .local/share/opencode/    DB、日志、repos、凭据状态
+  .local/state/opencode/
+  .cache/opencode/
+```
+
+- 应用配置模板在 `config/`；开发期 `config.directory` 直接指向它，打包时复制到 `.config/opencode/`。
+- `OPENCODE_CONFIG_DIR` 指向配置根；`XDG_DATA_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME` 必须在导入 SDK 前设置。
+- 不修改 `HOME`，也不覆盖 `XDG_CONFIG_HOME`，避免影响 git 等外部工具。
+- 用户项目默认 `~/Documents/橙子AI`，与应用数据严格分离。
+
+## 6. API
+
+所有官方 V2 operation 都按原始 method + path 暴露：
+
+- `/api/info`
+- `/api/session`、`/api/session/{sessionID}/prompt`
+- `/api/agent`、`/api/model`、`/api/provider`
+- `/api/fs/*`、`/api/vcs/*`、`/api/worktree/*`
+- `/api/event`（SSE）
+- `/api/experimental/session/{sessionID}/log`（SSE）
+- 其余 170+ operation
+
+附加端点：
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET /health` | 进程与契约信息（含 operation 统计） |
+| `GET /ready` | 嵌入式宿主是否可用 |
+| `GET /openapi.json` | 完整官方 OpenAPI |
+
+当前有 4 个受限的 raw WebSocket operation：
+
+- `pty.connect`
+- `experimental.persistentPty.connect`
+- `experimental.mcp.client`
+- `experimental.machine.link`
+
+它们在 SDK 的 in-memory fetch 中无法完成 WebSocket upgrade，因此返回 `501 NotImplementedError`。其余 **174 个 operation 均可用**。这是嵌入式 SDK 的传输边界，不是路由缺失。
+
+## 7. 通信方式
+
+- **HTTP REST + SSE**：UI 与服务的唯一主通道。
+- **官方插件 RPC**：`POST /api/rpc/{rpcID}/{method}`，属于 178 个官方 operation 之一；具体方法由插件注册。
+- **不提供**：Unix socket、stdio JSON-RPC、Electron IPC、自定义 WebSocket JSON-RPC。浏览器 webapp 走同源 HTTP 即可；如果未来需要桌面壳 IPC，先让用户确认再引入。
+
+## 8. Webapp
+
+`webapp/` 是正式 UI，SolidJS + Vite；构建产物在 `webapp/dist`，由 Fastify 同进程直接托管 `.js` / `.css`。
+
+职责边界：
+
+- server 只提供 OpenCode 运行时、官方 operation、SSE、二进制读写和缺失的通用文件原子能力。
+- 面板、侧栏、欢迎页等 UI 预设属于 webapp，放在 `webapp/public/presets/`，通过静态资源加载。
+- server 不提供 `/api/ui/*` 这类 UI/业务语义接口。
+
+```bash
+bun run webapp:dev    # Vite dev server，/api 代理到 34096
+bun run webapp:build  # 构建到 webapp/dist
+bun run start         # Fastify 直接托管 webapp/dist
+```
+
+UI 直接访问官方 API：
+
+- 模型目录：`GET /api/model`、`GET /api/provider`、`GET /api/model/default`
+- 服务商密钥：`POST /api/integration/{integrationID}/connect/key`
+- 会话：`POST /api/session`、`POST /api/session/{id}/prompt`、`GET /api/session/{id}/message`
+- 事件：`GET /api/event`
+- 权限 / 表单：`/api/session/{id}/permission`、`/api/session/{id}/form`
+
+模型与服务商均从 API 获取，不在前端写死；provider logo 直接以图片展示，不加外壳。
+
+### 文件与二进制
+
+- 读：`GET /api/fs/read/*` 返回 `application/octet-stream`，支持单段 `Range`（206 / 416）。
+- 写：`POST /api/experimental/fs/write?path=...` 接收 `application/octet-stream`，原样写入，不做 JSON 包装。
+- webapp 读取返回 `Uint8Array`，写入接受 `Uint8Array` / `Blob`。
+- 空文件、非 UTF-8 字节、嵌套路径均受支持。
+
+OpenCode 缺少的通用文件原子能力由 server 补齐，不带 UI/业务语义：
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET /api/fs/stat?path=...` | 文件/目录元数据 |
+| `POST /api/fs/mkdir?path=...` | 创建目录，自动创建父级 |
+| `POST /api/fs/copy` | JSON `{from,to}`，复制文件或目录 |
+| `POST /api/fs/move` | JSON `{from,to}`，移动/重命名 |
+| `DELETE /api/fs/remove?path=...&recursive=true` | 删除文件或目录 |
+
+相对路径按 `x-opencode-directory` 解析，绝对路径原样使用；错误映射到 400/403/404/409。
+
+## 9. 契约维护
+
+```bash
+bun run contract:update    # 从 opencode.ai 拉最新 OpenAPI
+bun run contract:generate  # 重新生成 operations.generated.ts
+bun run contract:check     # CI 校验清单未过期
+```
+
+当前基线：OpenCode V2 / `@opencode/sdk@2.4.1` / OpenAPI 3.1.0 / **178 operations**。
+
+## 10. 容错
+
+- Fastify 统一错误处理：官方 declared error 映射回 400/401/403/404/409/422/501/503。
+- SDK `ClientError` 映射为 502/对应状态，不把内部堆栈暴露给 UI。
+- SSE 有心跳、背压、序列化失败保护；单个事件序列化失败不会断流。
+- `uncaughtException` / `unhandledRejection` 只记录并保持进程存活；请求级异常不会升级为进程退出。
+- HTTP `clientError`、socket error、静态文件读取失败均已兜底。
+- 二进制响应支持单段 `Range`（206 / 416）。
+
+## 11. 测试
+
+```bash
+bun run typecheck   # 依次检查 server 与 webapp
+bun run test        # 在 @chengzi/server 内运行 bun test
+```
+
+测试覆盖：官方 client 的 wrapper 形状、session 创建/读取、错误映射、SSE、二进制文件读取、webapp、OpenAPI、501 受限端点，以及 178 个 operation 与 SDK 方法的逐一对应。
