@@ -1,41 +1,66 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="none" fill="none">
   <defs>
-    <linearGradient id="warm" x1="760" y1="0" x2="1600" y2="620" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ffd0a0" stop-opacity="0.5" />
-      <stop offset="0.36" stop-color="#ffdcbc" stop-opacity="0.3" />
-      <stop offset="0.72" stop-color="#ffe9d8" stop-opacity="0.12" />
-      <stop offset="1" stop-color="#fff9f3" stop-opacity="0" />
-    </linearGradient>
-    <linearGradient id="light" x1="900" y1="0" x2="1600" y2="430" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fff2e6" stop-opacity="0.82" />
-      <stop offset="0.55" stop-color="#fff6ec" stop-opacity="0.32" />
+    <linearGradient id="peach" x1="1240" y1="-80" x2="1640" y2="500" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f4bd83" stop-opacity="0.68" />
+      <stop offset="0.42" stop-color="#fad0a6" stop-opacity="0.4" />
+      <stop offset="0.74" stop-color="#fde3cc" stop-opacity="0.15" />
       <stop offset="1" stop-color="#fffdfb" stop-opacity="0" />
     </linearGradient>
-    <linearGradient id="edge" x1="1200" y1="260" x2="1600" y2="620" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ffd6aa" stop-opacity="0.22" />
-      <stop offset="1" stop-color="#ffe9d5" stop-opacity="0" />
+    <linearGradient id="amber" x1="720" y1="700" x2="1600" y2="470" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffe4cd" stop-opacity="0.18" />
+      <stop offset="0.55" stop-color="#ffe9d6" stop-opacity="0.12" />
+      <stop offset="1" stop-color="#fff6ee" stop-opacity="0.04" />
     </linearGradient>
-    <radialGradient id="bottom" cx="0" cy="900" r="700" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ffe8d2" stop-opacity="0.26" />
-      <stop offset="0.62" stop-color="#fff5ec" stop-opacity="0.1" />
+    <linearGradient id="silk" x1="1600" y1="190" x2="1440" y2="520" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fffefd" stop-opacity="0.95" />
+      <stop offset="0.5" stop-color="#fffaf4" stop-opacity="0.72" />
       <stop offset="1" stop-color="#fffdfb" stop-opacity="0" />
+    </linearGradient>
+    <radialGradient id="warmFloor" cx="120" cy="900" r="820" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffe9d4" stop-opacity="0.3" />
+      <stop offset="0.5" stop-color="#fff3e8" stop-opacity="0.1" />
+      <stop offset="1" stop-color="#fffcf9" stop-opacity="0" />
     </radialGradient>
+    <filter id="soft1" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="40" />
+    </filter>
+    <filter id="soft2" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="56" />
+    </filter>
   </defs>
 
-  <path
-    d="M1600 0H800C800 92 900 162 1020 212C1150 266 1300 252 1400 332C1480 396 1540 452 1600 520V0Z"
-    fill="url(#warm)"
-  />
-  <path
-    d="M1600 0H980C980 72 1080 132 1180 172C1280 212 1450 202 1600 292V0Z"
-    fill="url(#light)"
-  />
-  <path
-    d="M1600 292C1500 292 1400 322 1350 372C1300 422 1300 472 1360 512C1440 562 1520 582 1600 592V292Z"
-    fill="url(#edge)"
-  />
-  <path
-    d="M0 900V720C128 660 268 654 398 704C520 750 620 818 730 900H0Z"
-    fill="url(#bottom)"
-  />
+  <g filter="url(#soft2)">
+    <path
+      d="M1600 0H1100C1118 120 1220 198 1340 258C1440 308 1540 362 1600 430V0Z"
+      fill="url(#peach)"
+    />
+  </g>
+  <g filter="url(#soft1)">
+    <path
+      d="M1420 -40C1470 100 1520 220 1600 340"
+      stroke="#fffdfb"
+      stroke-width="120"
+      stroke-opacity="0.55"
+      fill="none"
+    />
+    <path
+      d="M1540 180C1560 300 1590 420 1600 500"
+      stroke="#fffdfb"
+      stroke-width="70"
+      stroke-opacity="0.4"
+      fill="none"
+    />
+  </g>
+  <g filter="url(#soft2)">
+    <path
+      d="M1600 440C1440 486 1280 552 1120 584C960 616 810 624 700 606L700 712C900 732 1200 672 1600 570V440Z"
+      fill="url(#amber)"
+    />
+  </g>
+  <g filter="url(#soft2)">
+    <path
+      d="M0 900V760C150 700 320 704 470 762C610 816 700 866 760 900H0Z"
+      fill="url(#warmFloor)"
+    />
+  </g>
 </svg>
