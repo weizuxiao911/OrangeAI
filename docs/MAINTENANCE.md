@@ -35,21 +35,38 @@ bun run webapp:build   # 涉及 webapp 时
 - 178 个 operation 契约检查通过；
 - UI 改动用实际页面或截图确认，不只看编译通过。
 
-## 3. 提交与推送
+## 3. 分支与推送
 
-- 分支：`main`，远程：`origin`
-  `https://github.com/weizuxiao911/OrangeAI.git`
-- 提交信息使用 `type: summary`，例如：
-  - `fix: scope chat run clock and project state to session`
-  - `style: replicate reference ribbon wash implementation`
-- 推送：
+分支约定：
+
+- `main`：稳定、可运行；只接收已验证的合并，不直接堆开发中的功能。
+- `dev`：日常业务开发的集成分支，当前维护工作在这里。
+- `feature/*`：从 `dev` 切出，完成并验证后合回 `dev`。
+- 紧急修复可以从 `main` 切 `hotfix/*`，修复后同时合回 `main` 和 `dev`。
+
+远程：`origin` `https://github.com/weizuxiao911/OrangeAI.git`
+
+提交信息使用 `type: summary`，例如：
+
+- `fix: scope chat run clock and project state to session`
+- `style: replicate reference ribbon wash implementation`
+- `feat: support multiple terminal tabs`
+
+推送当前分支：
 
 ```bash
 git -c http.lowSpeedLimit=0 -c http.lowSpeedTime=600 \
-  -c http.version=HTTP/1.1 push origin main
+  -c http.version=HTTP/1.1 push origin dev
+```
+
+如果 HTTPS 连接不稳定，可用同一仓库的 SSH 地址推送：
+
+```bash
+git push git@github.com:weizuxiao911/OrangeAI.git dev
 ```
 
 - 不强制推送，不改写已推送历史。
+- 合并到 `main` 前先跑门禁，并确认 `dev` 可运行。
 
 ## 4. 不提交的内容
 
