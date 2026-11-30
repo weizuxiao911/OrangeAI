@@ -39,6 +39,13 @@
 - 「选择模型」页新增模型搜索框，并把服务商信息与搜索框固定在顶部，不随模型列表滚动。
 - 模型弹窗统一顶栏与搜索样式：标题 + 返回 + 右侧操作同一行，搜索框统一为一行浅底样式，去掉多余阴影与差异写法。
 
+### 对齐 OpenCode TUI
+
+- 工具调用新增统一 diff 视图：`edit` / `write` / `apply_patch` 读取 `metadata.files[].patch`，展示文件名、变更状态、增删行数与带行号的逐行 diff；单文件默认展开，多文件折叠。工具标题同步显示 `+N -M`。
+- `todowrite` 工具渲染为待办清单，按 pending / in_progress / completed / cancelled 显示不同标记与删除线。
+- 会话消息不再按白名单丢弃：补齐 `agent-switched`、`model-switched`、`location-switched`、`skill`、`system`、`synthetic`、`idle`，未知类型也有兜底展示；`idle` 仅失败时出现，避免每次收尾刷屏。
+- 「新对话」回到默认态：项目显示「请选择项目」、专家显示「召唤专家」，不再继承上一个会话的项目目录与专家；发送时若仍未选项目，回落到工作区根目录。
+
 ### 工作区终端
 
 - 工作区底部新增可折叠终端，使用 xterm.js + FitAddon 渲染，支持命令输入、输出、颜色、光标、滚动与复制。
