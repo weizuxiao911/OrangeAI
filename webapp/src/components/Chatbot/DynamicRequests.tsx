@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal } from "solid-js"
 import { createStore } from "solid-js/store"
 import type { FormField, FormInfo, PermissionRequest } from "@opencode/client"
 import { api } from "../../services/api"
+import { DiffView, type DiffFileInfo } from "./Diff"
 import "./DynamicRequests.css"
 
 interface RequestsProps {
@@ -390,49 +391,223 @@ const FormRequest = (props: {
   )
 }
 
+const ACTION_LABELS: Record<string, string> = {
+  edit: "修改文件",
+  write: "写入文件",
+  read: "读取文件",
+  delete: "删除文件",
+  move: "移动文件",
+  rename: "重命名文件",
+  shell: "执行命令",
+  bash: "执行命令",
+  webfetch: "访问网络",
+  websearch: "搜索网络",
+  skill: "使用技能",
+  subagent: "启动子任务",
+  external_directory: "访问外部目录",
+}
+
+const actionLabel = (action: string): string => ACTION_LABELS[action] ?? action
+
+const isShellAction = (action: string): boolean => action === "shell" || action === "bash"
+
+/** 权限请求里 `metadata.files` 与工具卡同构，直接复用 diff 渲染。 */
+const permissionFiles = (request: PermissionRequest): DiffFileInfo[] => {
+  const result: DiffFileInfo[] = []
+  const files = request.metadata?.["files"]
+  if (Array.isArray(files)) {
+    for (const item of files) {
+      if (item === null || typeof item !== "object") continue
+      const record = item as Record<string, unknown>
+      const file = typeof record["file"] === "string" ? record["file"] : undefined
+      const patch = typeof record["patch"] === "string" ? record["patch"] : undefined
+      if (!file && !patch) continue
+      result.push({
+        file: file ?? "(未知文件)",
+        ...(patch === undefined ? {} : { patch }),
+        ...(typeof record["status"] === "string" ? { status: record["status"] } : {}),
+        ...(typeof record["additions"] === "number" ? { additions: record["additions"] } : {}),
+        ...(typeof record["deletions"] === "number" ? { deletions: record["deletions"] } : {}),
+      })
+    }
+  }
+  if (result.length === 0) {
+    const diff = request.metadata?.["diff"]
+    if (typeof diff === "string" && diff.trim().length > 0) {
+      const filepath = request.metadata?.["filepath"]
+      result.push({
+        file: typeof filepath === "string" && filepath.length > 0 ? filepath : "改动",
+        patch: diff,
+      })
+    }
+  }
+  return result
+}
+
+/** 权限卡：先看清要改什么，再决定允许/拒绝；拒绝原因选填、回传给模型。 */
+const PermissionCard = (props: {
+  readonly sessionID: string
+  readonly request: PermissionRequest
+  readonly onRefresh: () => void
+  readonly onToast: (message: string) => void
+}) => {
+  const [busy, setBusy] = createSignal<"once" | "always" | "reject" | null>(null)
+  const [rejecting, setRejecting] = createSignal(false)
+  const [reason, setReason] = createSignal("")
+  const files = createMemo(() => permissionFiles(props.request))
+  const rules = () => props.request.save ?? []
+  const additions = () => files().reduce((sum, file) => sum + (file.additions ?? 0), 0)
+  const deletions = () => files().reduce((sum, file) => sum + (file.deletions ?? 0), 0)
+
+  const reply = async (decision: "once" | "always" | "reject"): Promise<void> => {
+    if (busy() !== null) return
+    setBusy(decision)
+    try {
+      const message = decision === "reject" ? reason().trim() : ""
+      await api.replyPermission(
+        props.sessionID,
+        props.request.id,
+        decision,
+        message.length > 0 ? message : undefined,
+      )
+      props.onRefresh()
+    } catch (error) {
+      props.onToast(error instanceof Error ? error.message : "处理权限请求失败")
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const cancelReject = (): void => {
+    setRejecting(false)
+    setReason("")
+  }
+
+  return (
+    <div class="request-card request-card--permission">
+      <header class="request-card__head">
+        <span class="request-badge">权限</span>
+        <strong>{actionLabel(props.request.action)}</strong>
+        <Show when={files().length > 0}>
+          <span class="request-stat">
+            <b class="is-add">+{additions()}</b>
+            <b class="is-del">-{deletions()}</b>
+          </span>
+        </Show>
+      </header>
+
+      <Show
+        when={!isShellAction(props.request.action) || props.request.resources.length === 0}
+        fallback={
+          <pre class="request-command">
+            <code>{props.request.resources.join("\n")}</code>
+          </pre>
+        }
+      >
+        <Show when={files().length === 0}>
+          <div class="request-resources">
+            <For each={props.request.resources}>{(resource) => <code>{resource}</code>}</For>
+          </div>
+        </Show>
+      </Show>
+
+      <Show when={files().length > 0}>
+        <div class="permission-diff">
+          <DiffView files={files()} />
+        </div>
+      </Show>
+
+      <Show when={props.request.message}>
+        <p class="request-message">{props.request.message}</p>
+      </Show>
+
+      <Show when={rules().length > 0}>
+        <p class="request-save" title={rules().join("\n")}>
+          「总是允许」会记住 {rules().length} 条规则，可在设置 → 权限里撤销
+        </p>
+      </Show>
+
+      <Show
+        when={rejecting()}
+        fallback={
+          <div class="request-card__actions">
+            <button
+              type="button"
+              class="button button--ghost"
+              disabled={busy() !== null}
+              onClick={() => setRejecting(true)}
+            >
+              拒绝
+            </button>
+            <Show when={rules().length > 0}>
+              <button
+                type="button"
+                class="button button--ghost"
+                disabled={busy() !== null}
+                onClick={() => void reply("always")}
+              >
+                总是允许
+              </button>
+            </Show>
+            <button
+              type="button"
+              class="button button--primary"
+              disabled={busy() !== null}
+              onClick={() => void reply("once")}
+            >
+              {busy() === "once" ? "允许中…" : "允许一次"}
+            </button>
+          </div>
+        }
+      >
+        <div class="request-reject">
+          <input
+            class="text-input"
+            placeholder="拒绝原因（选填，会告诉 AI 怎么改）"
+            value={reason()}
+            autofocus
+            onInput={(event) => setReason(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                cancelReject()
+                return
+              }
+              if (event.key === "Enter" && !event.isComposing) {
+                event.preventDefault()
+                void reply("reject")
+              }
+            }}
+          />
+          <div class="request-reject__actions">
+            <button type="button" class="button button--ghost" onClick={cancelReject}>
+              取消
+            </button>
+            <button
+              type="button"
+              class="button button--ghost request-reject__confirm"
+              disabled={busy() !== null}
+              onClick={() => void reply("reject")}
+            >
+              {busy() === "reject" ? "拒绝中…" : "确认拒绝"}
+            </button>
+          </div>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
 export const DynamicRequests = (props: RequestsProps) => (
   <Show when={props.permissions.length > 0 || props.forms.length > 0}>
     <section class="dynamic-requests">
       <For each={props.permissions}>
         {(request) => (
-          <div class="request-card request-card--permission">
-            <header class="request-card__head">
-              <span class="request-badge">权限</span>
-              <strong>{request.action}</strong>
-            </header>
-            <div class="request-resources">
-              <For each={request.resources}>{(resource) => <code>{resource}</code>}</For>
-            </div>
-            <Show when={request.message}>
-              <p class="request-message">{request.message}</p>
-            </Show>
-            <div class="request-card__actions">
-              <button
-                class="button button--ghost"
-                onClick={() => {
-                  void api.replyPermission(props.sessionID, request.id, "reject").then(props.onRefresh)
-                }}
-              >
-                拒绝
-              </button>
-              <button
-                class="button button--ghost"
-                onClick={() => {
-                  void api.replyPermission(props.sessionID, request.id, "always").then(props.onRefresh)
-                }}
-              >
-                总是允许
-              </button>
-              <button
-                class="button button--primary"
-                onClick={() => {
-                  void api.replyPermission(props.sessionID, request.id, "once").then(props.onRefresh)
-                }}
-              >
-                允许一次
-              </button>
-            </div>
-          </div>
+          <PermissionCard
+            sessionID={props.sessionID}
+            request={request}
+            onRefresh={props.onRefresh}
+            onToast={props.onToast}
+          />
         )}
       </For>
       <For each={props.forms}>

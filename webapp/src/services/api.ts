@@ -278,10 +278,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(before ? { before } : {}),
     }),
-  stageRevert: (sessionID: string, messageID: string) =>
+  stageRevert: (sessionID: string, messageID: string, files = false) =>
     request<null>(`/api/session/${encodeURIComponent(sessionID)}/revert/stage`, {
       method: "POST",
-      body: JSON.stringify({ messageID, files: false }),
+      body: JSON.stringify({ messageID, files }),
     }),
   commitRevert: (sessionID: string) =>
     request<null>(`/api/session/${encodeURIComponent(sessionID)}/revert/commit`, {
@@ -357,10 +357,18 @@ export const api = {
 
   permissions: (sessionID: string) =>
     dataOf<PermissionRequest[]>(`/api/session/${encodeURIComponent(sessionID)}/permission`),
-  replyPermission: (sessionID: string, requestID: string, decision: "once" | "always" | "reject") =>
+  replyPermission: (
+    sessionID: string,
+    requestID: string,
+    decision: "once" | "always" | "reject",
+    message?: string,
+  ) =>
     request<null>(
       `/api/session/${encodeURIComponent(sessionID)}/permission/${encodeURIComponent(requestID)}/reply`,
-      { method: "POST", body: JSON.stringify({ decision }) },
+      {
+        method: "POST",
+        body: JSON.stringify(message ? { decision, message } : { decision }),
+      },
     ),
 
   forms: (sessionID: string) =>
