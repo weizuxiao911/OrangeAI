@@ -14,6 +14,18 @@ import type {
 } from "@opencode/client"
 import type { AutomationInfo } from "./automation"
 
+/** Minimal PTY shape returned by the official `pty.*` operations. */
+export interface PtyInfo {
+  readonly id: string
+  readonly title: string
+  readonly command: string
+  readonly args: readonly string[]
+  readonly cwd: string
+  readonly status: "running" | "exited"
+  readonly pid: number
+  readonly exitCode?: number
+}
+
 /** `POST /api/session/{id}/prompt` 的返回：官方 Session.Inbox.User。 */
 export interface PromptInboxFile {
   readonly data: string
@@ -167,6 +179,39 @@ export const api = {
     request<null>(`/api/session/${encodeURIComponent(sessionID)}/agent`, {
       method: "POST",
       body: JSON.stringify({ agent }),
+    }),
+
+  createPty: (
+    input: {
+      readonly title?: string
+      readonly cwd?: string
+      readonly command?: string
+      readonly args?: readonly string[]
+    },
+    directory?: string,
+  ) =>
+    dataOf<PtyInfo>("/api/pty", {
+      method: "POST",
+      body: JSON.stringify(input),
+      ...(directory ? { headers: { "x-opencode-directory": encodeURIComponent(directory) } } : {}),
+    }),
+  updatePty: (
+    ptyID: string,
+    input: {
+      readonly title?: string
+      readonly size?: { readonly cols: number; readonly rows: number }
+    },
+    directory?: string,
+  ) =>
+    dataOf<PtyInfo>(`/api/pty/${encodeURIComponent(ptyID)}`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+      ...(directory ? { headers: { "x-opencode-directory": encodeURIComponent(directory) } } : {}),
+    }),
+  removePty: (ptyID: string, directory?: string) =>
+    request<null>(`/api/pty/${encodeURIComponent(ptyID)}`, {
+      method: "DELETE",
+      ...(directory ? { headers: { "x-opencode-directory": encodeURIComponent(directory) } } : {}),
     }),
 
   createSession: (body: Record<string, unknown>) =>

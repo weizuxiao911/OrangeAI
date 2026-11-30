@@ -1,0 +1,222 @@
+.terminal-dock {
+  position: relative;
+  flex: none;
+  min-height: 0;
+  border-top: 1px solid rgba(120, 80, 40, 0.1);
+  background: #fffdfb;
+}
+
+.terminal-dock__resize {
+  position: absolute;
+  z-index: 4;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 8px;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.terminal-dock__resize::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  width: 44px;
+  height: 2px;
+  margin-left: -22px;
+  border-radius: 999px;
+  background: rgba(120, 80, 40, 0.14);
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.terminal-dock.is-open:hover .terminal-dock__resize::after,
+.terminal-dock__resize:active::after {
+  opacity: 1;
+}
+
+.terminal-dock__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+}
+
+.terminal-dock__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 7px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
+}
+
+.terminal-dock__title:hover {
+  background: rgba(120, 80, 40, 0.06);
+  color: var(--fg);
+}
+
+.terminal-dock__title > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.terminal-dock__cwd {
+  max-width: 46%;
+  overflow: hidden;
+  color: var(--fg-faint);
+  font-size: 10.5px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-dock__chevron {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.16s ease;
+}
+
+.terminal-dock__chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.terminal-dock__state {
+  margin-left: auto;
+  flex: none;
+  color: var(--fg-faint);
+  font-size: 10.5px;
+}
+
+.terminal-dock__state[data-state="connected"] {
+  color: #2f8f5b;
+}
+
+.terminal-dock__state[data-state="connecting"] {
+  color: var(--accent-active);
+}
+
+.terminal-dock__state[data-state="error"],
+.terminal-dock__state[data-state="disconnected"] {
+  color: #a23f2f;
+}
+
+.terminal-dock__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.terminal-dock__actions button {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--fg-faint);
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
+}
+
+.terminal-dock__actions button:hover {
+  background: rgba(120, 80, 40, 0.06);
+  color: var(--fg);
+}
+
+.terminal-dock__actions svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.terminal-dock__body {
+  position: relative;
+  height: 0;
+  overflow: hidden;
+  transition: height 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.terminal-dock.is-open .terminal-dock__body {
+  height: var(--terminal-height, 260px);
+}
+
+.terminal-dock__body.is-hidden {
+  height: 0 !important;
+}
+
+.terminal-dock__screen {
+  height: 100%;
+  padding: 6px 8px;
+  background: #fffdfb;
+}
+
+.terminal-dock__screen .xterm {
+  height: 100%;
+}
+
+.terminal-dock__screen .xterm-viewport {
+  background: transparent !important;
+}
+
+.terminal-dock__overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  background: rgba(255, 253, 251, 0.92);
+  text-align: center;
+}
+
+.terminal-dock__overlay strong {
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.terminal-dock__overlay p {
+  margin: 0;
+  max-width: 420px;
+  color: var(--fg-faint);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.terminal-dock__overlay button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: rgba(224, 119, 30, 0.1);
+  color: var(--accent-active);
+  font-size: 11.5px;
+  font-weight: 600;
+}

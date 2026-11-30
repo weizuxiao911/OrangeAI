@@ -169,18 +169,20 @@ bash scripts/build-desktop.sh   # Tauri 托盘壳，产出 橙子AI.app
 | `GET /ready` | 嵌入式宿主是否可用 |
 | `GET /openapi.json` | 完整官方 OpenAPI |
 
-当前有 4 个受限的 raw WebSocket operation：
+`pty.connect` 由 Fastify 边缘完成真实 WebSocket upgrade，并桥接到 SDK 的 Pty service，用于工作区底部终端；HTTP 侧 `pty.create/list/get/update/remove` 与 `pty.connect.token` 仍走官方 operation。
 
-- `pty.connect`
+仍有 3 个受限的 raw WebSocket operation：
+
 - `experimental.persistentPty.connect`
 - `experimental.mcp.client`
 - `experimental.machine.link`
 
-它们在 SDK 的 in-memory fetch 中无法完成 WebSocket upgrade，因此返回 `501 NotImplementedError`。其余 **174 个 operation 均可用**。这是嵌入式 SDK 的传输边界，不是路由缺失。
+它们在 SDK 的 in-memory fetch 中无法完成 WebSocket upgrade，因此返回 `501 NotImplementedError`。其余 **175 个 operation 均可用**（178 - 3）。这是嵌入式 SDK 的传输边界，不是路由缺失。
 
 ## 7. 通信方式
 
-- **HTTP REST + SSE**：UI 与服务的唯一主通道。
+- **HTTP REST + SSE**：UI 与服务的主通道。
+- **官方终端 WebSocket**：`GET /api/pty/{ptyID}/connect` 是官方 operation，由 Fastify 边缘 upgrade 后桥接 SDK Pty service；只承载 PTY 字节流，不做通用 RPC。
 - **官方插件 RPC**：`POST /api/rpc/{rpcID}/{method}`，属于 178 个官方 operation 之一；具体方法由插件注册。
 - **不提供**：Unix socket、stdio JSON-RPC、Electron IPC、自定义 WebSocket JSON-RPC。浏览器 webapp 走同源 HTTP 即可；如果未来需要桌面壳 IPC，先让用户确认再引入。
 

@@ -23,10 +23,10 @@
 3. **Fastify 是唯一监听层**：`server/src/server.ts` 负责全部 HTTP/SSE；不得再起第二个 UI/API 监听端口。
 4. **契约以官方 OpenAPI 为准**：`server/src/contract/openapi.json` 是官方原文；`server/src/contract/operations.generated.ts` 由脚本生成，禁止手改。
 5. **全量 operation 可寻址**：178 个 operation 必须全部注册；不能用“先不暴露”省略路由。
-6. **不要伪造 WebSocket**：`pty.connect`、`experimental.persistentPty.connect`、`experimental.mcp.client`、`experimental.machine.link` 在 SDK in-memory fetch 中无法 upgrade，保持显式 `501 NotImplementedError`，不得假装可用。
+6. **终端 WebSocket 例外**：官方 `pty.connect` 允许由 Fastify 边缘做真实 upgrade，并桥接到 SDK 的 Pty service，仅用于工作区终端。`experimental.persistentPty.connect`、`experimental.mcp.client`、`experimental.machine.link` 保持显式 `501 NotImplementedError`；不得用轮询、假事件或自定义协议冒充 WebSocket。
 7. **默认无边缘鉴权**：这是用户明确选择。默认只绑定 `127.0.0.1`；改为对外监听前必须让用户拍板，不得自行加 token 或开放公网。
 8. **默认端口 34096**：修改端口需要用户确认。
-9. **通信边界**：HTTP/SSE + 官方插件 RPC 是唯一通道；不得自行加 Unix socket、stdio RPC、Electron IPC 或自定义 WebSocket RPC。
+9. **通信边界**：HTTP/SSE + 官方插件 RPC 是主通道；唯一例外是官方 `pty.connect` 的终端 WebSocket（仅承载 PTY 字节流）。不得自行加 Unix socket、stdio RPC、Electron IPC 或自定义 WebSocket RPC。
 10. **职责边界**：server 只提供稳定原子能力，不新增 `/api/ui/*` 等 UI/业务语义接口；面板、侧栏、编排等预设属于 webapp 域。OpenCode 缺失的通用能力只补充文件、运行时等无业务语义的原子 API。
 11. **业务规则不进 server**：项目必须是 git 仓库、默认项目、项目挂载/移除、会话归属等规则由 webapp 组合原子能力实现。需要执行命令时使用 OpenCode 提供的 shell / pty operation，不在 server 新增 `vcs`、`project` 等业务端点。
 
@@ -84,7 +84,8 @@ bun run contract:check
 - `@opencode/client` 的 SSE 订阅；
 - 二进制读写与 `Range`；
 - webapp、`/openapi.json`、`/health`、`/api/fs/*` 原子文件能力；
-- 4 个受限 WebSocket operation 的显式 501。
+- `pty.connect` 的真实 WebSocket 桥接；
+- 其余 3 个受限 WebSocket operation 的显式 501。
 
 没有命令输出、测试结果或产物证据，不得声称“已完成”。
 
@@ -96,6 +97,7 @@ bun run contract:check
 | `server/src/contract/openapi.json` | 官方原文，禁止手改 |
 | `server/src/contract/operations.generated.ts` | 脚本生成，禁止手改 |
 | `server/src/api/fs.ts` | OpenCode 缺失的通用文件原子能力，不含 UI/业务语义 |
+| `server/src/api/terminal.ts` | 官方 `pty.connect` 的 Fastify WebSocket 边缘，只做 PTY 桥接 |
 | `webapp/` | 正式 UI（Solid + Vite）；构建产物 `webapp/dist`，由 Fastify 同进程托管 |
 | `webapp/public/presets/` | webapp 预设资产（面板 MDX、侧栏等），不进入 server API |
 | `prototype/` | 交互主页评审稿，不是生产 UI；只能挂在 `/prototype/`，不得作为 `/` 的产物 |

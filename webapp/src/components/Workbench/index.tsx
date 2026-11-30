@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal } from "solid-js"
 import { TaskCenter } from "../TaskCenter"
 import { FileWorkbench, type FileRequest } from "./FileWorkbench"
+import { TerminalDock } from "./TerminalDock"
 import type { AutomationInfo } from "../../services/automation"
 import { workbenchLocationFromURL, writeWorkbenchState } from "../../services/route"
 import "./Workbench.css"
@@ -206,6 +207,9 @@ export const Workbench = (props: WorkbenchProps) => {
           />
         </Show>
       </div>
+      <Show when={props.mode !== "tasks"}>
+        <TerminalDock directory={props.directory} onToast={props.onToast} />
+      </Show>
     </aside>
   )
 }

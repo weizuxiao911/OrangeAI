@@ -31,8 +31,17 @@
 - 首次发送消息区空白、需要刷新才正常。
 - 会话运行中回退返回 409 时提示不明确。
 
+### 工作区终端
+
+- 工作区底部新增可折叠终端，使用 xterm.js + FitAddon 渲染，支持命令输入、输出、颜色、光标、滚动与复制。
+- 服务端在 Fastify 同一监听上处理官方 `pty.connect` 的 WebSocket upgrade，桥接到嵌入式 SDK 的 Pty service；不新增端口、不伪造 WS。
+- 支持新建 / 重连 / 关闭终端；终端创建时使用当前工作区目录，切换目录或会话会重置。
+- 终端高度可拖拽调整并记忆；默认收起，只保留底部「终端」入口。
+- 健康检查更新为 175 supported / 3 unsupported：`pty.connect` 由边缘支持，其余 3 个 raw WebSocket 仍显式 501。
+
 ### 样式
 
+- 右侧工作区字号整体上调：文件列表 11 → 12.5px，Markdown 正文 12 → 13.5px，代码/表格 12px，预览标题 13px，路径与状态 11px，行高同步增加。
 - 右上角背景按参考站点实现复刻：内联 SVG 丝带，`viewBox="100 -2 206 98"`，包含 `mr-ribbon` / `mr-fold` / `mr-lip` / `mr-band` 渐变、裁切与 0.7–22 多档模糊；桌面端按 52% 宽锚定右上，工作区窄栏使用 76% 宽。
 - README 架构图改为 Mermaid，实测渲染 SVG、表格与代码块正常。
 
@@ -46,7 +55,7 @@
 ### 工程
 
 - 远程仓库：`https://github.com/weizuxiao911/OrangeAI`，默认分支 `main`。
-- 最新验证：`bun run typecheck` 通过；`bun run test` 13 pass / 0 fail；`bun run contract:check` 178 operations 通过。
+- 最新验证：`bun run typecheck` 通过；`bun run test` 14 pass / 0 fail（含真实 PTY WebSocket 用例）；`bun run contract:check` 178 operations 通过。
 
 ### 提交
 

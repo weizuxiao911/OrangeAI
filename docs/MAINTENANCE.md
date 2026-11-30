@@ -22,6 +22,12 @@ bun run contract:check
 bun run webapp:build   # 涉及 webapp 时
 ```
 
+涉及终端时额外确认：
+
+- `pty.connect` WebSocket 能建立，输入/输出正常；
+- 终端创建使用当前工作区目录，切换目录后不串；
+- 终端关闭时 PTY 进程被清理，不留下孤儿进程。
+
 最低要求：
 
 - `typecheck` 通过；
@@ -67,10 +73,11 @@ git -c http.lowSpeedLimit=0 -c http.lowSpeedTime=600 \
 ## 6. 当前基线（2026-11-30）
 
 - 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.1。
-- OpenCode V2 契约：178 operations，174 supported，4 个受限 WebSocket operation 显式 501。
+- OpenCode V2 契约：178 operations，175 supported；`pty.connect` 由 Fastify 边缘 WebSocket 桥接，其余 3 个 raw WebSocket operation 显式 501。
+- 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
 - 默认专家：AI助手。
-- 验证基线：`bun run test` 13 pass / 0 fail。
+- 验证基线：`bun run test` 14 pass / 0 fail（含真实 PTY WebSocket 用例）。
 
 ## 7. 已知事项
 

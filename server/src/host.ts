@@ -13,6 +13,8 @@ type HostFetch = ((input: RequestInfo | URL, init?: RequestInit) => Promise<Resp
 
 interface LowLevelRuntime {
   readonly runFork: (effect: Effect.Effect<unknown, never, Automation.Service>) => unknown
+  /** Run an effect against the host's full service graph (PTY, locations, …). */
+  readonly runPromise: <A, E, R>(effect: Effect.Effect<A, E, R>) => Promise<A>
 }
 
 interface LowLevelHost {

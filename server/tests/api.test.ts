@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { OpenCode } from "@opencode/client"
+import { WebSocket } from "ws"
 import { contract, operations } from "../src/contract/operations.generated.ts"
 import type { AppConfig } from "../src/config.ts"
 import { createEmbeddedHost, type EmbeddedHost } from "../src/host.ts"
@@ -289,8 +290,9 @@ describe("embedded OpenCode V2 service", () => {
     expect(health.status).toBe(200)
     expect(await health.json()).toMatchObject({
       operationCount: 178,
-      supportedCount: 174,
-      unsupportedCount: 4,
+      supportedCount: 175,
+      unsupportedCount: 3,
+      edgeWebSocket: ["pty.connect"],
     })
   })
 
@@ -299,6 +301,37 @@ describe("embedded OpenCode V2 service", () => {
     expect(response.status).toBe(501)
     const body = (await response.json()) as { _tag: string }
     expect(body._tag).toBe("NotImplementedError")
+  })
+
+  test("bridges pty.connect over a real WebSocket", async () => {
+    const pty = await client.pty.create({ title: "ws-test", command: "/bin/cat", cwd: workspace })
+    const ptyID = pty.data.id
+    const directory = encodeURIComponent(workspace)
+    const socket = new WebSocket(
+      `${address.replace(/^http/, "ws")}/api/pty/${ptyID}/connect?location[directory]=${directory}`,
+    )
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.once("open", resolve)
+        socket.once("error", reject)
+      })
+      const output = new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("pty websocket timeout")), 3_000)
+        socket.on("message", (data) => {
+          const text = data.toString()
+          if (text.startsWith("\u0000")) return
+          if (text.includes("WS_TEST")) {
+            clearTimeout(timer)
+            resolve(text)
+          }
+        })
+      })
+      socket.send("echo WS_TEST\n")
+      expect(await output).toContain("WS_TEST")
+    } finally {
+      socket.close()
+      await client.pty.remove({ ptyID }).catch(() => undefined)
+    }
   })
 
   test("dispatches the official plugin RPC route", async () => {

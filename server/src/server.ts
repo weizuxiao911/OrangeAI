@@ -16,9 +16,17 @@ import {
 import { buildSdkInput } from "./api/input.ts"
 import { browseDirectory, copyPath, makeDirectory, movePath, openPath, removePath, statPath } from "./api/fs.ts"
 import { sendSse } from "./api/sse.ts"
+import { registerPtyWebSocket } from "./api/terminal.ts"
 import { deleteGlobalCredential, syncGlobalCredentials } from "./global-credentials.ts"
 
 const SERVICE_VERSION = "0.1.0"
+
+/**
+ * Operations the embedded SDK cannot serve over HTTP, but the Fastify edge
+ * bridges itself. `pty.connect` is upgraded to a real WebSocket and attached to
+ * the host's Pty service; the other three stay explicit 501s.
+ */
+const EDGE_WEBSOCKET_OPERATIONS = ["pty.connect"] as const
 
 /** Upper bound for graceful HTTP close after SSE streams are aborted. */
 const CLOSE_TIMEOUT_MS = 1_500
@@ -156,6 +164,8 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
     })
   }
 
+  const closePtyWebSocket = registerPtyWebSocket(app, { host, config, logger })
+
   app.setErrorHandler((error, request, reply) => {
     if (reply.raw.headersSent) {
       if (!reply.raw.writableEnded) reply.raw.end()
@@ -271,6 +281,7 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
       // 1) Tear down every SSE stream first so their sockets close and
       //    app.close() does not wait on hijacked keep-alive connections.
       shutdownController.abort()
+      closePtyWebSocket()
       // 2) Close Fastify with a timeout guard: never let a lingering socket
       //    block process shutdown indefinitely.
       await Promise.race([
@@ -494,8 +505,9 @@ const healthPayload = (config: AppConfig) => ({
   apiVersion: contract.apiVersion,
   sdkVersion: contract.sdkVersion,
   operationCount: operations.length,
-  supportedCount: contract.supportedCount,
-  unsupportedCount: contract.unsupportedCount,
+  supportedCount: contract.supportedCount + EDGE_WEBSOCKET_OPERATIONS.length,
+  unsupportedCount: contract.unsupportedCount - EDGE_WEBSOCKET_OPERATIONS.length,
+  edgeWebSocket: [...EDGE_WEBSOCKET_OPERATIONS],
   pid: process.pid,
   uptime: process.uptime(),
   workspace: config.workspace,
