@@ -1610,16 +1610,20 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   createEffect(() => {
-    messages()
-    followBottom()
-    contentObserver?.disconnect()
-    const content = scrollContent()
-    if (!content) {
-      contentObserver = undefined
-      return
-    }
-    contentObserver = new ResizeObserver(() => followBottom())
-    contentObserver.observe(content)
+    session()?.id
+    // Observe the scroll content once per session instead of reconnecting the
+    // ResizeObserver on every streamed token.
+    queueMicrotask(() => {
+      contentObserver?.disconnect()
+      const content = scrollContent()
+      if (!content) {
+        contentObserver = undefined
+        return
+      }
+      contentObserver = new ResizeObserver(() => followBottom())
+      contentObserver.observe(content)
+      followBottom()
+    })
   })
 
   onCleanup(() => {

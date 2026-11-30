@@ -9,7 +9,9 @@ export default defineConfig({
   plugins: [solid()],
   build: {
     outDir: "dist",
-    emptyOutDir: true,
+    // Keep old hashed chunks so pages already open during a rebuild don't break
+    // their dynamic imports (Mermaid/docx/xlsx) mid-session.
+    emptyOutDir: false,
     sourcemap: false,
   },
   server: {
