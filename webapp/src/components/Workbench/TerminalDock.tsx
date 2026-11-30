@@ -1,8 +1,5 @@
-import { Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js"
-import { FitAddon } from "@xterm/addon-fit"
-import { Terminal as XTerm } from "@xterm/xterm"
-import "@xterm/xterm/css/xterm.css"
-import { api } from "../../services/api"
+import { For, Show, createEffect, createSignal, on } from "solid-js"
+import { TerminalSession, type TerminalState } from "./TerminalSession"
 import "./TerminalDock.css"
 
 export interface TerminalDockProps {
@@ -10,11 +7,14 @@ export interface TerminalDockProps {
   readonly onToast?: (message: string) => void
 }
 
-type TerminalState = "idle" | "connecting" | "connected" | "disconnected" | "exited" | "error"
+interface TerminalTab {
+  readonly key: string
+  readonly title: string
+  readonly directory?: string | undefined
+}
 
 const HEIGHT_KEY = "chengzi.terminal.height.v1"
 const DEFAULT_HEIGHT = 260
-const CONTROL = "\u0000"
 
 const readHeight = (): number => {
   try {
@@ -88,204 +88,64 @@ const TrashIcon = () => (
 export const TerminalDock = (props: TerminalDockProps) => {
   const [open, setOpen] = createSignal(false)
   const [height, setHeight] = createSignal(readHeight())
-  const [state, setState] = createSignal<TerminalState>("idle")
-  const [error, setError] = createSignal("")
-  let host: HTMLDivElement | undefined
-  let term: XTerm | undefined
-  let fitAddon: FitAddon | undefined
-  let socket: WebSocket | undefined
-  let ptyID: string | undefined
-  let currentDirectory: string | undefined
-  let generation = 0
-  let resizeTimer: number | undefined
-  let observer: ResizeObserver | undefined
+  const [tabs, setTabs] = createSignal<readonly TerminalTab[]>([])
+  const [activeKey, setActiveKey] = createSignal("")
+  const [states, setStates] = createSignal<Readonly<Record<string, TerminalState>>>({})
+  let nextNumber = 1
 
-  const write = (text: string): void => {
-    term?.write(text)
+  const activeState = (): TerminalState => {
+    const key = activeKey()
+    return key.length > 0 ? (states()[key] ?? "idle") : "idle"
   }
 
-  const fit = (): void => {
-    if (!open() || host === undefined || host.clientHeight <= 0) return
-    try {
-      fitAddon?.fit()
-    } catch {
-      // The terminal may still be hidden during its first frame.
+  const createTab = (): void => {
+    const key = crypto.randomUUID()
+    const tab: TerminalTab = {
+      key,
+      title: `终端 ${nextNumber}`,
+      directory: props.directory,
     }
+    nextNumber += 1
+    setTabs((current) => [...current, tab])
+    setActiveKey(key)
+    setStates((current) => ({ ...current, [key]: "idle" }))
+    setOpen(true)
   }
 
-  const sendSize = (): void => {
-    const id = ptyID
-    const directory = currentDirectory
-    if (!id || !directory || !term) return
-    window.clearTimeout(resizeTimer)
-    resizeTimer = window.setTimeout(() => {
-      void api
-        .updatePty(id, { size: { cols: term!.cols, rows: term!.rows } }, directory)
-        .catch(() => undefined)
-    }, 120)
-  }
-
-  const handleControl = (payload: string): void => {
-    let message: { type?: string; exitCode?: number | null; message?: string; cursor?: number }
-    try {
-      message = JSON.parse(payload) as typeof message
-    } catch {
+  const closeTab = (key: string): void => {
+    const current = tabs()
+    const index = current.findIndex((tab) => tab.key === key)
+    const next = current.filter((tab) => tab.key !== key)
+    setTabs(next)
+    setStates((previous) => {
+      const copy = { ...previous }
+      delete copy[key]
+      return copy
+    })
+    if (activeKey() !== key) return
+    const neighbor = next[Math.min(Math.max(index, 0), next.length - 1)]
+    if (neighbor) {
+      setActiveKey(neighbor.key)
       return
     }
-    switch (message.type) {
-      case "ready":
-        setState("connected")
-        break
-      case "exit":
-        setState("exited")
-        ptyID = undefined
-        currentDirectory = undefined
-        write(
-          `\r\n\x1b[2m[进程已退出${message.exitCode === null || message.exitCode === undefined ? "" : ` · ${message.exitCode}`}]\x1b[0m\r\n`,
-        )
-        break
-      case "error":
-        setState("error")
-        setError(message.message ?? "终端连接失败")
-        write(`\r\n\x1b[31m${message.message ?? "终端连接失败"}\x1b[0m\r\n`)
-        break
-    }
+    setActiveKey("")
+    setOpen(false)
   }
 
-  const openSocket = (id: string, directory: string, current: number): void => {
-    if (term === undefined) return
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:"
-    const params = new URLSearchParams()
-    params.set("location[directory]", directory)
-    params.set("cursor", "0")
-    const ws = new WebSocket(
-      `${protocol}//${window.location.host}/api/pty/${encodeURIComponent(id)}/connect?${params.toString()}`,
-    )
-    ws.binaryType = "arraybuffer"
-    socket = ws
-    ws.onopen = () => {
-      if (current !== generation) return
-      setState("connected")
-      requestAnimationFrame(() => {
-        fit()
-        sendSize()
-        term?.focus()
-      })
-    }
-    ws.onmessage = (event) => {
-      if (current !== generation || term === undefined) return
-      if (typeof event.data === "string") {
-        if (event.data.startsWith(CONTROL)) handleControl(event.data.slice(CONTROL.length))
-        else term.write(event.data)
-        return
-      }
-      if (event.data instanceof ArrayBuffer) term.write(new Uint8Array(event.data))
-    }
-    ws.onerror = () => {
-      if (current !== generation) return
-      if (socket === ws) socket = undefined
-      setState("error")
-      setError("无法连接本地终端服务")
-    }
-    ws.onclose = () => {
-      if (current !== generation) return
-      if (socket === ws) socket = undefined
-      if (state() !== "exited" && state() !== "error") setState("disconnected")
-    }
-  }
-
-  const cleanup = async (kill: boolean): Promise<void> => {
-    generation += 1
-    window.clearTimeout(resizeTimer)
-    const id = ptyID
-    const directory = currentDirectory
-    ptyID = undefined
-    currentDirectory = undefined
-    const ws = socket
-    socket = undefined
-    if (ws) {
-      ws.onopen = null
-      ws.onmessage = null
-      ws.onerror = null
-      ws.onclose = null
-      try {
-        ws.close()
-      } catch {
-        // Socket may already be closed.
-      }
-    }
-    if (kill && id) {
-      await api.removePty(id, directory).catch(() => undefined)
-    }
-  }
-
-  const connect = async (directory: string): Promise<void> => {
-    if (term === undefined) return
-    const current = ++generation
-    setState("connecting")
-    setError("")
-    try {
-      const info = await api.createPty({ title: "终端", cwd: directory }, directory)
-      if (current !== generation) {
-        void api.removePty(info.id, directory).catch(() => undefined)
-        return
-      }
-      ptyID = info.id
-      currentDirectory = directory
-      openSocket(info.id, directory, current)
-    } catch (cause) {
-      if (current !== generation) return
-      const message = cause instanceof Error ? cause.message : "无法创建终端"
-      setState("error")
-      setError(message)
-      write(`\r\n\x1b[31m${message}\x1b[0m\r\n`)
-    }
-  }
-
-  const ensureConnected = (): void => {
-    const directory = props.directory
-    if (!directory) {
-      setState("error")
-      setError("请先选择工作目录")
-      return
-    }
-    if (
-      socket !== undefined &&
-      (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) &&
-      currentDirectory === directory
-    ) {
-      return
-    }
-    if (ptyID !== undefined && currentDirectory === directory) {
-      openSocket(ptyID, directory, generation)
-      return
-    }
-    void connect(directory)
+  const closeAll = (): void => {
+    setTabs([])
+    setActiveKey("")
+    setStates({})
+    setOpen(false)
   }
 
   const toggle = (): void => {
-    const next = !open()
-    setOpen(next)
-    if (next) {
-      ensureConnected()
-      requestAnimationFrame(() => setTimeout(fit, 40))
+    if (open()) {
+      setOpen(false)
+      return
     }
-  }
-
-  const restart = async (): Promise<void> => {
-    await cleanup(true)
-    term?.reset()
-    setError("")
-    setState("idle")
-    if (props.directory) void connect(props.directory)
-  }
-
-  const closeTerminal = async (): Promise<void> => {
-    await cleanup(true)
-    term?.reset()
-    setError("")
-    setState("idle")
-    setOpen(false)
+    setOpen(true)
+    if (tabs().length === 0) createTab()
   }
 
   let resizeStartY = 0
@@ -312,112 +172,19 @@ export const TerminalDock = (props: TerminalDockProps) => {
     } catch {
       // Pointer capture may already be released.
     }
-    fit()
   }
-
-  const beforeUnload = (): void => {
-    const id = ptyID
-    const directory = currentDirectory
-    if (!id) return
-    const init: RequestInit = {
-      method: "DELETE",
-      keepalive: true,
-      ...(directory
-        ? { headers: { "x-opencode-directory": encodeURIComponent(directory) } }
-        : {}),
-    }
-    void fetch(`/api/pty/${encodeURIComponent(id)}`, init).catch(() => undefined)
-  }
-
-  onMount(() => {
-    if (!host) return
-    window.addEventListener("beforeunload", beforeUnload)
-    const instance = new XTerm({
-      cursorBlink: true,
-      cursorStyle: "bar",
-      fontFamily:
-        '"SFMono-Regular", Menlo, Monaco, "Cascadia Code", "Noto Sans Mono", monospace',
-      fontSize: 12.5,
-      lineHeight: 1.35,
-      scrollback: 5000,
-      allowTransparency: true,
-      theme: {
-        background: "#fffdfb",
-        foreground: "#3b2f27",
-        cursor: "#e0771e",
-        cursorAccent: "#fffdfb",
-        selectionBackground: "rgba(224, 119, 30, 0.2)",
-        black: "#3b2f27",
-        red: "#c0392b",
-        green: "#217346",
-        yellow: "#a16207",
-        blue: "#2563eb",
-        magenta: "#6f42c1",
-        cyan: "#0f8b6c",
-        white: "#f5efe7",
-        brightBlack: "#8a8177",
-        brightRed: "#d14334",
-        brightGreen: "#2f8f5b",
-        brightYellow: "#b7791f",
-        brightBlue: "#3b82f6",
-        brightMagenta: "#8b5cf6",
-        brightCyan: "#14b8a6",
-        brightWhite: "#ffffff",
-      },
-    })
-    const addon = new FitAddon()
-    instance.loadAddon(addon)
-    instance.open(host)
-    term = instance
-    fitAddon = addon
-    instance.onData((data) => {
-      if (socket?.readyState === WebSocket.OPEN) socket.send(data)
-    })
-    instance.onResize(() => sendSize())
-
-    observer = new ResizeObserver(() => {
-      if (open()) requestAnimationFrame(fit)
-    })
-    observer.observe(host)
-
-    if (open()) {
-      ensureConnected()
-      requestAnimationFrame(() => setTimeout(fit, 40))
-    }
-  })
 
   createEffect(
     on(
       () => props.directory,
-      (directory, previous) => {
-        if (directory === previous) return
-        void (async () => {
-          await cleanup(true)
-          term?.reset()
-          setError("")
-          setState("idle")
-          if (open() && directory) void connect(directory)
-        })()
+      () => {
+        setTabs([])
+        setActiveKey("")
+        setStates({})
+        if (open()) createTab()
       },
     ),
   )
-
-  createEffect(
-    on(open, (isOpen) => {
-      if (!isOpen) return
-      ensureConnected()
-      requestAnimationFrame(() => setTimeout(fit, 40))
-    }),
-  )
-
-  onCleanup(() => {
-    window.removeEventListener("beforeunload", beforeUnload)
-    observer?.disconnect()
-    observer = undefined
-    void cleanup(true)
-    term?.dispose()
-    term = undefined
-  })
 
   return (
     <section
@@ -446,36 +213,82 @@ export const TerminalDock = (props: TerminalDockProps) => {
         >
           <TerminalIcon />
           <span>终端</span>
-          <span class="terminal-dock__cwd">{props.directory ?? "未选择目录"}</span>
           <ChevronIcon open={open()} />
         </button>
-        <span class="terminal-dock__state" data-state={state()}>
-          {stateLabel(state())}
+        <Show when={open()}>
+          <div class="terminal-dock__tabs" role="tablist" aria-label="终端标签">
+            <For each={tabs()}>
+              {(tab) => (
+                <div
+                  class="terminal-dock__tab"
+                  classList={{ "is-active": tab.key === activeKey() }}
+                  data-state={states()[tab.key] ?? "idle"}
+                >
+                  <button
+                    type="button"
+                    class="terminal-dock__tab-main"
+                    role="tab"
+                    aria-selected={tab.key === activeKey()}
+                    title={`${tab.title} · ${tab.directory ?? "未选择目录"}`}
+                    onClick={() => setActiveKey(tab.key)}
+                  >
+                    <span class="terminal-dock__tab-dot" aria-hidden="true" />
+                    <span class="terminal-dock__tab-title">{tab.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="terminal-dock__tab-close"
+                    aria-label={`关闭 ${tab.title}`}
+                    title={`关闭 ${tab.title}`}
+                    onClick={() => closeTab(tab.key)}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+            </For>
+            <button
+              type="button"
+              class="terminal-dock__tab-add"
+              aria-label="新建终端"
+              title="新建终端"
+              onClick={createTab}
+            >
+              <PlusIcon />
+            </button>
+          </div>
+        </Show>
+        <Show when={!open()}>
+          <span class="terminal-dock__cwd">{props.directory ?? "未选择目录"}</span>
+        </Show>
+        <span class="terminal-dock__state" data-state={activeState()}>
+          {stateLabel(activeState())}
         </span>
         <Show when={open()}>
           <div class="terminal-dock__actions">
-            <button type="button" title="新终端" aria-label="新终端" onClick={() => void restart()}>
-              <PlusIcon />
-            </button>
-            <button
-              type="button"
-              title="关闭终端"
-              aria-label="关闭终端"
-              onClick={() => void closeTerminal()}
-            >
+            <button type="button" title="关闭全部终端" aria-label="关闭全部终端" onClick={closeAll}>
               <TrashIcon />
             </button>
           </div>
         </Show>
       </header>
       <div class="terminal-dock__body" classList={{ "is-hidden": !open() }}>
-        <div class="terminal-dock__screen" ref={host} />
-        <Show when={error().length > 0}>
-          <div class="terminal-dock__overlay">
-            <strong>终端未连接</strong>
-            <p>{error()}</p>
-            <button type="button" onClick={() => void restart()}>
-              重试
+        <For each={tabs()}>
+          {(tab) => (
+            <TerminalSession
+              directory={tab.directory}
+              active={tab.key === activeKey()}
+              onState={(state) =>
+                setStates((previous) => ({ ...previous, [tab.key]: state }))
+              }
+            />
+          )}
+        </For>
+        <Show when={open() && tabs().length === 0}>
+          <div class="terminal-dock__empty">
+            <span>当前没有终端</span>
+            <button type="button" onClick={createTab}>
+              新建终端
             </button>
           </div>
         </Show>
