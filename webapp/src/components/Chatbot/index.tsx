@@ -450,6 +450,7 @@ export const Chatbot = (props: ChatbotProps) => {
   let dailySessionSnapshot: SessionInfo | null = null
   const [configSession, setConfigSession] = createSignal<SessionInfo | null>(null)
   const [messages, setMessages] = createSignal<readonly SessionMessageInfo[]>([])
+  const messageCount = createMemo(() => messages().length)
   const [inbox, setInbox] = createSignal<readonly SessionInboxInfo[]>([])
   const [permissions, setPermissions] = createSignal<readonly PermissionRequest[]>([])
   const [forms, setForms] = createSignal<readonly FormInfo[]>([])
@@ -1611,8 +1612,9 @@ export const Chatbot = (props: ChatbotProps) => {
 
   createEffect(() => {
     session()?.id
-    // Observe the scroll content once per session instead of reconnecting the
-    // ResizeObserver on every streamed token.
+    messageCount()
+    // Re-observe when a message is added (new user/assistant row), not on every
+    // streamed token; ResizeObserver then follows content growth.
     queueMicrotask(() => {
       contentObserver?.disconnect()
       const content = scrollContent()

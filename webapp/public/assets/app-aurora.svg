@@ -1,41 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" preserveAspectRatio="none" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="none" fill="none">
   <defs>
-    <linearGradient id="warm" x1="720" y1="0" x2="1440" y2="760" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ffc997" stop-opacity="0.52" />
-      <stop offset="0.38" stop-color="#ffd9b4" stop-opacity="0.34" />
-      <stop offset="0.72" stop-color="#ffe9d5" stop-opacity="0.16" />
-      <stop offset="1" stop-color="#fff8f1" stop-opacity="0" />
+    <linearGradient id="warm" x1="760" y1="0" x2="1600" y2="620" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffd0a0" stop-opacity="0.5" />
+      <stop offset="0.36" stop-color="#ffdcbc" stop-opacity="0.3" />
+      <stop offset="0.72" stop-color="#ffe9d8" stop-opacity="0.12" />
+      <stop offset="1" stop-color="#fff9f3" stop-opacity="0" />
     </linearGradient>
-    <linearGradient id="light" x1="880" y1="0" x2="1440" y2="560" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fff2e4" stop-opacity="0.82" />
-      <stop offset="0.55" stop-color="#fff5ea" stop-opacity="0.35" />
-      <stop offset="1" stop-color="#fffdf9" stop-opacity="0" />
+    <linearGradient id="light" x1="900" y1="0" x2="1600" y2="430" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff2e6" stop-opacity="0.82" />
+      <stop offset="0.55" stop-color="#fff6ec" stop-opacity="0.32" />
+      <stop offset="1" stop-color="#fffdfb" stop-opacity="0" />
     </linearGradient>
-    <linearGradient id="deep" x1="1000" y1="80" x2="1440" y2="440" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ffd2a4" stop-opacity="0.34" />
-      <stop offset="1" stop-color="#ffe8d2" stop-opacity="0" />
+    <linearGradient id="edge" x1="1200" y1="260" x2="1600" y2="620" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffd6aa" stop-opacity="0.22" />
+      <stop offset="1" stop-color="#ffe9d5" stop-opacity="0" />
     </linearGradient>
-    <radialGradient id="bottom" cx="0" cy="900" r="720" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#ffe4ca" stop-opacity="0.4" />
-      <stop offset="0.6" stop-color="#fff3e7" stop-opacity="0.16" />
-      <stop offset="1" stop-color="#fffdf9" stop-opacity="0" />
+    <radialGradient id="bottom" cx="0" cy="900" r="700" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffe8d2" stop-opacity="0.26" />
+      <stop offset="0.62" stop-color="#fff5ec" stop-opacity="0.1" />
+      <stop offset="1" stop-color="#fffdfb" stop-opacity="0" />
     </radialGradient>
   </defs>
 
   <path
-    d="M1440 0H690C690 92 800 168 922 218C1050 270 1176 252 1272 322C1352 380 1406 452 1440 520V0Z"
+    d="M1600 0H800C800 92 900 162 1020 212C1150 266 1300 252 1400 332C1480 396 1540 452 1600 520V0Z"
     fill="url(#warm)"
   />
   <path
-    d="M1440 0H884C912 76 1008 124 1118 162C1226 200 1342 182 1440 258V0Z"
+    d="M1600 0H980C980 72 1080 132 1180 172C1280 212 1450 202 1600 292V0Z"
     fill="url(#light)"
   />
   <path
-    d="M1440 190C1350 188 1268 210 1208 262C1142 318 1080 352 992 358C1090 392 1218 394 1324 438C1378 460 1416 490 1440 520V190Z"
-    fill="url(#deep)"
+    d="M1600 292C1500 292 1400 322 1350 372C1300 422 1300 472 1360 512C1440 562 1520 582 1600 592V292Z"
+    fill="url(#edge)"
   />
   <path
-    d="M0 900V690C128 622 276 614 410 668C536 718 644 796 762 900H0Z"
+    d="M0 900V720C128 660 268 654 398 704C520 750 620 818 730 900H0Z"
     fill="url(#bottom)"
   />
 </svg>
