@@ -575,6 +575,62 @@
   color: #b54a38;
   background: rgba(181, 74, 56, 0.08);
 }
+.message__revert {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(120, 80, 40, 0.055);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  text-align: left;
+  animation: revert-in 0.14s ease-out both;
+}
+@keyframes revert-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+.message__revert b {
+  color: var(--fg);
+  font-weight: 600;
+}
+.message__revert .grow {
+  flex: 1;
+}
+.message__revert-stat {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: 6px;
+  font: 10.5px var(--mono);
+}
+.message__revert-stat .is-add {
+  color: #2f6d3a;
+}
+.message__revert-stat .is-del {
+  color: #a84432;
+}
+.message__revert-restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--fg-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.message__revert-restore input {
+  accent-color: var(--accent);
+}
+.message__revert .message__action {
+  opacity: 1;
+  padding: 0 7px;
+  height: 22px;
+}
 .message--meta {
   justify-content: center;
   color: var(--fg-faint);

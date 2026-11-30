@@ -75,7 +75,7 @@ export interface ChatProps {
   readonly sending: boolean
   readonly empty?: JSX.Element | undefined
   readonly onFork?: (messageID: string) => void
-  readonly onRevert?: (messageID: string) => void
+  readonly onRevert?: (messageID: string, restoreFiles: boolean) => void
 }
 
 const toolInput = (
@@ -773,12 +773,47 @@ type ChatBlock =
   | { readonly kind: "plain"; readonly message: PlainMessage }
   | { readonly kind: "idle"; readonly message: IdleMessage }
 
+interface RevertPreview {
+  readonly count: number
+  readonly files: readonly { readonly file: string; readonly additions: number; readonly deletions: number }[]
+}
+
+/** 回退预览：统计从这条消息开始会删掉多少条、涉及哪些文件与增删行。 */
+const revertPreview = (
+  messages: readonly SessionMessageInfo[],
+  messageID: string,
+): RevertPreview => {
+  const index = messages.findIndex((message) => message.id === messageID)
+  if (index < 0) return { count: 0, files: [] }
+  const stats = new Map<string, { additions: number; deletions: number }>()
+  for (const message of messages.slice(index)) {
+    if (message.type !== "assistant") continue
+    for (const part of message.content) {
+      if (part.type !== "tool") continue
+      for (const file of toolFiles(part)) {
+        const current = stats.get(file.file) ?? { additions: 0, deletions: 0 }
+        stats.set(file.file, {
+          additions: current.additions + (file.additions ?? 0),
+          deletions: current.deletions + (file.deletions ?? 0),
+        })
+      }
+    }
+  }
+  return {
+    count: messages.length - index,
+    files: [...stats.entries()].map(([file, stat]) => ({ file, ...stat })),
+  }
+}
+
 const UserCard = (props: {
   readonly message: UserMessage
+  readonly messages: readonly SessionMessageInfo[]
   readonly onFork?: ((messageID: string) => void) | undefined
-  readonly onRevert?: ((messageID: string) => void) | undefined
+  readonly onRevert?: ((messageID: string, restoreFiles: boolean) => void) | undefined
 }) => {
   const [revertArmed, setRevertArmed] = createSignal(false)
+  const [restoreFiles, setRestoreFiles] = createSignal(false)
+  const preview = createMemo(() => revertPreview(props.messages, props.message.id))
   const text = () => props.message.text ?? ""
   const files = () => props.message.files ?? []
   const ordinal = (
@@ -839,19 +874,61 @@ const UserCard = (props: {
               <button
                 class="message__action"
                 classList={{ "message__action--danger": revertArmed() }}
-                onClick={() => {
-                  if (revertArmed()) {
-                    setRevertArmed(false)
-                    props.onRevert?.(props.message.id)
-                    return
-                  }
-                  setRevertArmed(true)
-                }}
+                onClick={() => setRevertArmed(!revertArmed())}
               >
-                {revertArmed() ? "确认回退" : "回退"}
+                回退
               </button>
             </Show>
           </div>
+          <Show when={revertArmed()}>
+            <div class="message__revert">
+              <span>
+                将删除这条提问及之后共 <b>{preview().count}</b> 条消息
+                <Show when={preview().files.length > 0}>
+                  ，影响{" "}
+                  <b title={preview().files.map((file) => file.file).join("\n")}>
+                    {preview().files.length}
+                  </b>{" "}
+                  个文件
+                  <span class="message__revert-stat">
+                    <b class="is-add">
+                      +{preview().files.reduce((sum, file) => sum + file.additions, 0)}
+                    </b>
+                    <b class="is-del">
+                      -{preview().files.reduce((sum, file) => sum + file.deletions, 0)}
+                    </b>
+                  </span>
+                </Show>
+              </span>
+              <span class="grow" />
+              <Show when={preview().files.length > 0}>
+                <label
+                  class="message__revert-restore"
+                  title="勾选后会把文件内容还原到这些修改之前"
+                >
+                  <input
+                    type="checkbox"
+                    checked={restoreFiles()}
+                    onChange={(event) => setRestoreFiles(event.currentTarget.checked)}
+                  />
+                  还原文件
+                </label>
+              </Show>
+              <button class="message__action" onClick={() => setRevertArmed(false)}>
+                取消
+              </button>
+              <button
+                class="message__action message__action--danger"
+                onClick={() => {
+                  setRevertArmed(false)
+                  props.onRevert?.(props.message.id, restoreFiles())
+                  setRestoreFiles(false)
+                }}
+              >
+                确认回退
+              </button>
+            </div>
+          </Show>
         </Show>
       </div>
     </article>
@@ -1102,6 +1179,7 @@ export const Chat = (props: ChatProps) => {
                   {(value) => (
                     <UserCard
                       message={value().message}
+                      messages={props.messages}
                       onFork={props.onFork}
                       onRevert={props.onRevert}
                     />

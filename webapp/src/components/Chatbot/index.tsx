@@ -1338,7 +1338,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
-  const revertTo = async (messageID: string) => {
+  const revertTo = async (messageID: string, restoreFiles = false) => {
     const current = session()
     if (!current) return
     if (sending()) {
@@ -1346,8 +1346,14 @@ export const Chatbot = (props: ChatbotProps) => {
       return
     }
     try {
-      await api.stageRevert(current.id, messageID)
-      await api.commitRevert(current.id)
+      await api.stageRevert(current.id, messageID, restoreFiles)
+      try {
+        await api.commitRevert(current.id)
+      } catch (error) {
+        // 提交失败时清掉暂存，避免文件已被还原但对话没回退。
+        await api.clearRevert(current.id).catch(() => undefined)
+        throw error
+      }
       await refreshSession(current.id)
       await refreshInbox(current.id)
     } catch (error) {
@@ -3334,7 +3340,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   emptyContent()
                 )
               }
-              onRevert={(id) => void revertTo(id)}
+              onRevert={(id, restoreFiles) => void revertTo(id, restoreFiles)}
             />
           </div>
           <Show when={jumpVisible()}>
