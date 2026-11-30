@@ -13,20 +13,15 @@
   display: flex;
   flex-direction: column;
   background:
-    url("/assets/app-aurora.svg") no-repeat right top / 100% 100%,
-    linear-gradient(180deg, #fffefe 0%, #fffdfb 58%, #fffbf7 100%);
+    url("/assets/app-aurora.svg") no-repeat right top / 52% auto,
+    #fefbfa;
 }
 .app--workbench .app__main {
   flex: 0 1 var(--split-main, 35%);
   min-width: 350px;
   background:
-    radial-gradient(
-      82% 62% at 100% 0%,
-      rgba(249, 199, 148, 0.34),
-      rgba(252, 226, 201, 0.18) 46%,
-      rgba(255, 248, 240, 0) 76%
-    ),
-    linear-gradient(180deg, #fffefe 0%, #fffdfb 58%, #fffbf7 100%);
+    url("/assets/app-aurora.svg") no-repeat right top / 76% auto,
+    #fefbfa;
 }
 
 .app__splitter {
