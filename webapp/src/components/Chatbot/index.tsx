@@ -51,6 +51,7 @@ import {
   writeConfigURL,
   writeSessionURL,
   writeWorkbenchHash,
+  writeWorkbenchState,
 } from "../../services/route"
 import { handleAgentEvent, reportInteraction, type UIActions } from "../../services/agentBridge"
 import { requestCapture } from "../../services/capture"
@@ -385,6 +386,7 @@ const friendlyError = (error: unknown, fallback: string): string => {
         : ""
     if (isMissingSession(error)) return "这个会话已经不在了，可能已被删除或移动。"
     if (error.status === 404) return "内容不存在，可能已被删除或移动。"
+    if (error.status === 409) return "当前回复还在运行，请先停止再操作。"
     if (error.status === 401 || error.status === 403) return "没有权限执行这个操作。"
     if (error.status >= 500) return "本地服务暂时不可用，请稍后再试。"
     if (tag.length > 0 && error.message.length === 0) return fallback
@@ -475,7 +477,9 @@ export const Chatbot = (props: ChatbotProps) => {
   const [taskPreset, setTaskPreset] = createSignal<TaskCenterPreset | null>(null)
   const [children, setChildren] = createSignal<readonly SessionInfo[]>([])
   const [statusTick, setStatusTick] = createSignal(0)
-  const [runStartedAt, setRunStartedAt] = createSignal<number | null>(null)
+  // Run clocks are keyed by session id. A single global timestamp made a newly
+  // opened session inherit the previous session's elapsed time.
+  const [runStarts, setRunStarts] = createSignal<ReadonlyMap<string, number>>(new Map())
   const [clock, setClock] = createSignal(Date.now())
   createEffect(() => {
     props.onSessionChange?.(session())
@@ -1086,14 +1090,23 @@ export const Chatbot = (props: ChatbotProps) => {
       }
       const unique = [...byCanonical.values()]
       setProjects(unique)
-      // 会话活跃时，选中的项目必须跟随会话的工作目录，不能被偏好恢复覆盖，
-      // 否则会出现「会话在 A 目录、composer 显示 B 项目」的不一致。
+      // 会话活跃时，选中的项目必须严格等于会话的工作目录，不能被偏好恢复
+      // 覆盖。目录不属于任何已注册项目时（例如自动工作区子目录），也要用
+      // 一个本地占位项目显示真实目录，绝不能继续显示上一个项目。
       const current = session()
       if (current) {
         const directory = sessionDirectory(current)
-        const match = directory ? unique.find((item) => item.canonical === directory) : undefined
-        if (match) {
-          setSelectedProject(match)
+        if (directory) {
+          const match = unique.find((item) => item.canonical === directory)
+          setSelectedProject(
+            match ?? {
+              id: `local:${directory}`,
+              canonical: directory,
+              label: projectLabelFor(directory),
+              created: current.time?.created ?? Date.now(),
+              updated: current.time?.updated ?? Date.now(),
+            },
+          )
           return
         }
       }
@@ -1121,6 +1134,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const openSession = async (info: SessionInfo, options?: { readonly writeURL?: boolean }) => {
+    const previousSessionID = session()?.id
     // URL/session switch must not carry a previously open picker into the next chat.
     setMentionOpen(false)
     setMentionQuery("")
@@ -1153,6 +1167,14 @@ export const Chatbot = (props: ChatbotProps) => {
       savePreference(PROJECT_STORAGE_KEY, context.id)
     }
     stickToBottom = true
+    if (previousSessionID !== undefined && previousSessionID !== info.id) {
+      // Workbench state is scoped to the session. An agent-opened directory
+      // must never leak into the next session, otherwise the header shows the
+      // new session while the file list still belongs to the old one.
+      setWorkbenchDirectory(undefined)
+      setFileRequest(undefined)
+      if (workbenchOpen()) writeWorkbenchState({ open: true })
+    }
     setSession(info)
     disarmInterrupt()
     setMessages([])
@@ -1300,6 +1322,10 @@ export const Chatbot = (props: ChatbotProps) => {
   const revertTo = async (messageID: string) => {
     const current = session()
     if (!current) return
+    if (sending()) {
+      toast("当前回复还在运行，请先停止再回退")
+      return
+    }
     try {
       await api.stageRevert(current.id, messageID)
       await api.commitRevert(current.id)
@@ -1712,7 +1738,24 @@ export const Chatbot = (props: ChatbotProps) => {
     if (!existing) {
       let workspaceChoice = selectedProject()
       if (!workspaceChoice) {
-        workspaceChoice = await createAutoWorkspace()
+        // Use the configured workspace root instead of silently creating a
+        // fresh ws-* subdirectory on send. An unexpected cwd switch is more
+        // confusing than a predictable default project.
+        const root = workspace()
+        const registered = root
+          ? projects().find((project) => project.canonical === root)
+          : undefined
+        workspaceChoice =
+          registered ??
+          (root
+            ? {
+                id: `local:${root}`,
+                canonical: root,
+                label: projectLabelFor(root),
+                created: Date.now(),
+                updated: Date.now(),
+              }
+            : await createAutoWorkspace())
         setSelectedProject(workspaceChoice)
       }
       setApiDirectory(workspaceChoice.canonical)
@@ -1747,7 +1790,24 @@ export const Chatbot = (props: ChatbotProps) => {
       return created
     }
     const existingDirectory = sessionDirectory(existing)
-    if (existingDirectory) setApiDirectory(existingDirectory)
+    if (existingDirectory) {
+      setApiDirectory(existingDirectory)
+      // The composer must show the directory the run will actually use. A
+      // stale project selection here is what made sends look like the project
+      // working directory was swapped at send time.
+      if (selectedProject()?.canonical !== existingDirectory) {
+        const match = projects().find((project) => project.canonical === existingDirectory)
+        setSelectedProject(
+          match ?? {
+            id: existing.projectID,
+            canonical: existingDirectory,
+            label: projectLabelFor(existingDirectory),
+            created: existing.time?.created ?? Date.now(),
+            updated: existing.time?.updated ?? Date.now(),
+          },
+        )
+      }
+    }
     if (
       existing.model?.id !== (model.modelID ?? model.id) ||
       existing.model?.providerID !== model.providerID ||
@@ -2044,6 +2104,9 @@ export const Chatbot = (props: ChatbotProps) => {
     writeSessionURL(undefined)
     setActivePanel("chat")
     setApiDirectory(selectedProject()?.canonical)
+    setWorkbenchDirectory(undefined)
+    setFileRequest(undefined)
+    if (workbenchOpen()) writeWorkbenchState({ open: true })
     setSession(null)
     disarmInterrupt()
     setMessages([])
@@ -2069,11 +2132,16 @@ export const Chatbot = (props: ChatbotProps) => {
     if (workbenchOpen()) {
       setWorkbenchOpen(false)
       setSidebarOpen(sidebarBeforeWorkbench)
+      writeWorkbenchHash(false)
     }
-    setSelectedProject(null)
-    savePreference(PROJECT_STORAGE_KEY, null)
-    setApiDirectory(undefined)
-    void reloadProjectConfig(undefined, true)
+    // A new chat inherits the project the user is currently looking at. The
+    // old behavior cleared it and then silently fell back to workspaces/ws-* on
+    // send, which looked like the working directory was swapped.
+    const inherited = selectedProject() ?? visibleProjects()[0] ?? null
+    setSelectedProject(inherited)
+    savePreference(PROJECT_STORAGE_KEY, inherited?.id ?? null)
+    setApiDirectory(inherited?.canonical)
+    void reloadProjectConfig(inherited?.canonical, true)
     setActivePanel("chat")
     newSession()
     setDraft("")
@@ -2929,18 +2997,36 @@ export const Chatbot = (props: ChatbotProps) => {
   })
 
   const elapsedLabel = (): string => {
-    const started = runStartedAt()
-    if (started === null) return "00:00"
+    const current = session()
+    if (!current) return "00:00"
+    const started = runStarts().get(current.id)
+    if (started === undefined) return "00:00"
     const seconds = Math.max(0, Math.floor((clock() - started) / 1000))
     return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`
   }
 
   createEffect(() => {
-    if (currentStatus() !== null) {
-      if (runStartedAt() === null) setRunStartedAt(Date.now())
-      return
-    }
-    setRunStartedAt(null)
+    const current = session()
+    if (!current) return
+    const active = currentStatus() !== null
+    const busy = current.time?.busy
+    const authoritative = typeof busy === "number" && busy > 0 ? busy : 0
+    setRunStarts((previous) => {
+      const existing = previous.get(current.id)
+      if (active) {
+        // A later run may have started while this session was in the
+        // background; keep the newest authoritative busy timestamp.
+        const start = Math.max(existing ?? 0, authoritative) || Date.now()
+        if (existing === start) return previous
+        const next = new Map(previous)
+        next.set(current.id, start)
+        return next
+      }
+      if (existing === undefined) return previous
+      const next = new Map(previous)
+      next.delete(current.id)
+      return next
+    })
   })
 
   onMount(() => {
