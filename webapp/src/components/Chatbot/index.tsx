@@ -1774,24 +1774,9 @@ export const Chatbot = (props: ChatbotProps) => {
     if (!existing) {
       let workspaceChoice = selectedProject()
       if (!workspaceChoice) {
-        // Use the configured workspace root instead of silently creating a
-        // fresh ws-* subdirectory on send. An unexpected cwd switch is more
-        // confusing than a predictable default project.
-        const root = workspace()
-        const registered = root
-          ? projects().find((project) => project.canonical === root)
-          : undefined
-        workspaceChoice =
-          registered ??
-          (root
-            ? {
-                id: `local:${root}`,
-                canonical: root,
-                label: projectLabelFor(root),
-                created: Date.now(),
-                updated: Date.now(),
-              }
-            : await createAutoWorkspace())
+        // 未显式选项目时，沿用既有规则：在项目根目录下自动建一个 ws-* 子目录，
+        // 让每次「新对话」有独立工作目录，而不是把文件直接写进根目录。
+        workspaceChoice = await createAutoWorkspace()
         setSelectedProject(workspaceChoice)
       }
       setApiDirectory(workspaceChoice.canonical)
@@ -2178,7 +2163,7 @@ export const Chatbot = (props: ChatbotProps) => {
       writeWorkbenchHash(false)
     }
     // 新对话从默认态开始：项目和专家都不继承上一个会话，由用户显式选择。
-    // 发送时若仍未选项目，ensureSession 会回落到工作区根目录，不会静默新建 ws-*。
+    // 发送时若仍未选项目，ensureSession 会在项目根目录下自动新建 ws-* 子目录。
     setSelectedProject(null)
     savePreference(PROJECT_STORAGE_KEY, null)
     setActivePanel("chat")
