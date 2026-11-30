@@ -7,6 +7,7 @@ import {
   createMemo,
   createSignal,
   onCleanup,
+  onMount,
   type Accessor,
   type JSX,
 } from "solid-js"
@@ -737,6 +738,96 @@ const UserCard = (props: {
   )
 }
 
+const formatCount = (value: number): string =>
+  value >= 10_000 ? `${(value / 1000).toFixed(1)}k` : value.toLocaleString("en-US")
+
+/** 上下文压缩：默认折叠，展开后能看到压缩摘要、token 与失败原因。 */
+const CompactionCard = (props: { readonly message: CompactionMessage }) => {
+  const status = () => props.message.status
+  const running = () => status() === "running"
+  const [now, setNow] = createSignal(Date.now())
+  onMount(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 500)
+    onCleanup(() => window.clearInterval(timer))
+  })
+  const elapsed = () => {
+    if (!running()) return undefined
+    return formatDuration(Math.max(0, now() - props.message.time.created))
+  }
+  const summary = () => {
+    const message = props.message
+    return message.status === "running" || message.status === "completed" ? message.summary : ""
+  }
+  const error = () => (props.message.status === "failed" ? props.message.error : undefined)
+  const tokens = () => {
+    const message = props.message
+    return message.status === "running" ? undefined : message.tokens
+  }
+  const cost = () => {
+    const message = props.message
+    return message.status === "running" ? undefined : message.cost
+  }
+  const tokenText = () => {
+    const usage = tokens()
+    if (!usage) return undefined
+    return `输入 ${formatCount(usage.input + usage.cache.read)} · 输出 ${formatCount(usage.output)}`
+  }
+  const costText = () => {
+    const value = cost()
+    return value === undefined || value === 0 ? undefined : `$${value.toFixed(4)}`
+  }
+  return (
+    <div class="message message--compaction">
+      <details class="compaction" open={running()}>
+        <summary>
+          <svg class="compaction__icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h16M4 12h11M4 17h7" />
+          </svg>
+          <span class="compaction__title">上下文压缩</span>
+          <span
+            class="compaction__badge"
+            classList={{ "is-live": running(), "is-failed": status() === "failed" }}
+          >
+            {running() ? "压缩中" : status() === "completed" ? "已完成" : "失败"}
+          </span>
+          <span class="compaction__reason">
+            {props.message.reason === "auto" ? "自动触发" : "手动触发"}
+          </span>
+          <span class="grow" />
+          <Show when={elapsed()}>{(value) => <span class="compaction__meta">{value()}</span>}</Show>
+          <Show when={tokenText()}>{(value) => <span class="compaction__meta">{value()}</span>}</Show>
+          <Show when={costText()}>{(value) => <span class="compaction__meta">{value()}</span>}</Show>
+          <svg class="compaction__chevron" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m9 6 6 6-6 6" />
+          </svg>
+        </summary>
+        <div class="compaction__body">
+          <Show when={error()}>
+            {(value) => (
+              <p class="compaction__error">
+                {value().message}
+                <Show when={value().status}>{(code) => <span> · HTTP {code()}</span>}</Show>
+              </p>
+            )}
+          </Show>
+          <Show
+            when={summary().length > 0}
+            fallback={
+              <p class="compaction__empty">
+                {running() ? "正在整理对话历史，稍后生成摘要…" : "这次压缩没有留下摘要内容。"}
+              </p>
+            }
+          >
+            <div class="compaction__text">
+              <Markdown text={summary()} class="compaction__markdown" instant />
+            </div>
+          </Show>
+        </div>
+      </details>
+    </div>
+  )
+}
+
 export const Chat = (props: ChatProps) => {
   const visible = () =>
     props.messages.filter(
@@ -815,11 +906,7 @@ export const Chat = (props: ChatProps) => {
                   {(value) => <Shell message={value().message} />}
                 </Match>
                 <Match when={compaction()}>
-                  {(value) => (
-                    <div class="message message--meta">
-                      上下文压缩 · {value().message.status}
-                    </div>
-                  )}
+                  {(value) => <CompactionCard message={value().message} />}
                 </Match>
               </Switch>
             )

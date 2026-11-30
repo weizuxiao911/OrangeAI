@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { ModelInfo } from "@opencode/client"
 import { ApiError, api } from "../../services/api"
 import "./ModelPicker.css"
@@ -48,6 +48,7 @@ export const ProviderLogo = (props: { readonly id: string; readonly size?: numbe
 export const ModelPicker = (props: ModelPickerProps) => {
   const [query, setQuery] = createSignal("")
   const [manageQuery, setManageQuery] = createSignal("")
+  const [modelQuery, setModelQuery] = createSignal("")
   const [view, setView] = createSignal<View>(props.initialView ?? "models")
   const [keyProvider, setKeyProvider] = createSignal<string | null>(null)
   const [keyValue, setKeyValue] = createSignal("")
@@ -72,6 +73,7 @@ export const ModelPicker = (props: ModelPickerProps) => {
   const [closing, setClosing] = createSignal(false)
   let closeTimer: number | undefined
   let searchInput: HTMLInputElement | undefined
+  let modelSearchInput: HTMLInputElement | undefined
 
   const close = () => {
     if (closing()) return
@@ -145,6 +147,19 @@ export const ModelPicker = (props: ModelPickerProps) => {
           providerIntegrationID(props.catalog, model.providerID) === integrationID,
       )
       .sort((a, b) => modelName(a).localeCompare(modelName(b)))
+  })
+
+  const filteredKeyModels = createMemo(() => {
+    const needle = modelQuery().trim().toLowerCase()
+    if (!needle) return keyModels()
+    return keyModels().filter((model) =>
+      `${modelName(model)} ${model.id} ${model.modelID ?? ""}`.toLowerCase().includes(needle),
+    )
+  })
+
+  createEffect(() => {
+    if (view() !== "pick-model") return
+    queueMicrotask(() => modelSearchInput?.focus())
   })
 
   const openKey = (providerID: string, from: View) => {
@@ -409,6 +424,31 @@ export const ModelPicker = (props: ModelPickerProps) => {
             <strong>选择模型</strong>
             <span class="grow" />
           </header>
+          <div class="model-modal__toolbar pick-model__bar">
+            <div class="key-provider">
+              <ProviderLogo id={keyProvider() ?? ""} size={28} />
+              <span>
+                <strong>{providerName(props.catalog, keyProvider() ?? "")}</strong>
+                <small>{providerIntegrationID(props.catalog, keyProvider() ?? "")}</small>
+              </span>
+            </div>
+            <Show when={keyModels().length > 0}>
+              <label class="model-search">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="11" cy="11" r="6.2" />
+                  <path d="m16 16 4 4" />
+                </svg>
+                <input
+                  ref={modelSearchInput}
+                  value={modelQuery()}
+                  onInput={(event) => setModelQuery(event.currentTarget.value)}
+                  placeholder="搜索模型"
+                  autocomplete="off"
+                  spellcheck={false}
+                />
+              </label>
+            </Show>
+          </div>
         </Show>
 
         <Show when={view() === "pick-variant"}>
@@ -647,14 +687,6 @@ export const ModelPicker = (props: ModelPickerProps) => {
 
           <Show when={view() === "pick-model"}>
             <div class="key-view">
-              <div class="key-provider">
-                <ProviderLogo id={keyProvider() ?? ""} size={28} />
-                <span>
-                  <strong>{providerName(props.catalog, keyProvider() ?? "")}</strong>
-                  <small>{providerIntegrationID(props.catalog, keyProvider() ?? "")}</small>
-                </span>
-              </div>
-
               <Show when={keyModels().length === 0}>
                 <div class="model-state">
                   {props.catalog.status === "loading" ? "正在加载模型…" : "该服务商暂无可用模型"}
@@ -663,9 +695,12 @@ export const ModelPicker = (props: ModelPickerProps) => {
               </Show>
 
               <Show when={keyModels().length > 0}>
-                <div class="key-section-title">可用模型</div>
+                <div class="key-section-title">可用模型 · {filteredKeyModels().length}</div>
+                <Show when={filteredKeyModels().length === 0}>
+                  <div class="model-state">没有匹配的模型</div>
+                </Show>
                 <div class="key-model-list">
-                  <For each={keyModels()}>
+                  <For each={filteredKeyModels()}>
                     {(model) => {
                       const selected = () =>
                         props.selected?.id === model.id &&

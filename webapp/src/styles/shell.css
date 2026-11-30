@@ -371,6 +371,8 @@
   padding: 0 22px;
   background: transparent;
   z-index: 3;
+  /* Topbar is narrower than the viewport when the workbench is open. */
+  container-type: inline-size;
 }
 
 .brand {

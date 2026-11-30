@@ -425,24 +425,10 @@
   cursor: default;
 }
 .send-button.is-stop {
-  width: auto;
-  min-width: 64px;
-  padding: 0 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border-radius: 16px;
   color: #c4553f;
-  background: rgba(196, 85, 63, 0.1);
-}
-.send-button.is-stop .stop-label {
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
 }
 .send-button.is-stop:hover {
-  background: rgba(196, 85, 63, 0.16);
+  background: rgba(196, 85, 63, 0.14);
   color: #a84432;
 }
 .stop-icon {
