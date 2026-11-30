@@ -139,90 +139,88 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
             <Show
               when={session().parentID !== undefined}
               fallback={
-              <Show
-                when={props.childSessions.length > 0}
-                fallback={
-                  <Show when={props.currentStatus !== null}>
-                    <span class="session-view__status" data-state={props.currentStatus}>
-                      <span class="session-view__status-dot" aria-hidden="true" />
-                      {props.currentStatus === null ? "" : statusText(props.currentStatus)}
-                      <span class="session-view__status-time">{props.elapsed}</span>
-                    </span>
-                  </Show>
-                }
-              >
-                <div class="session-view__children-wrap">
-                  <button
-                    type="button"
-                    class="session-view__children"
-                    data-state={childDataState()}
-                    aria-haspopup="menu"
-                    aria-expanded={menuOpen()}
-                    title={
-                      activeChildLabel().length > 0
-                        ? `切换子会话（${activeChildLabel()}）`
-                        : "切换子会话"
-                    }
-                    onClick={() => setMenuOpen((open) => !open)}
-                  >
-                    <span
-                      class="session-view__children-dot"
-                      classList={{
-                        "is-live": childDataState() !== "idle",
-                        "is-asking": childDataState() === "asking",
-                      }}
-                      aria-hidden="true"
-                    />
-                    子会话 {props.childSessions.length}
-                    <Show when={activeChildLabel().length > 0}>
-                      <span class="session-view__children-count">· {activeChildLabel()}</span>
-                    </Show>
-                    <svg class="session-view__chevron" viewBox="0 0 12 12" aria-hidden="true">
-                      <path d="m3 4.5 3 3 3-3" />
-                    </svg>
-                  </button>
-                  <Show when={menuOpen()}>
-                    <div class="session-view__menu" role="menu">
-                      <div class="session-view__menu-head">子会话</div>
-                      <For each={orderedChildren()}>
-                        {(child) => {
-                          const status = (): SessionStatus | null => props.statusOf(child.id)
-                          return (
-                            <div class="session-view__menu-row" data-state={status() ?? "done"}>
-                              <button
-                                type="button"
-                                class="session-view__menu-main"
-                                role="menuitem"
-                                title={`进入子会话：${titleOf(child)}`}
-                                onClick={() => {
-                                  setMenuOpen(false)
-                                  props.onOpenChild(child)
-                                }}
-                              >
-                                <span class="session-view__menu-dot" aria-hidden="true" />
-                                <span class="session-view__menu-title">{titleOf(child)}</span>
-                                <span class="session-view__menu-state">
-                                  {menuStateLabel(status())}
-                                </span>
-                              </button>
-                              <Show when={status() !== null}>
+              <>
+                <Show when={props.childSessions.length > 0}>
+                  <div class="session-view__children-wrap">
+                    <button
+                      type="button"
+                      class="session-view__children"
+                      data-state={childDataState()}
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen()}
+                      title={
+                        activeChildLabel().length > 0
+                          ? `切换子会话（${activeChildLabel()}）`
+                          : "切换子会话"
+                      }
+                      onClick={() => setMenuOpen((open) => !open)}
+                    >
+                      <span
+                        class="session-view__children-dot"
+                        classList={{
+                          "is-live": childDataState() !== "idle",
+                          "is-asking": childDataState() === "asking",
+                        }}
+                        aria-hidden="true"
+                      />
+                      子会话 {props.childSessions.length}
+                      <Show when={activeChildLabel().length > 0}>
+                        <span class="session-view__children-count">· {activeChildLabel()}</span>
+                      </Show>
+                      <svg class="session-view__chevron" viewBox="0 0 12 12" aria-hidden="true">
+                        <path d="m3 4.5 3 3 3-3" />
+                      </svg>
+                    </button>
+                    <Show when={menuOpen()}>
+                      <div class="session-view__menu" role="menu">
+                        <div class="session-view__menu-head">子会话</div>
+                        <For each={orderedChildren()}>
+                          {(child) => {
+                            const status = (): SessionStatus | null => props.statusOf(child.id)
+                            return (
+                              <div class="session-view__menu-row" data-state={status() ?? "done"}>
                                 <button
                                   type="button"
-                                  class="session-view__stop"
-                                  title={`停止子代理：${titleOf(child)}`}
-                                  onClick={() => props.onStop(child)}
+                                  class="session-view__menu-main"
+                                  role="menuitem"
+                                  title={`进入子会话：${titleOf(child)}`}
+                                  onClick={() => {
+                                    setMenuOpen(false)
+                                    props.onOpenChild(child)
+                                  }}
                                 >
-                                  停止
+                                  <span class="session-view__menu-dot" aria-hidden="true" />
+                                  <span class="session-view__menu-title">{titleOf(child)}</span>
+                                  <span class="session-view__menu-state">
+                                    {menuStateLabel(status())}
+                                  </span>
                                 </button>
-                              </Show>
-                            </div>
-                          )
-                        }}
-                      </For>
-                    </div>
-                  </Show>
-                </div>
-              </Show>
+                                <Show when={status() !== null}>
+                                  <button
+                                    type="button"
+                                    class="session-view__stop"
+                                    title={`停止子代理：${titleOf(child)}`}
+                                    onClick={() => props.onStop(child)}
+                                  >
+                                    停止
+                                  </button>
+                                </Show>
+                              </div>
+                            )
+                          }}
+                        </For>
+                      </div>
+                    </Show>
+                  </div>
+                </Show>
+                <Show when={props.currentStatus !== null}>
+                  <span class="session-view__status" data-state={props.currentStatus}>
+                    <span class="session-view__status-dot" aria-hidden="true" />
+                    {props.currentStatus === null ? "" : statusText(props.currentStatus)}
+                    <span class="session-view__status-time">{props.elapsed}</span>
+                  </span>
+                </Show>
+              </>
             }
           >
             <button

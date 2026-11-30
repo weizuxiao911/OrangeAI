@@ -738,6 +738,21 @@ export const Chatbot = (props: ChatbotProps) => {
   let bounceVelocity = 0
   let stickToBottom = true
 
+  // The composer textarea has a fixed max height and scrolls internally. A
+  // controlled value update can reset scrollTop, so explicitly follow the
+  // caret when the user is typing at the end (or when a draft is restored).
+  createEffect(() => {
+    draft()
+    const input = composerInput
+    if (!input) return
+    requestAnimationFrame(() => {
+      const atEnd = input.selectionStart === input.value.length
+      if (atEnd || document.activeElement !== input) {
+        input.scrollTop = input.scrollHeight
+      }
+    })
+  })
+
   const scheduleToastDismiss = () => {
     window.clearTimeout(toastTimer)
     window.clearTimeout(toastExitTimer)
