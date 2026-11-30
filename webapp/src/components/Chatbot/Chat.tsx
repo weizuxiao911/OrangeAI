@@ -825,6 +825,15 @@ export const Chat = (props: ChatProps) => {
             )
           }}
         </Index>
+        <Show when={props.sending && !blocks().some((block) => block.kind === "assistant")}>
+          <article class="message message--assistant pending-assistant">
+            <div class="message__bubble">
+              <div class="typing" role="status" aria-label="正在思考">
+                <i /><i /><i />
+              </div>
+            </div>
+          </article>
+        </Show>
       </div>
     </Show>
   )
