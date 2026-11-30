@@ -62,7 +62,7 @@
   padding: 2px 5px;
   border-radius: 5px;
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -83,7 +83,7 @@
 .workbench-panel__sep {
   flex: none;
   color: var(--fg-faint);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .workbench-panel__dot {
@@ -102,7 +102,7 @@
   padding-left: 8px;
   border-left: 1px solid rgba(120, 80, 40, 0.12);
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -113,7 +113,7 @@
   overflow: hidden;
   margin-left: auto;
   color: var(--fg-faint);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -195,7 +195,7 @@
   display: inline-block;
   margin-bottom: 8px;
   color: var(--accent-active);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.04em;
 }
@@ -211,7 +211,7 @@
 .workbench-panel__intro p {
   margin: 8px 0 0;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.65;
 }
 
@@ -281,13 +281,13 @@
 }
 
 .workbench-card__text strong {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 650;
 }
 
 .workbench-card__text span {
   color: var(--fg-faint);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
@@ -312,7 +312,7 @@
   max-width: 760px;
   margin-top: 18px;
   color: var(--fg-faint);
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.6;
 }
 
@@ -321,11 +321,11 @@
 }
 
 .workbench-panel__back {
-  height: 26px;
-  padding: 0 8px;
+  height: 28px;
+  padding: 0 9px;
   border-radius: 7px;
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   transition:
     color 0.14s ease,
     background 0.14s ease;
@@ -380,7 +380,7 @@
   display: block;
   margin-top: 6px;
   color: var(--fg-faint);
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 .workbench-panel__stage-badge {
@@ -391,7 +391,7 @@
   border-radius: 999px;
   background: rgba(224, 119, 30, 0.1);
   color: var(--accent-active);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 650;
 }
 
