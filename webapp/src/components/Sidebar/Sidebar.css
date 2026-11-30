@@ -357,6 +357,30 @@
   font-size: 12.5px;
 }
 
+.hover-marquee-label {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.hover-marquee-text {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.hover-marquee-label.is-marquee .hover-marquee-text {
+  animation: sidebar-marquee var(--marquee-duration, 2s) ease-in-out infinite alternate;
+}
+
+@keyframes sidebar-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(var(--marquee-shift, 0));
+  }
+}
+
 .side-project__time {
   color: var(--fg-faint);
   font-size: 10.5px;

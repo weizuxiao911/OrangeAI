@@ -1,7 +1,8 @@
-import { For, Show, createEffect, createSignal, onCleanup } from "solid-js"
+import { For, Show, createEffect, createSignal, onCleanup, type JSX } from "solid-js"
 import { api } from "../../services/api"
-import { Markdown } from "../Markdown"
+import { Markdown, type MarkdownRendererProps } from "../Markdown"
 import { Mdx } from "../Chatbot/Mdx"
+import { MermaidBlock } from "./MermaidBlock"
 import type Spreadsheet from "x-data-spreadsheet"
 import type { SheetData, SpreadsheetData } from "x-data-spreadsheet"
 import "highlight.js/styles/github.css"
@@ -19,9 +20,13 @@ export interface FileRequest {
 
 export interface FileWorkbenchProps {
   readonly directory?: string | undefined
-  readonly project: string
   readonly onSelectProject: () => void
   readonly onToast: (message: string) => void
+  readonly onSendToChat?: ((path: string, directory?: string) => void) | undefined
+  readonly onPathChange?: ((path: string) => void) | undefined
+  readonly onSelectChange?: ((path: string | undefined) => void) | undefined
+  readonly navigateRequest?: { readonly path: string; readonly nonce: number; readonly file?: string } | undefined
+  readonly refreshNonce?: number | undefined
   /** Agent-driven file open request; a new nonce triggers a fresh open. */
   readonly request?: FileRequest | undefined
 }
@@ -105,8 +110,55 @@ const isSpreadsheet = (path: string): boolean => {
 const isText = (path: string): boolean =>
   TEXT_EXTENSIONS.has(extensionOf(path)) || extensionOf(path) === ""
 
+type FileKind =
+  | "word"
+  | "excel"
+  | "slides"
+  | "pdf"
+  | "markdown"
+  | "code"
+  | "data"
+  | "image"
+  | "video"
+  | "audio"
+  | "archive"
+  | "text"
+  | "file"
+
+const CODE_EXTENSIONS = new Set([
+  "ts", "tsx", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro", "py", "rb", "php",
+  "go", "rs", "java", "kt", "kts", "swift", "c", "h", "cc", "cpp", "hpp", "cs", "m", "mm",
+  "scala", "lua", "dart", "r", "pl", "ex", "exs", "erl", "hs", "clj", "cljs", "sh", "zsh",
+  "bash", "fish", "html", "htm", "css", "scss", "less", "sql", "graphql", "gql", "proto",
+  "tf", "hcl", "dockerfile", "makefile", "cmake", "gradle",
+])
+
+const DATA_EXTENSIONS = new Set(["json", "jsonc", "yaml", "yml", "toml", "ini", "xml", "csv", "tsv"])
+const ARCHIVE_EXTENSIONS = new Set(["zip", "rar", "7z", "tar", "gz", "bz2", "xz"])
+
+const fileKind = (path: string): FileKind => {
+  const ext = extensionOf(path)
+  if (ext === "doc" || ext === "docx") return "word"
+  if (ext === "xls" || ext === "xlsx") return "excel"
+  if (ext === "ppt" || ext === "pptx") return "slides"
+  if (ext === "pdf") return "pdf"
+  if (MARKDOWN_EXTENSIONS.has(ext) || ext === "mdx") return "markdown"
+  if (IMAGE_EXTENSIONS.has(ext)) return "image"
+  if (VIDEO_EXTENSIONS.has(ext)) return "video"
+  if (AUDIO_EXTENSIONS.has(ext)) return "audio"
+  if (ARCHIVE_EXTENSIONS.has(ext)) return "archive"
+  if (DATA_EXTENSIONS.has(ext)) return "data"
+  if (CODE_EXTENSIONS.has(ext)) return "code"
+  if (TEXT_EXTENSIONS.has(ext) || ext === "") return "text"
+  return "file"
+}
+
 const schedule = (run: () => void): void => {
   requestAnimationFrame(() => requestAnimationFrame(run))
+}
+
+const markdownRenderers = {
+  mermaid: (props: MarkdownRendererProps) => <MermaidBlock code={props.code} />,
 }
 
 const FolderIcon = () => (
@@ -115,10 +167,69 @@ const FolderIcon = () => (
   </svg>
 )
 
-const FileIcon = () => (
+const fileOverlay = (kind: FileKind): JSX.Element | null => {
+  switch (kind) {
+    case "word":
+      return <path d="m8 13 1.2 4 1.3-3 1.3 3 1.2-4" />
+    case "excel":
+      return (
+        <>
+          <path d="M8.5 12.5h7v6h-7z" />
+          <path d="M12 12.5v6M8.5 15.5h7" />
+        </>
+      )
+    case "slides":
+      return (
+        <>
+          <rect x="8" y="12" width="8" height="5.5" rx="1" />
+          <path d="M10 20h4M12 17.5V20" />
+        </>
+      )
+    case "pdf":
+      return <path d="M9.5 17.5v-5h2.6a1.5 1.5 0 0 1 0 3H9.5" />
+    case "markdown":
+      return <path d="m8 16.5v-4l2 2 2-2 2 2v4" />
+    case "code":
+      return (
+        <>
+          <path d="m9.5 13-2 2 2 2M14.5 13l2 2-2 2" />
+          <path d="m13 12-2 6" />
+        </>
+      )
+    case "data":
+      return <path d="M9.5 12c-1.2 0-1.2 1.5 0 1.5s1.2 1.5 0 1.5M14.5 12c1.2 0 1.2 1.5 0 1.5s-1.2 1.5 0 1.5" />
+    case "image":
+      return (
+        <>
+          <rect x="8" y="12" width="8" height="6" rx="1" />
+          <path d="m8 17 2.5-2.5 2 2 1.5-1.5 2 2" />
+          <circle cx="10" cy="13.8" r="0.6" />
+        </>
+      )
+    case "video":
+      return <path d="m10 12.5 5 3-5 3Z" />
+    case "audio":
+      return (
+        <>
+          <path d="M11 16.5V12l5-1v4.5" />
+          <circle cx="9.8" cy="16.8" r="1.3" />
+          <circle cx="14.8" cy="15.8" r="1.3" />
+        </>
+      )
+    case "archive":
+      return <path d="M10 12h4M10 14h4M11 12v6M13 12v6" />
+    case "text":
+      return <path d="M8.5 13h7M8.5 15.5h7M8.5 18h4.5" />
+    default:
+      return null
+  }
+}
+
+const FileTypeIcon = (props: { readonly kind: FileKind }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M6 3.5h7l5 5v12H6Z" />
     <path d="M13 3.5v5h5" />
+    {fileOverlay(props.kind)}
   </svg>
 )
 
@@ -128,10 +239,17 @@ const BackIcon = () => (
   </svg>
 )
 
-const RefreshIcon = () => (
+const SendIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M20 12a8 8 0 1 1-2.3-5.7" />
-    <path d="M20 4v5h-5" />
+    <path d="m22 2-7 20-4-9-9-4Z" />
+    <path d="M22 2 11 13" />
+  </svg>
+)
+
+const CopyIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="9" y="9" width="10" height="10" rx="2" />
+    <path d="M15 9V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
   </svg>
 )
 
@@ -222,7 +340,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     }
     setLoading(true)
     setError("")
+    const previous = selected()
     setSelected(null)
+    if (previous) props.onSelectChange?.(undefined)
     resetPreview()
     try {
       const full = relative.length > 0 ? `${directory}/${relative}` : directory
@@ -234,6 +354,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         return left.path.localeCompare(right.path, "zh-CN")
       })
       setPath(relative)
+      props.onPathChange?.(relative)
       setEntries(sorted)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "目录加载失败")
@@ -243,8 +364,14 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     }
   }
 
+  let loadedDirectory: string | undefined
   createEffect(() => {
-    props.directory
+    const directory = props.directory
+    if (loadedDirectory === directory) return
+    loadedDirectory = directory
+    // A URL-provided file/dir is restored by the navigate request; don't race it
+    // with a root reload.
+    if (directory && props.navigateRequest) return
     void load("")
   })
 
@@ -333,6 +460,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       return
     }
     setSelected({ path: full, type: entry.type })
+    props.onSelectChange?.(full)
     resetPreview()
     const directory = props.directory
     if (!directory) return
@@ -408,8 +536,36 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     }
   }
 
-  const revealPath = async (relative: string): Promise<void> => {
-    const directory = props.directory
+  let lastNavigateNonce = -1
+  createEffect(() => {
+    const request = props.navigateRequest
+    if (!request || request.nonce === lastNavigateNonce) return
+    if (!props.directory) return
+    lastNavigateNonce = request.nonce
+    void load(request.path).then(async () => {
+      if (request.file) await openEntry({ path: request.file, type: "file" })
+    })
+  })
+
+  let lastRefreshNonce = 0
+  createEffect(() => {
+    const nonce = props.refreshNonce ?? 0
+    if (nonce === lastRefreshNonce) return
+    lastRefreshNonce = nonce
+    if (nonce <= 0) return
+    const currentPath = path()
+    const current = selected()
+    void load(currentPath).then(async () => {
+      if (current?.type !== "file") return
+      const prefix = currentPath.length > 0 ? `${currentPath}/` : ""
+      if (!current.path.startsWith(prefix)) return
+      const name = current.path.slice(prefix.length)
+      if (name.length === 0 || name.includes("/")) return
+      await openEntry({ path: name, type: "file" })
+    })
+  })
+
+  const revealPath = async (relative: string): Promise<void> => {    const directory = props.directory
     if (!directory) return
     const normalized = relative.replace(/^\/+/, "")
     const parts = normalized.split("/").filter(Boolean)
@@ -500,8 +656,35 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     }
   }
 
-  const openExternal = async (): Promise<void> => {
-    const file = selected()
+  const copyPath = async (file: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(file)
+      props.onToast("已复制路径")
+    } catch {
+      props.onToast("复制失败：剪贴板不可用")
+    }
+  }
+
+  const startLabelMarquee = (label: HTMLSpanElement): void => {
+    const text = label.querySelector<HTMLElement>(".file-workbench__row-label-text")
+    if (!text) return
+    const overflow = text.scrollWidth - label.clientWidth
+    if (overflow <= 1) {
+      label.classList.remove("is-marquee")
+      return
+    }
+    label.style.setProperty("--marquee-shift", `-${overflow + 8}px`)
+    label.style.setProperty("--marquee-duration", `${Math.min(7, Math.max(1.5, (overflow + 8) / 35))}s`)
+    label.classList.add("is-marquee")
+  }
+
+  const stopLabelMarquee = (label: HTMLSpanElement): void => {
+    label.classList.remove("is-marquee")
+    label.style.removeProperty("--marquee-shift")
+    label.style.removeProperty("--marquee-duration")
+  }
+
+  const openExternal = async (): Promise<void> => {    const file = selected()
     const directory = props.directory
     if (!file || !directory) return
     try {
@@ -541,24 +724,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     kind() === "text" || kind() === "markdown" || kind() === "mdx" || kind() === "xlsx"
   const externalEditable = (): boolean => kind() === "docx" || kind() === "pptx"
 
-  const crumbs = () => {
-    const parts = path().split("/").filter(Boolean)
-    const items = [{ label: "工作目录", path: "" }]
-    let current = ""
-    for (const part of parts) {
-      current = current.length > 0 ? `${current}/${part}` : part
-      items.push({ label: part, path: current })
-    }
-    return items
-  }
-
-  const projectName = () => {
-    if (props.project.length > 0) return props.project
-    const directory = props.directory
-    if (!directory) return "未选择工作目录"
-    return directory.split("/").filter(Boolean).pop() ?? directory
-  }
-
   return (
     <div class="file-workbench">
       <Show
@@ -573,49 +738,21 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           </div>
         }
       >
-        <div class="file-workbench__bar">
-          <div class="file-workbench__crumbs">
-            <For each={crumbs()}>
-              {(crumb, index) => (
-                <>
-                  <Show when={index() > 0}>
-                    <span class="file-workbench__sep">/</span>
-                  </Show>
-                  <button
-                    type="button"
-                    class="file-workbench__crumb"
-                    onClick={() => void load(crumb.path)}
-                  >
-                    {crumb.label}
-                  </button>
-                </>
-              )}
-            </For>
-          </div>
-          <span class="file-workbench__project">{projectName()}</span>
-          <button
-            type="button"
-            class="file-workbench__icon-button"
-            title="刷新"
-            aria-label="刷新"
-            onClick={() => void load(path())}
-          >
-            <RefreshIcon />
-          </button>
-        </div>
-
         <div class="file-workbench__body">
           <aside class="file-workbench__list">
             <Show when={path().length > 0}>
-              <button
-                type="button"
-                class="file-workbench__row file-workbench__row--up"
-                onClick={() => void load(parentOf(path()))}
-              >
-                <BackIcon />
-                <span>上一级</span>
-              </button>
+              <div class="file-workbench__list-head">
+                <button
+                  type="button"
+                  class="file-workbench__row file-workbench__row--up"
+                  onClick={() => void load(parentOf(path()))}
+                >
+                  <BackIcon />
+                  <span>上一级</span>
+                </button>
+              </div>
             </Show>
+            <div class="file-workbench__entries">
             <Show when={!loading()} fallback={<div class="file-workbench__state">正在读取目录…</div>}>
               <Show when={!error()} fallback={<div class="file-workbench__state file-workbench__state--error">{error()}</div>}>
                 <Show
@@ -624,25 +761,70 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                 >
                   <For each={entries()}>
                     {(entry) => (
-                      <button
-                        type="button"
-                        class="file-workbench__row"
-                        classList={{ "is-active": selected()?.path === fullPathOf(entry) }}
-                        title={fullPathOf(entry)}
-                        onClick={() => void openEntry(entry)}
-                      >
-                        <span class="file-workbench__row-icon" data-type={entry.type}>
-                          <Show when={entry.type === "directory"} fallback={<FileIcon />}>
+                      <div class="file-workbench__row-shell">
+                        <button
+                          type="button"
+                          class="file-workbench__row"
+                          classList={{ "is-active": selected()?.path === fullPathOf(entry) }}
+                          title={fullPathOf(entry)}
+                          onClick={() => void openEntry(entry)}
+                        >
+                          <span
+                          class="file-workbench__row-icon"
+                          data-type={entry.type}
+                          data-kind={entry.type === "directory" ? "folder" : fileKind(entry.path)}
+                        >
+                          <Show
+                            when={entry.type === "directory"}
+                            fallback={<FileTypeIcon kind={fileKind(entry.path)} />}
+                          >
                             <FolderIcon />
                           </Show>
                         </span>
-                        <span>{baseName(entry.path)}</span>
-                      </button>
+                          <span
+                            class="file-workbench__row-label"
+                            title={fullPathOf(entry)}
+                            onPointerEnter={(event) => startLabelMarquee(event.currentTarget)}
+                            onPointerLeave={(event) => stopLabelMarquee(event.currentTarget)}
+                          >
+                            <span class="file-workbench__row-label-text">{baseName(entry.path)}</span>
+                          </span>
+                        </button>
+                        <div class="file-workbench__row-actions">
+                          <button
+                            type="button"
+                            class="file-workbench__row-action"
+                            title="复制路径"
+                            aria-label="复制路径"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              void copyPath(fullPathOf(entry))
+                            }}
+                          >
+                            <CopyIcon />
+                          </button>
+                          <Show when={props.onSendToChat}>
+                            <button
+                              type="button"
+                              class="file-workbench__row-action"
+                              title="发送给 AI"
+                              aria-label="发送给 AI"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                props.onSendToChat?.(fullPathOf(entry), props.directory)
+                              }}
+                            >
+                              <SendIcon />
+                            </button>
+                          </Show>
+                        </div>
+                      </div>
                     )}
                   </For>
                 </Show>
               </Show>
             </Show>
+            </div>
           </aside>
 
           <section class="file-workbench__preview">
@@ -762,12 +944,14 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                       </Show>
                       <Show when={kind() === "markdown"}>
                         <div class="file-workbench__markdown">
-                          <Markdown text={preview()} />
+                          <Markdown text={preview()} renderers={markdownRenderers} />
                         </div>
                       </Show>
                       <Show when={kind() === "mdx"}>
                         <div class="file-workbench__markdown">
-                          <Mdx source={preview()} fallback={<div>正在渲染 MDX…</div>} />
+                          <div class="markdown">
+                            <Mdx source={preview()} fallback={<div>正在渲染 MDX…</div>} />
+                          </div>
                         </div>
                       </Show>
                       <Show when={kind() === "text"}>

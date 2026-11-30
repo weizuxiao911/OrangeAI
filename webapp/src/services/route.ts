@@ -11,14 +11,56 @@ const SESSION_PATH = /^\/(ses_[^/]+)\/?$/
 const CONFIG_PATH = /^\/config\/?$/
 const WORKBENCH_HASH = "#workbench"
 
+export interface WorkbenchLocation {
+  readonly open: boolean
+  readonly file?: string
+  readonly dir?: string
+}
+
+/** Read the workbench state (open + current directory/file) from the URL hash. */
+export const workbenchLocationFromURL = (): WorkbenchLocation => {
+  const hash = window.location.hash
+  if (!hash.startsWith(WORKBENCH_HASH)) return { open: false }
+  const query = hash.slice(WORKBENCH_HASH.length).replace(/^\?/, "")
+  const params = new URLSearchParams(query)
+  const file = params.get("file") ?? undefined
+  const dir = params.get("dir") ?? undefined
+  return {
+    open: true,
+    ...(file ? { file } : {}),
+    ...(dir ? { dir } : {}),
+  }
+}
+
 /** Whether the workbench (right-side file area) is open, per URL hash. */
-export const workbenchFromLocation = (): boolean => window.location.hash === WORKBENCH_HASH
+export const workbenchFromLocation = (): boolean => workbenchLocationFromURL().open
+
+/** Persist the workbench directory and selected file in the URL hash. */
+export const writeWorkbenchState = (state: {
+  readonly open?: boolean
+  readonly file?: string | undefined
+  readonly dir?: string | undefined
+}): void => {
+  if (state.open === false) {
+    writeWorkbenchHash(false)
+    return
+  }
+  const params = new URLSearchParams()
+  if (state.dir) params.set("dir", state.dir)
+  if (state.file) params.set("file", state.file)
+  const hash = `${WORKBENCH_HASH}${params.toString().length > 0 ? `?${params.toString()}` : ""}`
+  if (window.location.hash === hash) return
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${window.location.pathname}${hash}`,
+  )
+}
 
 /** Open/close the workbench via URL hash so refresh restores the layout. */
 export const writeWorkbenchHash = (open: boolean): void => {
   const hash = open ? WORKBENCH_HASH : ""
-  const current = open ? window.location.hash : window.location.hash
-  if (current === hash) return
+  if (window.location.hash === hash) return
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${hash}`)
 }
 

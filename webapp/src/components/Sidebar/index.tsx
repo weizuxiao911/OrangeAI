@@ -11,6 +11,25 @@ import "./Sidebar.css"
 
 export type SidebarPanel = "chat" | "tasks" | "capabilities"
 
+const startHoverMarquee = (label: HTMLSpanElement): void => {
+  const text = label.querySelector<HTMLElement>(".hover-marquee-text")
+  if (!text) return
+  const overflow = text.scrollWidth - label.clientWidth
+  if (overflow <= 1) {
+    label.classList.remove("is-marquee")
+    return
+  }
+  label.style.setProperty("--marquee-shift", `-${overflow + 8}px`)
+  label.style.setProperty("--marquee-duration", `${Math.min(7, Math.max(1.5, (overflow + 8) / 35))}s`)
+  label.classList.add("is-marquee")
+}
+
+const stopHoverMarquee = (label: HTMLSpanElement): void => {
+  label.classList.remove("is-marquee")
+  label.style.removeProperty("--marquee-shift")
+  label.style.removeProperty("--marquee-duration")
+}
+
 // 项目区与“最近”同级展示；项目选择同时保留在对话底部。
 const SHOW_PROJECTS = true
 
@@ -244,7 +263,13 @@ const SidebarProjectRow = (props: {
             <span class="side-project__type">
               <ProjectTypeIcon vcs={props.project.vcs} />
             </span>
-            <span class="side-project__title">{props.project.label}</span>
+            <span
+              class="side-project__title hover-marquee-label"
+              onPointerEnter={(event) => startHoverMarquee(event.currentTarget)}
+              onPointerLeave={(event) => stopHoverMarquee(event.currentTarget)}
+            >
+              <span class="hover-marquee-text">{props.project.label}</span>
+            </span>
             <span class="side-project__time" title={`创建于 ${new Date(props.project.created).toLocaleString("zh-CN")}`}>
               {listTime(props.project.created)}
             </span>
@@ -431,7 +456,13 @@ const SidebarSessionRow = (props: {
             props.onOpen()
           }}
         >
-          <span class="side-session__title">{props.session.title || "未命名会话"}</span>
+          <span
+            class="side-session__title hover-marquee-label"
+            onPointerEnter={(event) => startHoverMarquee(event.currentTarget)}
+            onPointerLeave={(event) => stopHoverMarquee(event.currentTarget)}
+          >
+            <span class="hover-marquee-text">{props.session.title || "未命名会话"}</span>
+          </span>
           <span class="side-session__trail">
             <Show when={props.statusOf(props.session.id) || props.unreadOf(props.session.id)}>
               <span class="side-session__mark">

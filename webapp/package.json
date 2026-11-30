@@ -16,6 +16,7 @@
     "highlight.js": "^11.12.0",
     "katex": "^0.19.1",
     "mammoth": "^1.13.0",
+    "mermaid": "^12.4.0",
     "pptx-preview": "^1.0.7",
     "solid-js": "1.9.20",
     "x-data-spreadsheet": "^1.1.9",

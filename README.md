@@ -6,20 +6,30 @@
 
 ## 1. 架构
 
-```text
-┌─────────────────────────────────────────────────────────────┐
-│  单个 Bun 进程                                              │
-│                                                             │
-│  Fastify (唯一监听 :34096)                                  │
-│    ├─ /api/*  ── 178 个官方 operation ──► SDK in-memory     │
-│    ├─ /api/event / session.log ────────► SSE               │
-│    ├─ /openapi.json ───────────────────► 官方 OpenAPI 契约  │
-│    ├─ /* ──────────────────────────────► webapp/ 构建产物   │
-│    └─ /prototype/* ────────────────────► 评审稿（非产物）   │
-│                                                             │
-│  @opencode/sdk  OpenCode.create()                           │
-│    └─ 内存 HTTP router，无端口、无子进程                    │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+  subgraph BUN["单个 Bun 进程"]
+    direction TB
+    FASTIFY["Fastify\n唯一监听 :34096"]
+
+    subgraph ROUTES["HTTP 路由"]
+      API["/api/*\n178 个官方 operation"]
+      EVENTS["/api/event\nsession.log"]
+      CONTRACT["/openapi.json\n官方 OpenAPI 契约"]
+      WEBAPP["/*\nwebapp/ 构建产物"]
+      PROTOTYPE["/prototype/*\n评审稿（非产物）"]
+    end
+
+    SDK["@opencode/sdk\nOpenCode.create()\n内存 HTTP router\n无端口、无子进程"]
+
+    FASTIFY --> API
+    API --> SDK
+    FASTIFY --> EVENTS
+    EVENTS --> SDK
+    FASTIFY --> CONTRACT
+    FASTIFY --> WEBAPP
+    FASTIFY --> PROTOTYPE
+  end
 ```
 
 关键点：

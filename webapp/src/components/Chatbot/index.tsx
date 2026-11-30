@@ -199,6 +199,7 @@ const projectLabel = (canonical: string): string =>
 const MODEL_STORAGE_KEY = "chengzi.model.v1"
 const AGENT_STORAGE_KEY = "chengzi.agent.v1"
 const PROJECT_STORAGE_KEY = "chengzi.project.v1"
+const SPLIT_STORAGE_KEY = "chengzi.split.v1"
 const HIDDEN_PROJECTS_KEY = "chengzi.projects.hidden.v1"
 const PROMPT_HISTORY_KEY = "chengzi.prompts.v1"
 const DRAFTS_KEY = "chengzi.drafts.v1"
@@ -309,6 +310,11 @@ const readPreference = (key: string): string | null => {
   }
 }
 
+const readSplitRatio = (): number => {
+  const value = Number(readPreference(SPLIT_STORAGE_KEY))
+  return Number.isFinite(value) && value >= 0.2 && value <= 0.8 ? value : 0.65
+}
+
 const savePreference = (key: string, value: string | null): void => {
   try {
     if (value) localStorage.setItem(key, value)
@@ -335,6 +341,14 @@ const sessionTimeLabel = (value: number | undefined): string => {
 const matchesModel = (model: ModelInfo, ref: { id: string; providerID: string }): boolean =>
   model.providerID === ref.providerID && (model.modelID ?? model.id) === ref.id
 
+const compareMessages = (left: SessionMessageInfo, right: SessionMessageInfo): number => {
+  const created = (left.time?.created ?? 0) - (right.time?.created ?? 0)
+  if (created !== 0) return created
+  // Steering can materialise several messages in the same millisecond; IDs keep
+  // their admission order, while the server list may return equal-times reversed.
+  return left.id.localeCompare(right.id)
+}
+
 const mergeMessages = (
   current: readonly SessionMessageInfo[],
   next: readonly SessionMessageInfo[],
@@ -348,9 +362,7 @@ const mergeMessages = (
       !nextIDs.has(message.id) &&
       (message.id.startsWith("local-") || message.type === "user"),
   )
-  return [...pending, ...next].sort(
-    (left, right) => (left.time?.created ?? 0) - (right.time?.created ?? 0),
-  )
+  return [...pending, ...next].sort(compareMessages)
 }
 const isMissingSession = (error: unknown): boolean => {
   if (error instanceof ApiError) {
@@ -537,6 +549,78 @@ export const Chatbot = (props: ChatbotProps) => {
   const [fileRequest, setFileRequest] = createSignal<FileRequest | undefined>(undefined)
   // agent 打开工作区时可指定根目录；未指定时跟随当前会话目录。
   const [workbenchDirectory, setWorkbenchDirectory] = createSignal<string | undefined>(undefined)
+  const [splitRatio, setSplitRatio] = createSignal(readSplitRatio())
+  const [splitResizing, setSplitResizing] = createSignal(false)
+  let splitStartX = 0
+  let splitStartRatio = 0
+  let splitTotal = 0
+  let splitMoved = false
+  const clampSplit = (value: number): number => Math.min(0.8, Math.max(0.2, value))
+  const persistSplitRatio = (value: number): void => {
+    try {
+      localStorage.setItem(SPLIT_STORAGE_KEY, String(value))
+    } catch {
+      // Preference persistence is best-effort.
+    }
+  }
+  const startSplit = (event: PointerEvent): void => {
+    if (window.matchMedia("(max-width: 900px)").matches) return
+    const app = (event.currentTarget as HTMLElement).parentElement
+    const main = app?.querySelector<HTMLElement>(".app__main")
+    const panel = app?.querySelector<HTMLElement>(".workbench-panel")
+    if (!main || !panel) return
+    event.preventDefault()
+    splitStartX = event.clientX
+    splitStartRatio = splitRatio()
+    splitTotal = main.getBoundingClientRect().width + panel.getBoundingClientRect().width
+    splitMoved = false
+    setSplitResizing(true)
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  }
+  const moveSplit = (event: PointerEvent): void => {
+    if (!splitResizing() || splitTotal <= 0) return
+    const delta = (event.clientX - splitStartX) / splitTotal
+    if (Math.abs(event.clientX - splitStartX) > 2) splitMoved = true
+    const min = Math.min(0.45, Math.max(0.2, 320 / splitTotal))
+    const max = Math.max(0.55, Math.min(0.8, 1 - 350 / splitTotal))
+    setSplitRatio(clampSplit(Math.min(max, Math.max(min, splitStartRatio - delta))))
+  }
+  const resetSplit = (): void => {
+    setSplitRatio(0.65)
+    try {
+      localStorage.removeItem(SPLIT_STORAGE_KEY)
+    } catch {
+      // Preference persistence is best-effort.
+    }
+  }
+  const endSplit = (event: PointerEvent): void => {
+    if (!splitResizing()) return
+    setSplitResizing(false)
+    if (!splitMoved) resetSplit()
+    else persistSplitRatio(splitRatio())
+    try {
+      ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
+    } catch {
+      // Pointer capture may already be released.
+    }
+  }
+  const nudgeSplit = (event: KeyboardEvent): void => {
+    const step = event.shiftKey ? 0.05 : 0.02
+    let next = splitRatio()
+    if (event.key === "ArrowLeft") next += step
+    else if (event.key === "ArrowRight") next -= step
+    else if (event.key === "Home") next = 0.65
+    else return
+    event.preventDefault()
+    const value = clampSplit(next)
+    setSplitRatio(value)
+    persistSplitRatio(value)
+  }
+  const splitStyle = (): string | undefined =>
+    workbenchOpen()
+      ? `--split-main:${(1 - splitRatio()) * 100}%;--split-workbench:${splitRatio() * 100}%`
+      : undefined
+
   // 打开工作区前的侧栏状态；URL 直接带 #workbench 时默认收起侧栏。
   let sidebarBeforeWorkbench = !sidebarMedia.matches
   /** 依据 URL hash 同步工作区与左侧栏：打开工作区时收起侧栏，关闭时恢复。 */
@@ -826,9 +910,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setMessages((current) =>
       mergeMessages(
         current,
-        [...nextMessages.data].sort(
-          (left, right) => (left.time?.created ?? 0) - (right.time?.created ?? 0),
-        ),
+        [...nextMessages.data].sort(compareMessages),
       ),
     )
     setPermissions(nextPermissions)
@@ -992,13 +1074,23 @@ export const Chatbot = (props: ChatbotProps) => {
         updated: project.time.updated,
         ...(project.vcs === undefined ? {} : { vcs: project.vcs }),
       }))
-      setProjects(mapped)
+      // 同一个目录可能因为 git init 前后产生多个 project id；按 canonical 去重，
+      // 保留最近活跃/更新的一条，避免侧栏出现两个同名项目。
+      const byCanonical = new Map<string, (typeof mapped)[number]>()
+      for (const project of mapped) {
+        const previous = byCanonical.get(project.canonical)
+        if (!previous || (project.updated ?? 0) > (previous.updated ?? 0)) {
+          byCanonical.set(project.canonical, project)
+        }
+      }
+      const unique = [...byCanonical.values()]
+      setProjects(unique)
       // 会话活跃时，选中的项目必须跟随会话的工作目录，不能被偏好恢复覆盖，
       // 否则会出现「会话在 A 目录、composer 显示 B 项目」的不一致。
       const current = session()
       if (current) {
         const directory = sessionDirectory(current)
-        const match = directory ? mapped.find((item) => item.canonical === directory) : undefined
+        const match = directory ? unique.find((item) => item.canonical === directory) : undefined
         if (match) {
           setSelectedProject(match)
           return
@@ -1009,10 +1101,10 @@ export const Chatbot = (props: ChatbotProps) => {
       // global 是 SDK 的隐式项目，可能指向历史目录（例如 prototype），
       // 不能用它的 id 去匹配真实项目。
       const match =
-        mapped.find((project) => project.canonical === selected.canonical) ??
+        unique.find((project) => project.canonical === selected.canonical) ??
         (selected.id === "global"
           ? undefined
-          : mapped.find((project) => project.id === selected.id))
+          : unique.find((project) => project.id === selected.id))
       if (match) setSelectedProject(match)
     } catch {
       toast("工作目录加载失败")
@@ -1028,6 +1120,17 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const openSession = async (info: SessionInfo, options?: { readonly writeURL?: boolean }) => {
+    // URL/session switch must not carry a previously open picker into the next chat.
+    setMentionOpen(false)
+    setMentionQuery("")
+    setMentionFiles([])
+    setMentionIndex(0)
+    setCommandDismissed(false)
+    setModelsOpen(false)
+    setAgentOpen(false)
+    setProjectOpen(false)
+    setVariantOpen(false)
+    setTitleEditing(false)
     clearSessionUnread(info.id)
     if (options?.writeURL !== false) writeSessionURL(info.id)
     if (info.parentID !== undefined) rememberChildSession(info.parentID, info.id)
@@ -1745,6 +1848,49 @@ export const Chatbot = (props: ChatbotProps) => {
     writeDrafts(next)
   }
 
+  /** 把工作区文件插入对话输入框，作为可发送的文件提及。 */
+  const sendFileToChat = (relative: string, directory?: string): void => {
+    const base =
+      directory ??
+      workbenchDirectory() ??
+      (session() ? sessionDirectory(session()!) : selectedProject()?.canonical)
+    if (!base) {
+      toast("尚未选择工作目录")
+      return
+    }
+    const value = relative.replace(/^\/+/, "")
+    if (value.length === 0) return
+    let uri: string | undefined
+    try {
+      uri = new URL(`file://${base.replace(/\/$/, "")}/${value}`).href
+    } catch {
+      uri = `file://${base.replace(/\/$/, "")}/${encodeURI(value)}`
+    }
+    const item: MentionItem = {
+      kind: "file",
+      id: `file:${value}`,
+      label: value.split("/").filter(Boolean).pop() ?? value,
+      detail: value,
+      value,
+      ...(uri ? { uri } : {}),
+    }
+    setKnownFiles((current) =>
+      current.some((file) => file.value === value) ? current : [...current, item],
+    )
+    setDraft((current) => {
+      const token = `@${value}`
+      const next =
+        current.trim().length === 0
+          ? `${token} `
+          : `${current.replace(/\s+$/, "")} ${token} `
+      saveDraft(next)
+      return next
+    })
+    setActivePanel("chat")
+    queueMicrotask(() => composerInput?.focus())
+    queueMicrotask(() => toast("已加入对话"))
+  }
+
   const clearDraft = () => {
     saveDraft("")
     setDraft("")
@@ -1902,6 +2048,15 @@ export const Chatbot = (props: ChatbotProps) => {
     setDraft(drafts()[NEW_SESSION_KEY] ?? "")
     setAttachments([])
     setCommandDismissed(false)
+    setMentionOpen(false)
+    setMentionQuery("")
+    setMentionFiles([])
+    setMentionIndex(0)
+    setModelsOpen(false)
+    setAgentOpen(false)
+    setProjectOpen(false)
+    setVariantOpen(false)
+    setTitleEditing(false)
   }
 
   const startNewChat = () => {
@@ -2873,7 +3028,11 @@ export const Chatbot = (props: ChatbotProps) => {
 
   return (
     <>
-      <div class="app" classList={{ "app--workbench": workbenchOpen() }}>
+      <div
+        class="app"
+        classList={{ "app--workbench": workbenchOpen(), "is-resizing": splitResizing() }}
+        style={splitStyle()}
+      >
         <aside class="sidebar" classList={{ "is-collapsed": !sidebarOpen() }} aria-hidden={!sidebarOpen()}>
           <div class="sidebar__silk" aria-hidden="true" />
           <div class="sidebar__inner">
@@ -3322,8 +3481,22 @@ export const Chatbot = (props: ChatbotProps) => {
                   }
                 }
                 if (event.key !== "Enter" || event.isComposing) return
-                // Enter 直接发送；Shift/Alt+Enter 换行。
-                if (event.shiftKey || event.altKey) return
+                // Enter 直接发送；Shift/Alt(Option)+Enter 换行。
+                if (event.shiftKey || event.altKey) {
+                  event.preventDefault()
+                  const area = event.currentTarget
+                  const value = area.value
+                  const start = area.selectionStart ?? value.length
+                  const end = area.selectionEnd ?? start
+                  const next = `${value.slice(0, start)}\n${value.slice(end)}`
+                  setDraft(next)
+                  saveDraft(next)
+                  requestAnimationFrame(() => {
+                    area.selectionStart = start + 1
+                    area.selectionEnd = start + 1
+                  })
+                  return
+                }
                 event.preventDefault()
                 void sendFromComposer()
               }}
@@ -3430,17 +3603,35 @@ export const Chatbot = (props: ChatbotProps) => {
       </div>
 
       <Show when={workbenchOpen()}>
-        <Workbench
-          project={selectedProject()?.label ?? "当前工作目录"}
-          session={activePanel() === "tasks" ? "任务管理" : session()?.title || "新会话"}
-          mode={activePanel() === "tasks" ? "tasks" : "default"}
-          directory={workbenchDirectory() ?? (session() ? sessionDirectory(session()!) : selectedProject()?.canonical)}
-          onToast={toast}
-          onOpenRun={openTaskRun}
-          onSelectProject={openProjectPicker}
-          onClose={toggleWorkbench}
-          fileRequest={fileRequest()}
-        />
+        <>
+          <div
+            class="app__splitter"
+            classList={{ "is-active": splitResizing() }}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整对话与工作区宽度"
+            title="拖动调整宽度，单击恢复 35:65"
+            tabIndex={0}
+            onPointerDown={startSplit}
+            onPointerMove={moveSplit}
+            onPointerUp={endSplit}
+            onPointerCancel={endSplit}
+            onDblClick={resetSplit}
+            onKeyDown={nudgeSplit}
+          />
+          <Workbench
+            project={selectedProject()?.label ?? "当前工作目录"}
+            session={activePanel() === "tasks" ? "任务管理" : session()?.title || "新会话"}
+            mode={activePanel() === "tasks" ? "tasks" : "default"}
+            directory={workbenchDirectory() ?? (session() ? sessionDirectory(session()!) : selectedProject()?.canonical)}
+            onToast={toast}
+            onOpenRun={openTaskRun}
+            onSelectProject={openProjectPicker}
+            onClose={toggleWorkbench}
+            onSendToChat={sendFileToChat}
+            fileRequest={fileRequest()}
+          />
+        </>
       </Show>
 
       <Show when={projectOpen()}>
