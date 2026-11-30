@@ -1,0 +1,55 @@
+# 变更记录
+
+本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
+维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
+
+## 2026-11-30
+
+### 会话与消息
+
+- 消息走真实 SSE 流式渲染；用户消息先显示，同一毫秒的消息按真实输入顺序排列。
+- 修复新会话首次发送时消息区未挂载、助手卡片落在视口外的问题；模型返回前显示「正在思考」占位。
+- 修复流式过程中滚动观察器反复重建的问题，改为按消息条数重新观察。
+- 运行计时按 `sessionID` 隔离，切换会话不再继承或重置为上一个会话的时长。
+- 切换会话时清空上一个会话的工作区目录与文件状态，避免工作区串会话。
+- 发送前将 composer 项目对齐到会话真实目录；新对话继承当前项目，不再静默创建 `ws-*` 目录。
+- 运行中回退直接提示先停止；409 `SessionBusyError` 映射为友好错误。
+
+### 工作区
+
+- 支持 docx / pptx / xlsx / Markdown / MDX / 图片 / 音视频 / 文本 / 代码预览。
+- docx / pptx 使用系统 WPS / Office 打开编辑；文本 / Markdown / MDX / XLSX 支持内联编辑保存。
+- Markdown 渲染标题、表格、公式、代码块、链接、图片、附件、引用与 Mermaid 图表。
+- 工作区目录与当前文件写入 URL，刷新后恢复。
+- 左右面板默认 35:65，可拖拽；单击分隔条恢复默认并清除本地设置。
+- 文件 / 目录 hover 显示复制路径、发送给 AI；名称溢出跑马灯；按类型显示图标；「上一级」固定不随列表滚动。
+
+### 修复
+
+- Mermaid 预览在 README / AGENTS 之间切换时反复在源码与图表之间闪烁：渲染改为串行队列，按内容缓存，文件预览关闭打字机动画。
+- 旧页面加载已删除动态 chunk 导致的 Mermaid 报错：Vite `emptyOutDir: false`，保留旧构建 chunk。
+- 首次发送消息区空白、需要刷新才正常。
+- 会话运行中回退返回 409 时提示不明确。
+
+### 样式
+
+- 右上角背景按参考站点实现复刻：内联 SVG 丝带，`viewBox="100 -2 206 98"`，包含 `mr-ribbon` / `mr-fold` / `mr-lip` / `mr-band` 渐变、裁切与 0.7–22 多档模糊；桌面端按 52% 宽锚定右上，工作区窄栏使用 76% 宽。
+- README 架构图改为 Mermaid，实测渲染 SVG、表格与代码块正常。
+
+### 工程
+
+- 远程仓库：`https://github.com/weizuxiao911/OrangeAI`，默认分支 `main`。
+- 最新验证：`bun run typecheck` 通过；`bun run test` 13 pass / 0 fail；`bun run contract:check` 178 operations 通过。
+
+### 提交
+
+- `cc90710` style: replicate reference ribbon wash implementation
+- `7636dee` style: refine chat aurora background
+- `4174051` fix: keep mermaid previews stable when switching documents
+- `4582fd4` fix: scope chat run clock and project state to session
+- `218655b` fix: show pending assistant state on first message
+- `02fd9f6` fix: keep first chat message visible during streaming
+- `c37ecd9` style: add soft aurora background to chat
+- `ba20ace` feat: mermaid markdown rendering and chat polish
+- `0ba2b27` feat: improve workbench previews and chat stability
+- `1301274` chore: initialize 橙子 AI workspace

@@ -256,3 +256,8 @@ bun run test        # 在 @chengzi/server 内运行 bun test
 ```
 
 测试覆盖：官方 client 的 wrapper 形状、session 创建/读取、错误映射、SSE、二进制文件读取、webapp、OpenAPI、501 受限端点，以及 178 个 operation 与 SDK 方法的逐一对应。
+
+## 12. 变更记录与维护
+
+- [CHANGELOG.md](CHANGELOG.md)：重要变更、验证结果与提交号。
+- [docs/MAINTENANCE.md](docs/MAINTENANCE.md)：提交门禁、推送约定、打包约定与当前基线。

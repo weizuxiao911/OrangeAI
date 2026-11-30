@@ -1,0 +1,79 @@
+# 项目维护手册
+
+本文件是橙子 AI 的日常维护约定。目标是让每次改动都能被追溯、验证和接手。
+
+## 1. 变更登记
+
+每次有用户可见改动，更新根目录 [CHANGELOG.md](../CHANGELOG.md)：
+
+- 写清日期、范围（会话 / 工作区 / 样式 / 工程）和实际效果。
+- 附上验证命令与结果，不只写「已修复」。
+- 附提交号；一个主题一个提交，避免把无关改动混在一起。
+- 不夸大未验证的内容；没有跑过的命令不要写成已通过。
+
+## 2. 提交前门禁
+
+在仓库根目录执行：
+
+```bash
+bun run typecheck
+bun run test
+bun run contract:check
+bun run webapp:build   # 涉及 webapp 时
+```
+
+最低要求：
+
+- `typecheck` 通过；
+- server tests 全部通过；
+- 178 个 operation 契约检查通过；
+- UI 改动用实际页面或截图确认，不只看编译通过。
+
+## 3. 提交与推送
+
+- 分支：`main`，远程：`origin`
+  `https://github.com/weizuxiao911/OrangeAI.git`
+- 提交信息使用 `type: summary`，例如：
+  - `fix: scope chat run clock and project state to session`
+  - `style: replicate reference ribbon wash implementation`
+- 推送：
+
+```bash
+git -c http.lowSpeedLimit=0 -c http.lowSpeedTime=600 \
+  -c http.version=HTTP/1.1 push origin main
+```
+
+- 不强制推送，不改写已推送历史。
+
+## 4. 不提交的内容
+
+以下内容保留在本地或由构建生成，不进入 Git：
+
+- `.data/`：应用数据、会话、凭据、日志
+- `.tmp/`：临时脚本与截图
+- `webapp/dist/`：webapp 构建产物
+- `workspaces/`：用户工作区
+- `node_modules/`
+- `.app` / `.dmg` 打包产物
+
+用户未确认的文档（例如当前未跟踪的 `docs/asr-tts.md`）不要擅自提交。
+
+## 5. 打包约定
+
+- 除用户明确要求外，不重打 `.app` / dmg。
+- 打包前先完成构建与门禁，并确认当前代码就是用户要的版本。
+- 打包产物不提交到仓库。
+
+## 6. 当前基线（2026-11-30）
+
+- 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.1。
+- OpenCode V2 契约：178 operations，174 supported，4 个受限 WebSocket operation 显式 501。
+- 默认模型：`opencode-go/deepseek-v4.1-flash`。
+- 默认专家：AI助手。
+- 验证基线：`bun run test` 13 pass / 0 fail。
+
+## 7. 已知事项
+
+- 旧会话如果已经创建在 `workspaces/ws-*`，会保留原目录；界面现在显示真实路径，不会自动搬家。
+- 打开过旧页面的浏览器可能仍引用旧构建 chunk；刷新一次即可。
+- 运行中回退会被拒绝，这是服务端的 `SessionBusyError`，界面已改为先提示停止。
