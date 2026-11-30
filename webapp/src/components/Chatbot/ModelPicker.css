@@ -202,6 +202,15 @@
 .key-view {
   padding: 4px 2px;
 }
+/* 选择模型页：服务商信息与搜索框固定在顶部，不随模型列表滚动 */
+.pick-model__bar {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.pick-model__bar .key-provider {
+  margin-bottom: 0;
+}
 .key-section-title {
   margin: 14px 0 6px;
   font-size: 11px;

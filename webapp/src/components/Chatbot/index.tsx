@@ -3657,12 +3657,7 @@ export const Chatbot = (props: ChatbotProps) => {
               >
                 <Show
                   when={!sending()}
-                  fallback={
-                    <>
-                      <span class="stop-icon" aria-hidden="true" />
-                      <span class="stop-label">停止</span>
-                    </>
-                  }
+                  fallback={<span class="stop-icon" aria-hidden="true" />}
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="m22 2-7 20-4-9-9-4Z" />

@@ -250,6 +250,18 @@
   }
 }
 
+@container (max-width: 720px) {
+  .session-view__status-time {
+    display: none;
+  }
+}
+
+@container (max-width: 560px) {
+  .session-view__status {
+    display: none;
+  }
+}
+
 @media (max-width: 720px) {
   .session-view__children-count {
     display: none;
