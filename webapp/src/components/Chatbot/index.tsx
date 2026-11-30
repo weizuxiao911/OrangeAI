@@ -2066,8 +2066,13 @@ export const Chatbot = (props: ChatbotProps) => {
       setSending(true)
       if (local) {
         await api.runCommand(current.id, local[1]!, local[2] ?? "")
+        // A local command does not start a model run; no session.idle event
+        // will arrive to clear the stop button.
+        finishRun()
       } else if (/^!\s*[\s\S]+$/.test(text)) {
         await api.runShell(current.id, text.replace(/^!\s*/, ""))
+        // The shell operation is one-shot; it does not emit a model idle event.
+        finishRun()
       } else {
         const sent = await api.prompt(
           current.id,
