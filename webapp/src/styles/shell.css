@@ -458,6 +458,59 @@
   margin: 0 auto;
 }
 
+/* 消息列表容器：给「回到最新」按钮一个定位参照 */
+.chat-pane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.jump-latest {
+  position: absolute;
+  right: 24px;
+  bottom: 12px;
+  z-index: 6;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--fg-muted);
+  background: rgba(255, 253, 250, 0.92);
+  box-shadow:
+    0 0 0 1px rgba(120, 80, 40, 0.1),
+    0 6px 18px rgba(90, 55, 20, 0.14);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  backdrop-filter: blur(12px) saturate(1.2);
+  animation: jump-latest-in 0.16s ease-out both;
+}
+.jump-latest:hover {
+  color: var(--accent-active);
+  background: rgba(255, 250, 244, 0.98);
+}
+.jump-latest svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@keyframes jump-latest-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+}
+@media (max-width: 720px) {
+  .jump-latest {
+    right: 14px;
+    bottom: 8px;
+  }
+}
+
 .toast {
   position: absolute;
   top: 68px;
