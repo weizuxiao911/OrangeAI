@@ -36,6 +36,11 @@
 - 右上角背景按参考站点实现复刻：内联 SVG 丝带，`viewBox="100 -2 206 98"`，包含 `mr-ribbon` / `mr-fold` / `mr-lip` / `mr-band` 渐变、裁切与 0.7–22 多档模糊；桌面端按 52% 宽锚定右上，工作区窄栏使用 76% 宽。
 - README 架构图改为 Mermaid，实测渲染 SVG、表格与代码块正常。
 
+### 文档
+
+- 新增 `docs/asr-tts.md`：工作台 ASR / TTS 集成调研，含 sherpa-onnx 本地推理与 macOS `say` 方案的对比和本机实测。
+- 新增 `CHANGELOG.md` 与 `docs/MAINTENANCE.md`：变更登记、提交门禁、推送与打包约定。
+
 ### 工程
 
 - 远程仓库：`https://github.com/weizuxiao911/OrangeAI`，默认分支 `main`。
