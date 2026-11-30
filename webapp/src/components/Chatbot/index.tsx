@@ -1354,6 +1354,11 @@ export const Chatbot = (props: ChatbotProps) => {
         await api.clearRevert(current.id).catch(() => undefined)
         throw error
       }
+      // 回退会删除消息；先清空本地列表，避免 mergeMessages 把旧用户消息当成
+      // “刚发送、快照还没落库”的消息继续保留。
+      setMessages([])
+      setPermissions([])
+      setForms([])
       await refreshSession(current.id)
       await refreshInbox(current.id)
     } catch (error) {
