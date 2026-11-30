@@ -59,6 +59,9 @@
 
 ### 提交
 
+- `676d84d` feat: add workspace terminal with pty websocket bridge
+- `bd178e7` style: increase workbench typography
+- `dfed28c` docs: update ASR/TTS research notes
 - `cc90710` style: replicate reference ribbon wash implementation
 - `7636dee` style: refine chat aurora background
 - `4174051` fix: keep mermaid previews stable when switching documents
