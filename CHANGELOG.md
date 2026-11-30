@@ -39,6 +39,8 @@
 ### 文档
 
 - 新增 `docs/asr-tts.md`：工作台 ASR / TTS 集成调研，含 sherpa-onnx 本地推理与 macOS `say` 方案的对比和本机实测。
+- `docs/asr-tts.md` 补充「音色与情感」能力边界：系统 `say` 11 个中文音色、语速/音高实测；SenseVoice 支持 8 类情感识别，但 TTS 侧无中文情感模型。
+- 实测 VITS-zh-hf-fanchen-C：187 个音色（F0 138–271Hz 确有差异）、16kHz、RTF 0.10–0.14；英文整词丢弃（纯英文≈0.14s 静音），且模型目录无 LICENSE，确认不作为产品选项。
 - 新增 `CHANGELOG.md` 与 `docs/MAINTENANCE.md`：变更登记、提交门禁、推送与打包约定。
 
 ### 工程

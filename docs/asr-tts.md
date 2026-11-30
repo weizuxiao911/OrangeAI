@@ -86,6 +86,8 @@
 | `vits-melo-tts-zh_en/model.int8.onnx` 仅 133 字节 | 内容是 `version https://git-lfs...` 指针 | 下载后校验大小 + ONNX 头，绝不只看 HTTP 200 |
 | ASR + 开源 TTS 同时加载 RSS ≈ 1.08GB，合成后 1.22GB | `process.memoryUsage()` | 懒加载；文档标注内存；后续可做空闲卸载 |
 | sherpa-onnx 2.0 移除 espeak：Kokoro 把 `onnx / npm / typecheck` 整词跳过 | 日志 `OOV word skipped`，回读 "请把设备集成到 bnda work 里，然后跑 run" | 默认 TTS 用系统 `say`；自带模型需配术语表或外部 G2P |
+| fanchen-C 英文整词丢弃 | 混合句回读 "请把集成道的里然后跑。"；纯英文 "Here is a test." 只生成 0.14s 近似静音 | 中文专用模型不接英文文本；或先做术语替换 |
+| fanchen-C 无 LICENSE 文件 | 模型目录只有权重/词典/脚本 | 来源与授权不清，不随产品分发 |
 | `say` 有 0.5s 固定开销 | 短句 0.51s / 7s 长句 0.65s | 按句预取 2 句，播放当前句时合成下一句 |
 
 ## 5. 模型选型
@@ -109,7 +111,7 @@
 | Kokoro multi-lang v1.1 int8 | 140MB（tar，展开约 208MB） | 中英多语，103 音色 | 2.0 起无 espeak，lexicon 外的英文词整词跳过 |
 | VITS MeloTTS zh_en | 163MB | 中英，单女声 | 中文自然，英文仅 lexicon 内词可读；int8 权重损坏 |
 | matcha-icefall-zh-baker | 72MB | 中文 | 体积小，需 vocoder/词典，英文弱 |
-| VITS zh-hf-fanchen-C | 116MB | 中文，187 音色 | 16kHz，音质一般 |
+| VITS zh-hf-fanchen-C | 116MB | 中文，187 音色 | 16kHz，音质一般；实测英文整词丢弃，无 LICENSE 文件 |
 | ZipVoice distill int8 zh-en | 104MB | 中英 | 零样本音色克隆，需参考音频，暂不适合默认 |
 | Kokoro multi-lang v1.0 fp32 | 334MB | 中英多语 | 音质更好，体积翻倍 |
 
@@ -119,6 +121,29 @@
 - 轻量兜底：zipformer-zh-14M + matcha-zh-baker ≈ **145MB 下载**，精度明显下降，仅适合弱网/低配。
 
 > 为什么 TTS 不默认用开源模型：工作台回复里满是 `sherpa-onnx`、`npm`、`typecheck` 这类词，sherpa-onnx 2.0 的 lexicon 方案会直接跳过 OOV 词，读出来是残句；系统 `say` 至少会尝试拼读。TTS 是「听起来别扭就没人开」的功能，优先级高于「全平台一致」。
+
+### 音色与情感（能力边界）
+
+**音色：支持，选择足够。**
+
+| 层 | 可选音色 | 说明 |
+| --- | --- | --- |
+| 系统 `say` | 11 个中文音色（19 个地区变体） | Tingting（zh_CN 女声）、Meijia（zh_TW）、Sinji（zh_HK）+ Eddy/Flo/Rocko/Sandy/Shelley/Grandma/Grandpa/Reed 等角色音色；英文 Samantha 等 |
+| Kokoro v1.1 | 103 音色 | 中英多语，音色随模型固定 |
+| VITS fanchen-C | 187 音色 | 中文，16kHz |
+| MeloTTS zh_en | 1 音色 | 中文女声 |
+| ZipVoice | 零样本克隆 | 用参考音频克隆音色，需额外模型与参考文本，质量有限 |
+
+语速/音高：`say` 用 `-r`（词/分钟）和 `[[rate]]`、`[[pbas]]`、`[[volm]]`、`[[slnc]]` 内嵌命令；sherpa TTS 用 `speed`、`sid`。实测 `[[rate 190]]` 比默认缩短约 7%，命令本身不会被读出来（ASR 回读只剩正文）。
+
+**情感：只能「识别」，不能「合成」。**
+
+- ASR：SenseVoice 返回 8 类情感标签（`NEUTRAL / HAPPY / SAD / ANGRY / FEARFUL / DISGUSTED / SURPRISED / EMO_UNKNOWN`）+ 音频事件（`Speech / BGM / Laughter / Applause / Cry` 等）。
+- TTS：`say` 没有情感参数，只能用音高/语速/音量做近似；实测把「我现在有点生气」加上 `[[pbas 65]]` 朗读，SenseVoice 仍判为 `NEUTRAL`——韵律调节不等于情感建模。
+- sherpa 模型库没有中文情感 TTS；全库只有一个德语 `vits-piper-de_DE-thorsten_emotional`（76MB）。
+- 真正的情感合成需要专门模型（CosyVoice2、EmotiVoice、IndexTTS、Fish Speech 等）或云 TTS 的 emotion/style 参数，体积与运行时都上一个量级，归入 P4。
+
+**产品化建议**：P2 做「音色选择 + 语速」；情感先做「识别后映射」——用 SenseVoice 的 emotion 选择音色/语速，或在消息上显示心情标签、把情绪作为上下文交给模型；真正的「带情绪朗读」等 P4 接云 TTS 或专门模型。
 
 > 许可：sherpa-onnx 与 onnxruntime 为 Apache-2.0/MIT；模型目录内各自带 `LICENSE`，上线前需逐个核对并写进第三方声明（尤其 VITS 系列的训练数据许可）。
 
@@ -254,9 +279,9 @@ POST /api/speech/warmup
 | --- | --- | --- |
 | P0（0.5d） | 把 spike 收进 `server/src/speech/` 骨架：ASR worker、队列、模型清单、`/status`、`/voices` | 类型检查通过；`bun run test` 绿 |
 | P1（1.5d） | 批式 ASR：录音→转写→插入输入框；模型安装流程 | 10s 语音 ≤ 300ms；中英混说可用；断网可用 |
-| P2（2d） | TTS：`say` provider + 单条朗读 + 按句队列 + 设置页；自动朗读开关 | 单句首音 ≤ 1s；可打断；连续 100 句无崩溃 |
-| P3（1.5d） | 流式识别（分块 POST）、sherpa TTS 兜底 provider、空闲卸载、同句缓存 | 边说边出字延迟 ≤ 500ms；内存回落 |
-| P4（按需） | 云 provider 插件化、WASM 兜底、文件转写、音色克隆 | 由使用反馈决定 |
+| P2（2d） | TTS：`say` provider + 音色/语速选择 + 按句队列 + 设置页；自动朗读开关 | 单句首音 ≤ 1s；可打断；连续 100 句无崩溃 |
+| P3（1.5d） | 流式识别（分块 POST）、sherpa TTS 兜底 provider、空闲卸载、同句缓存、情感标签展示 | 边说边出字延迟 ≤ 500ms；内存回落 |
+| P4（按需） | 云 provider 插件化（含情感 TTS）、WASM 兜底、文件转写、音色克隆 | 由使用反馈决定 |
 
 ## 12. 风险与验收
 
