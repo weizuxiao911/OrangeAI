@@ -19,6 +19,7 @@ import { Capabilities } from "../Capabilities"
 import { DynamicRequests } from "./DynamicRequests"
 import { ModelPicker, ProviderLogo } from "./ModelPicker"
 import { SessionHistory } from "../SessionHistory"
+import { RecycleBin } from "../RecycleBin"
 import { SettingsModal } from "../SettingsModal"
 import { Sidebar, type SidebarPanel, type SidebarProject } from "../Sidebar"
 import { SessionViewSwitcher } from "../SessionViewSwitcher"
@@ -441,7 +442,9 @@ export const Chatbot = (props: ChatbotProps) => {
   const [variantOpen, setVariantOpen] = createSignal(false)
   const [sessionOpen, setSessionOpen] = createSignal(false)
   const [historyDirectory, setHistoryDirectory] = createSignal<string | undefined>(undefined)
-  const [showArchived, setShowArchived] = createSignal(false)
+  const [recycleOpen, setRecycleOpen] = createSignal(false)
+  const [recycleSessions, setRecycleSessions] = createSignal<readonly SessionInfo[]>([])
+  const [recycleLoading, setRecycleLoading] = createSignal(false)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
   const [settingsTab, setSettingsTab] = createSignal<
     "mcp" | "skills" | "agents" | "permissions" | "plugins"
@@ -996,7 +999,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setSessionsLoading(true)
     try {
       // 一次全局查询即可覆盖所有项目；按项目逐个拉取会产生请求风暴。
-      const all = await api.sessions({ order: "desc", limit: 100, archived: showArchived() })
+      const all = await api.sessions({ order: "desc", limit: 100, archived: false })
       for (const info of all) {
         if (info.parentID !== undefined) rememberChildSession(info.parentID, info.id)
       }
@@ -1026,6 +1029,27 @@ export const Chatbot = (props: ChatbotProps) => {
     } catch {
       // Keep the previous list; the next session event will retry.
     }
+  }
+
+  const refreshRecycleBin = async (): Promise<void> => {
+    setRecycleLoading(true)
+    try {
+      const all = await api.sessions({ order: "desc", limit: 100, archived: true })
+      setRecycleSessions(
+        all
+          .filter((info) => info.parentID === undefined)
+          .filter((info) => info.agent !== CONFIG_AGENT),
+      )
+    } catch {
+      setRecycleSessions([])
+    } finally {
+      setRecycleLoading(false)
+    }
+  }
+
+  const openRecycleBin = (): void => {
+    setRecycleOpen(true)
+    void refreshRecycleBin()
   }
 
   const scheduleSessionsRefresh = () => {
@@ -1382,9 +1406,8 @@ export const Chatbot = (props: ChatbotProps) => {
     return sessions().filter((info) => sessionDirectory(info) === directory)
   })
 
-  const openHistory = (directory?: string, archived = false) => {
+  const openHistory = (directory?: string) => {
     setHistoryDirectory(directory)
-    setShowArchived(archived)
     setSessionOpen(true)
     void refreshSessions()
   }
@@ -2615,7 +2638,8 @@ export const Chatbot = (props: ChatbotProps) => {
   const restoreSession = async (info: SessionInfo): Promise<void> => {
     try {
       await archiveSessionTree(info, false)
-      setSessions((list) => list.filter((item) => item.id !== info.id))
+      setRecycleSessions((list) => list.filter((item) => item.id !== info.id))
+      await refreshSessions()
     } catch (error) {
       toast(friendlyError(error, "恢复失败"))
       throw error
@@ -2627,16 +2651,18 @@ export const Chatbot = (props: ChatbotProps) => {
     setApiDirectory(sessionDirectory(info))
     await api.deleteSession(info.id)
     setSessions((list) => list.filter((item) => item.id !== info.id))
+    setRecycleSessions((list) => list.filter((item) => item.id !== info.id))
     if (session()?.id === info.id) startNewChat()
   }
 
   const emptyRecycleBin = async (): Promise<void> => {
-    const archived = [...sessions()]
+    const archived = [...recycleSessions()]
     for (const info of archived) {
       setApiDirectory(sessionDirectory(info))
       await api.deleteSession(info.id)
     }
-    setSessions([])
+    setRecycleSessions([])
+    setSessions((list) => list.filter((item) => !archived.some((info) => info.id === item.id)))
     if (session() && archived.some((info) => info.id === session()!.id)) startNewChat()
   }
 
@@ -3468,7 +3494,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 setProjectsManagerOpen(true)
                 void refreshProjects()
               }}
-              onOpenRecycleBin={() => openHistory(undefined, true)}
+              onOpenRecycleBin={openRecycleBin}
               onOpenSession={openRecentSession}
               onRenameSession={renameRecentSession}
               onDeleteSession={deleteRecentSession}
@@ -4157,20 +4183,21 @@ export const Chatbot = (props: ChatbotProps) => {
             )
             if (session()?.id === info.id) setSession({ ...session()!, title })
           }}
-          onDelete={purgeSession}
           onArchive={deleteRecentSession}
-          onRestore={restoreSession}
-          onEmptyTrash={emptyRecycleBin}
-          archived={showArchived()}
-          onToggleArchived={() => {
-            setShowArchived((current) => !current)
-            void refreshSessions()
-          }}
           onRefresh={() => refreshSessions()}
-          onClose={() => {
-            setSessionOpen(false)
-            setShowArchived(false)
-          }}
+          onClose={() => setSessionOpen(false)}
+        />
+      </Show>
+
+      <Show when={recycleOpen()}>
+        <RecycleBin
+          sessions={recycleSessions()}
+          loading={recycleLoading()}
+          onRestore={restoreSession}
+          onPurge={purgeSession}
+          onEmpty={emptyRecycleBin}
+          onRefresh={refreshRecycleBin}
+          onClose={() => setRecycleOpen(false)}
         />
       </Show>
 
