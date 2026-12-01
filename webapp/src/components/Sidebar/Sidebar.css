@@ -95,6 +95,13 @@
   flex: 1;
 }
 
+.side-section__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
 .side-section__head > .side-section__running {
   display: inline-flex;
   flex: 0 0 auto;
@@ -246,6 +253,19 @@
   padding: 10px 8px;
   color: var(--fg-muted);
   font-size: 11.5px;
+}
+
+.side-empty__link {
+  margin-left: 6px;
+  padding: 0;
+  color: var(--accent-active);
+  font-size: 11.5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.side-empty__link:hover {
+  color: var(--accent);
 }
 
 .side-empty--centered {

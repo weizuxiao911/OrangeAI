@@ -8,7 +8,7 @@
  */
 
 const SESSION_PATH = /^\/(ses_[^/]+)\/?$/
-const CONFIG_PATH = /^\/config\/?$/
+const CONFIG_PATH = /^\/config(?:\/(experts|skills|connectors))?\/?$/
 const WORKBENCH_HASH = "#workbench"
 
 export interface WorkbenchLocation {
@@ -64,8 +64,17 @@ export const writeWorkbenchHash = (open: boolean): void => {
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${hash}`)
 }
 
+export type ConfigSection = "experts" | "skills" | "connectors"
+
+/** Config workspace section encoded in the URL; `/config` defaults to experts. */
+export const configSectionFromLocation = (): ConfigSection | undefined => {
+  const match = CONFIG_PATH.exec(window.location.pathname)
+  if (!match) return undefined
+  return (match[1] as ConfigSection | undefined) ?? "experts"
+}
+
 /** Whether the current URL is the config workspace route. */
-export const isConfigRoute = (): boolean => CONFIG_PATH.test(window.location.pathname)
+export const isConfigRoute = (): boolean => configSectionFromLocation() !== undefined
 
 /** Read the session id encoded in the current pathname, if any. */
 export const sessionFromLocation = (): string | undefined => {
@@ -73,10 +82,11 @@ export const sessionFromLocation = (): string | undefined => {
   return match?.[1]
 }
 
-/** Navigate to the config workspace route. */
-export const writeConfigURL = (): void => {
-  if (window.location.pathname === "/config") return
-  window.history.pushState({ chengziConfig: true }, "", "/config")
+/** Navigate to one config workspace section. */
+export const writeConfigURL = (section: ConfigSection = "experts"): void => {
+  const path = `/config/${section}`
+  if (window.location.pathname === path) return
+  window.history.pushState({ chengziConfig: true }, "", path)
 }
 
 /** Replace the address with the canonical URL for a session (or root for none). */

@@ -8,10 +8,25 @@
  * back through `POST /api/rpc/ui-commands/report`.
  */
 
+export interface CreateProjectArgs {
+  readonly directory?: string
+  readonly name?: string
+}
+
+export interface CreateProjectResult {
+  readonly ok: boolean
+  readonly projectID?: string
+  readonly directory?: string
+  readonly name?: string
+  readonly created?: boolean
+  readonly error?: string
+}
+
 export interface UIActions {
   readonly openWorkbench: (mode: "files" | "tasks", directory?: string) => void
   readonly openFile: (path: string, directory?: string) => void
   readonly openSession: (sessionID: string) => void
+  readonly createProject: (args: CreateProjectArgs) => Promise<CreateProjectResult>
   readonly requestCapture: (source: "dom" | "screen", video: boolean) => Promise<CaptureResult>
 }
 
@@ -57,6 +72,21 @@ export const reportCapture = async (event: CommandEvent, result: CaptureResult):
   })
 }
 
+/** Report the result of a UI command back to the agent via the official RPC. */
+export const reportResult = async (
+  event: CommandEvent,
+  kind: "project",
+  data: Record<string, unknown>,
+): Promise<void> => {
+  await fetch("/api/rpc/ui-commands/report", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      input: { kind, id: event.id, data },
+    }),
+  })
+}
+
 /** Report an observed user interaction to the agent. */
 export const reportInteraction = async (data: Record<string, unknown>): Promise<void> => {
   await fetch("/api/rpc/ui-commands/report", {
@@ -91,6 +121,25 @@ export const handleAgentEvent = (event: { type: string; data?: Record<string, un
     }
     case "open_session": {
       if (typeof args.sessionID === "string") actions.openSession(args.sessionID)
+      break
+    }
+    case "create_project": {
+      const request: CreateProjectArgs = {}
+      const directory = typeof args.directory === "string" ? args.directory.trim() : ""
+      const name = typeof args.name === "string" ? args.name.trim() : ""
+      Promise.resolve(
+        actions.createProject({
+          ...(directory.length > 0 ? { directory } : {}),
+          ...(name.length > 0 ? { name } : {}),
+        }),
+      )
+        .then((result) => reportResult(command, "project", { ...result }))
+        .catch((error) =>
+          reportResult(command, "project", {
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        )
       break
     }
     case "capture": {

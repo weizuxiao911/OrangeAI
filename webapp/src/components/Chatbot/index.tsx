@@ -27,6 +27,7 @@ import { TaskWelcome } from "../TaskCenter/TaskWelcome"
 import { Welcome } from "../Welcome"
 import { PanelHost } from "../PanelHost"
 import { ProjectCreateModal } from "../ProjectCreateModal"
+import { ProjectManager } from "../ProjectManager"
 import { applyStreamEvent } from "../../services/stream"
 import { notifyFilesChanged } from "../../services/fileEvents"
 import { loadRuntimeInfo } from "../../services/runtimeInfo"
@@ -45,22 +46,33 @@ import {
 } from "../../services/sessionStatus"
 import { clearSessionUnread, markSessionUnread } from "../../services/sessionUnread"
 import {
+  configSectionFromLocation,
   isConfigRoute,
   onSessionURLChange,
   sessionFromLocation,
+  type ConfigSection,
   workbenchFromLocation,
   writeConfigURL,
   writeSessionURL,
   writeWorkbenchHash,
   writeWorkbenchState,
 } from "../../services/route"
-import { handleAgentEvent, reportInteraction, type UIActions } from "../../services/agentBridge"
+import { handleAgentEvent, reportInteraction, type CreateProjectArgs, type CreateProjectResult, type UIActions } from "../../services/agentBridge"
 import { requestCapture } from "../../services/capture"
 import type { FileRequest } from "../Workbench/FileWorkbench"
 import "./Chatbot.css"
 
 const CONFIG_AGENT = "配置管理"
 const CONFIG_TITLE = "应用配置管理"
+
+const isConfigSection = (panel: string): panel is ConfigSection =>
+  panel === "experts" || panel === "skills" || panel === "connectors"
+
+const CONFIG_SECTION_LABEL: Record<ConfigSection, string> = {
+  experts: "专家团",
+  skills: "技能",
+  connectors: "连接器",
+}
 /** 内置用途的 agent（SDK 自带 + 应用预置），不给用户在「召唤专家」里选择：
  *  - SDK 自带：general/explore/compaction/title/summary/build/plan
  *  - 应用预置：AI助手（默认兜底）、任务管理/任务执行（定时任务）、配置管理（配置入口）
@@ -98,6 +110,7 @@ interface ProjectChoice {
   readonly id: string
   readonly canonical: string
   readonly label: string
+  readonly named?: boolean | undefined
   readonly vcs?: string | undefined
   readonly created: number
   readonly updated: number
@@ -202,30 +215,11 @@ const MODEL_STORAGE_KEY = "chengzi.model.v1"
 const AGENT_STORAGE_KEY = "chengzi.agent.v1"
 const PROJECT_STORAGE_KEY = "chengzi.project.v1"
 const SPLIT_STORAGE_KEY = "chengzi.split.v1"
-const HIDDEN_PROJECTS_KEY = "chengzi.projects.hidden.v1"
+// Superseded by "名字即收藏"; left here only to clean up old client state.
+const LEGACY_HIDDEN_PROJECTS_KEY = "chengzi.projects.hidden.v1"
 const PROMPT_HISTORY_KEY = "chengzi.prompts.v1"
 const DRAFTS_KEY = "chengzi.drafts.v1"
 const NEW_SESSION_KEY = "__new__"
-
-const readHiddenProjects = (): readonly string[] => {
-  try {
-    const raw = localStorage.getItem(HIDDEN_PROJECTS_KEY)
-    const parsed = raw ? (JSON.parse(raw) as unknown) : []
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === "string")
-      : []
-  } catch {
-    return []
-  }
-}
-
-const writeHiddenProjects = (ids: readonly string[]): void => {
-  try {
-    localStorage.setItem(HIDDEN_PROJECTS_KEY, JSON.stringify(ids))
-  } catch {
-    // Hiding a project is best-effort.
-  }
-}
 
 const readDrafts = (): Record<string, string> => {
   try {
@@ -418,7 +412,6 @@ export const Chatbot = (props: ChatbotProps) => {
   const [modelsOpen, setModelsOpen] = createSignal(false)
   const [projects, setProjects] = createSignal<readonly ProjectChoice[]>([])
   const [workspace, setWorkspace] = createSignal<string | undefined>(undefined)
-  const [hiddenProjects, setHiddenProjects] = createSignal<readonly string[]>(readHiddenProjects())
   const projectLabelFor = (directory: string): string => {
     const root = workspace()
     if (root !== undefined && directory.startsWith(`${root}/`)) {
@@ -430,15 +423,27 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     return projectLabel(directory)
   }
-  const visibleProjects = createMemo(() =>
-    projects().filter((project) => !hiddenProjects().includes(project.id)),
-  )
+  // 侧栏只展示“已收藏”的项目（有名字）和当前正在用的项目；OpenCode 自动注册
+  // 的空壳目录不进入列表，但仍可在「管理项目」里找回。
   const [agents, setAgents] = createSignal<readonly AgentChoice[]>([])
   const [selectedProject, setSelectedProject] = createSignal<ProjectChoice | null>(null)
+  const sidebarProjects = createMemo(() => {
+    const current = selectedProject()
+    const list = projects().filter(
+      (project) => project.named === true || (current !== null && project.id === current.id),
+    )
+    // 当前会话目录可能还不是注册项目（local 占位），也要让它出现在侧栏。
+    if (current !== null && !list.some((project) => project.id === current.id)) {
+      return [...list, current]
+    }
+    return list
+  })
   const [selectedAgent, setSelectedAgent] = createSignal<AgentChoice | null>(null)
   const [jumpVisible, setJumpVisible] = createSignal(false)
   const [projectOpen, setProjectOpen] = createSignal(false)
+  const [projectsManagerOpen, setProjectsManagerOpen] = createSignal(false)
   const [activePanel, setActivePanel] = createSignal<SidebarPanel>("chat")
+  const [configChatOpen, setConfigChatOpen] = createSignal(false)
   const [agentOpen, setAgentOpen] = createSignal(false)
   const [variantOpen, setVariantOpen] = createSignal(false)
   const [sessionOpen, setSessionOpen] = createSignal(false)
@@ -528,10 +533,20 @@ export const Chatbot = (props: ChatbotProps) => {
   const [commandDismissed, setCommandDismissed] = createSignal(false)
   const [modelsInitialView, setModelsInitialView] = createSignal<"models" | "manage">("models")
   const ensureGitRepository = async (directory: string): Promise<void> => {
-    const shell = await api.createShell(
-      "if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo git-ok; else git init >/dev/null 2>&1 && echo git-init; fi",
-      directory,
-    )
+    // OpenCode derives a project id from the git remote or the root commit.
+    // A directory that is merely inside another repo (or a fresh `git init`
+    // with no commit) resolves to the parent/global project and never shows up
+    // as its own sidebar entry. Make the target its own repo with a commit.
+    const script = [
+      'top="$(git rev-parse --show-toplevel 2>/dev/null || true)"',
+      'here="$(pwd -P)"',
+      'if [ "$top" != "$here" ]; then git init >/dev/null 2>&1 || exit 1; fi',
+      'if ! git rev-parse HEAD >/dev/null 2>&1; then',
+      '  git -c user.name="橙子AI" -c user.email="chengzi@local" -c commit.gpgsign=false commit --allow-empty -m "chore: initialize workspace $here $(date +%s) $$" >/dev/null 2>&1 || exit 1',
+      'fi',
+      "echo git-ok",
+    ].join("\n")
+    const shell = await api.createShell(script, directory)
     let info = shell
     const deadline = Date.now() + 15_000
     while (info.status === "running" && Date.now() < deadline) {
@@ -700,6 +715,7 @@ export const Chatbot = (props: ChatbotProps) => {
           .then((info) => void openSession(info))
           .catch(() => toast("会话不存在"))
     },
+    createProject: (args) => createProjectForAgent(args),
     requestCapture,
   }
   const emptyContent = createMemo(() => {
@@ -719,6 +735,12 @@ export const Chatbot = (props: ChatbotProps) => {
     const syncSidebar = (event: MediaQueryListEvent) => setSidebarOpen(!event.matches)
     sidebarMedia.addEventListener("change", syncSidebar)
     onCleanup(() => sidebarMedia.removeEventListener("change", syncSidebar))
+    // 旧的“隐藏项目”只存在于本机；收藏改为项目名后不再需要。
+    try {
+      localStorage.removeItem(LEGACY_HIDDEN_PROJECTS_KEY)
+    } catch {
+      // localStorage may be unavailable; nothing to clean up.
+    }
   })
   let toastTimer: number | undefined
   let toastExitTimer: number | undefined
@@ -905,6 +927,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     setSelectedAgent(agent)
     savePreference(AGENT_STORAGE_KEY, agent.id)
+    setConfigChatOpen(false)
     setActivePanel("chat")
     newSession()
   }
@@ -1094,6 +1117,7 @@ export const Chatbot = (props: ChatbotProps) => {
         id: project.id,
         canonical: project.canonical,
         label: project.name ?? projectLabelFor(project.canonical),
+        named: typeof project.name === "string" && project.name.trim().length > 0,
         created: project.time.created,
         updated: project.time.updated,
         ...(project.vcs === undefined ? {} : { vcs: project.vcs }),
@@ -1103,7 +1127,17 @@ export const Chatbot = (props: ChatbotProps) => {
       const byCanonical = new Map<string, (typeof mapped)[number]>()
       for (const project of mapped) {
         const previous = byCanonical.get(project.canonical)
-        if (!previous || (project.updated ?? 0) > (previous.updated ?? 0)) {
+        if (!previous) {
+          byCanonical.set(project.canonical, project)
+          continue
+        }
+        // 同一目录可能有多个历史 project id；已命名的（已收藏）优先保留，
+        // 否则保留最近更新的一条。
+        if (project.named !== previous.named) {
+          if (project.named) byCanonical.set(project.canonical, project)
+          continue
+        }
+        if ((project.updated ?? 0) > (previous.updated ?? 0)) {
           byCanonical.set(project.canonical, project)
         }
       }
@@ -1154,6 +1188,7 @@ export const Chatbot = (props: ChatbotProps) => {
 
   const openSession = async (info: SessionInfo, options?: { readonly writeURL?: boolean }) => {
     const previousSessionID = session()?.id
+    setConfigChatOpen(false)
     // URL/session switch must not carry a previously open picker into the next chat.
     setMentionOpen(false)
     setMentionQuery("")
@@ -1237,9 +1272,11 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   /** 进入配置页：保存日常会话，切到配置专用会话（配置管理 agent + configRoot 目录）。 */
-  const enterConfig = async (): Promise<void> => {
+  const enterConfig = async (section: ConfigSection = "experts"): Promise<void> => {
     const current = session()
     if (current && current.agent !== CONFIG_AGENT) dailySessionSnapshot = current
+    setConfigChatOpen(false)
+    setActivePanel(section)
     // 进入配置页：清空上一段对话残留的草稿，重置为默认输入态。
     setDraft("")
     const configAgent = agents().find((item) => item.id === CONFIG_AGENT)
@@ -1248,7 +1285,8 @@ export const Chatbot = (props: ChatbotProps) => {
     if (cached) {
       await openSession(cached, { writeURL: false })
       setDraft("")
-      writeConfigURL()
+      setActivePanel(section)
+      writeConfigURL(section)
       return
     }
     try {
@@ -1271,7 +1309,8 @@ export const Chatbot = (props: ChatbotProps) => {
       setConfigSession(target)
       await openSession(target, { writeURL: false })
       setDraft("")
-      writeConfigURL()
+      setActivePanel(section)
+      writeConfigURL(section)
     } catch (cause) {
       toast(cause instanceof Error ? cause.message : "配置会话初始化失败")
     }
@@ -1281,9 +1320,20 @@ export const Chatbot = (props: ChatbotProps) => {
   const leaveConfig = (): void => {
     const daily = dailySessionSnapshot
     dailySessionSnapshot = null
+    setConfigChatOpen(false)
     setDraft("")
     if (daily) void openSession(daily)
     else newSession()
+  }
+
+  const createExpert = async (): Promise<void> => {
+    if (activePanel() !== "experts") await enterConfig("experts")
+    setConfigChatOpen(true)
+    const prompt =
+      "帮我创建一个专家：\n- 名称：\n- 职责：\n- 适用场景：\n- 工作方式：\n\n请先问我缺少的信息。"
+    setDraft(prompt)
+    saveDraft(prompt)
+    queueMicrotask(() => composerInput?.focus())
   }
 
   const openTaskCenter = (): void => {
@@ -1511,10 +1561,11 @@ export const Chatbot = (props: ChatbotProps) => {
       .catch(() => undefined)
       .finally(() => void refreshProjects())
     void refreshSessions().then(() => {
-      // /config deep link: open the capabilities workspace on refresh.
+      // /config deep link: open the requested config section on refresh.
       if (isConfigRoute()) {
-        setActivePanel("capabilities")
-        void enterConfig()
+        const section = configSectionFromLocation() ?? "experts"
+        setActivePanel(section)
+        void enterConfig(section)
         return
       }
       // Deep link / refresh: restore the session encoded in the URL once the
@@ -1528,16 +1579,17 @@ export const Chatbot = (props: ChatbotProps) => {
     const offURL = onSessionURLChange((sessionID) => {
       // URL hash #workbench drives the right-side workbench layout.
       syncWorkbenchFromLocation()
-      // /config is a workspace route, not a session; keep the config panel open.
+      // /config is a workspace route, not a session; keep the config section open.
       if (isConfigRoute()) {
-        if (activePanel() !== "capabilities") {
-          setActivePanel("capabilities")
-          void enterConfig()
+        const section = configSectionFromLocation() ?? "experts"
+        if (activePanel() !== section) {
+          setActivePanel(section)
+          void enterConfig(section)
         }
         return
       }
       // Leaving /config via back/forward: restore the daily session.
-      if (activePanel() === "capabilities") leaveConfig()
+      if (isConfigSection(activePanel())) leaveConfig()
       if (!sessionID) {
         newSession()
         return
@@ -2051,6 +2103,7 @@ export const Chatbot = (props: ChatbotProps) => {
       return null
     })
     if (!current) return
+    if (isConfigSection(activePanel())) setConfigChatOpen(true)
 
     const attached = attachments()
     const files = attached.map((file) => ({
@@ -2197,6 +2250,7 @@ export const Chatbot = (props: ChatbotProps) => {
     // 发送时若仍未选项目，ensureSession 会在项目根目录下自动新建 ws-* 子目录。
     setSelectedProject(null)
     savePreference(PROJECT_STORAGE_KEY, null)
+    setConfigChatOpen(false)
     setActivePanel("chat")
     newSession()
     void reloadProjectConfig(undefined, true)
@@ -2222,19 +2276,12 @@ export const Chatbot = (props: ChatbotProps) => {
     else savePreference(MODEL_STORAGE_KEY, null)
   }
 
-  const createProject = async (directory: string): Promise<void> => {
+  /** Register a directory as an OpenCode project. Idempotent. */
+  const registerProject = async (directory: string): Promise<ProjectChoice> => {
     const target = directory.trim()
-    if (target.length === 0) throw new Error("请选择工作目录")
-    setApiDirectory(target)
     await refreshProjects()
     const known = projects().find((project) => project.canonical === target)
-    if (known) {
-      const next = hiddenProjects().filter((id) => id !== known.id)
-      setHiddenProjects(next)
-      writeHiddenProjects(next)
-      selectProject(known)
-      return
-    }
+    if (known) return known
     await ensureGitRepository(target)
     // OpenCode has no project.create; a temporary session registers the
     // project, then is removed so creating a project does not leave a chat.
@@ -2242,22 +2289,113 @@ export const Chatbot = (props: ChatbotProps) => {
       title: "工作目录初始化",
       location: { directory: target },
     })
-    await refreshProjects()
-    const project =
-      projects().find((item) => item.canonical === target) ?? {
-        id: bootstrap.projectID ?? `local:${target}`,
-        canonical: target,
-        label: projectLabelFor(target),
-        created: bootstrap.time.created,
-        updated: bootstrap.time.updated,
-      }
+    // Registration is asynchronous inside the SDK; give it a moment instead of
+    // returning a placeholder that would never render in the sidebar.
+    let project = projects().find((item) => item.canonical === target)
+    const deadline = Date.now() + 3_000
+    while (!project && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      await refreshProjects()
+      project = projects().find((item) => item.canonical === target)
+    }
     await api.deleteSession(bootstrap.id).catch(() => undefined)
     await refreshProjects()
-    const nextHidden = hiddenProjects().filter((id) => id !== project.id)
-    setHiddenProjects(nextHidden)
-    writeHiddenProjects(nextHidden)
-    setSelectedProject(project)
-    savePreference(PROJECT_STORAGE_KEY, project.id)
+    if (!project) throw new Error(`项目注册失败：${target}`)
+    return project
+  }
+
+  /**
+   * Pin a project to the sidebar. "Pinned" is the server-persisted project
+   * name, so it survives browser switches and cache clears instead of living
+   * in localStorage.
+   */
+  const pinProjectChoice = async (
+    project: ProjectChoice,
+    name?: string,
+  ): Promise<ProjectChoice> => {
+    const next = (name ?? project.label).trim()
+    if (next.length === 0) throw new Error("项目名称不能为空")
+    const updated = await api.renameProject(project.id, next)
+    const label = updated.name ?? next
+    const pinned: ProjectChoice = {
+      ...project,
+      label,
+      named: true,
+      updated: updated.time.updated,
+    }
+    setProjects((list) =>
+      list.map((item) =>
+        item.id === project.id
+          ? { ...item, label, named: true, updated: updated.time.updated }
+          : item,
+      ),
+    )
+    setSelectedProject((current) => (current?.id === project.id ? pinned : current))
+    return pinned
+  }
+
+  /** Resolve an agent-supplied directory against the configured project root. */
+  const absoluteProjectPath = (directory: string): string => {
+    const raw = directory.trim()
+    if (raw.startsWith("/")) return raw.replace(/\/+$/, "") || "/"
+    const root = workspace()
+    if (!root) throw new Error("还没有配置项目根目录")
+    return `${root.replace(/\/+$/, "")}/${raw.replace(/^\/+|\/+$/g, "")}`
+  }
+
+  /**
+   * Agent-driven project creation (`ui.create_project`). The new project is
+   * pinned to the sidebar but the current conversation is left untouched.
+   */
+  const createProjectForAgent = async (
+    args: CreateProjectArgs,
+  ): Promise<CreateProjectResult> => {
+    try {
+      let target: string
+      let created = false
+      if (args.directory && args.directory.trim().length > 0) {
+        target = absoluteProjectPath(args.directory)
+        await api.createDirectory(target)
+      } else {
+        // No directory: follow the default rule and create a fresh ws-* folder
+        // under the configured project root.
+        target = (await createAutoWorkspace()).canonical
+        created = true
+      }
+      const project = await registerProject(target)
+      const pinned = await pinProjectChoice(project, args.name?.trim() || project.label)
+      // project.updated is not guaranteed for a freshly registered project;
+      // refresh explicitly so the sidebar list is authoritative.
+      await refreshProjects()
+      return {
+        ok: true,
+        projectID: pinned.id,
+        directory: pinned.canonical,
+        name: pinned.label,
+        created,
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      }
+    }
+  }
+
+  const createProject = async (directory: string): Promise<void> => {
+    const target = directory.trim()
+    if (target.length === 0) throw new Error("请选择工作目录")
+    setApiDirectory(target)
+    const known = projects().find((project) => project.canonical === target)
+    const project = await registerProject(target)
+    // 创建即收藏：用目录名作为项目名，固定到侧栏。
+    const pinned = await pinProjectChoice(project, project.label)
+    if (known) {
+      selectProject(pinned)
+      return
+    }
+    setSelectedProject(pinned)
+    savePreference(PROJECT_STORAGE_KEY, pinned.id)
     setApiDirectory(target)
     await reloadProjectConfig(target, true)
     newSession()
@@ -2331,12 +2469,14 @@ export const Chatbot = (props: ChatbotProps) => {
       setProjects((list) =>
         list.map((item) =>
           item.id === project.id
-            ? { ...item, label, updated: updated.time.updated }
+            ? { ...item, label, named: true, updated: updated.time.updated }
             : item,
         ),
       )
       setSelectedProject((current) =>
-        current?.id === project.id ? { ...current, label, updated: updated.time.updated } : current,
+        current?.id === project.id
+          ? { ...current, label, named: true, updated: updated.time.updated }
+          : current,
       )
     } catch (error) {
       toast(friendlyError(error, "重命名失败"))
@@ -2344,14 +2484,36 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
-  const removeProject = async (project: SidebarProject): Promise<void> => {
-    const next = [...new Set([...hiddenProjects(), project.id])]
-    setHiddenProjects(next)
-    writeHiddenProjects(next)
-    if (selectedProject()?.id === project.id) {
-      setSelectedProject(null)
-      savePreference(PROJECT_STORAGE_KEY, null)
-      newSession()
+  /** 加入项目（收藏）：给项目起一个名字，它就会常驻左侧栏。 */
+  const pinProject = async (project: SidebarProject): Promise<void> => {
+    try {
+      await pinProjectChoice(project)
+    } catch (error) {
+      toast(friendlyError(error, "加入项目失败"))
+      throw error
+    }
+  }
+
+  /** 取消收藏：清空名字，项目回到“未收藏”状态，但目录和会话都不动。 */
+  const unpinProject = async (project: SidebarProject): Promise<void> => {
+    try {
+      const updated = await api.renameProject(project.id, "")
+      const label = projectLabelFor(project.canonical)
+      setProjects((list) =>
+        list.map((item) =>
+          item.id === project.id
+            ? { ...item, label, named: false, updated: updated.time.updated }
+            : item,
+        ),
+      )
+      setSelectedProject((current) =>
+        current?.id === project.id
+          ? { ...current, label, named: false, updated: updated.time.updated }
+          : current,
+      )
+    } catch (error) {
+      toast(friendlyError(error, "取消收藏失败"))
+      throw error
     }
   }
 
@@ -3187,7 +3349,7 @@ export const Chatbot = (props: ChatbotProps) => {
               <span class="brand-version">v0.1.0</span>
             </header>
             <Sidebar
-              projects={visibleProjects()}
+              projects={sidebarProjects()}
               selectedProjectID={selectedProject()?.id}
               sessions={sessions()}
               activeSessionID={session()?.id}
@@ -3198,19 +3360,20 @@ export const Chatbot = (props: ChatbotProps) => {
                   openTaskCenter()
                   return
                 }
-                if (panel === "capabilities") {
-                  setActivePanel("capabilities")
-                  void enterConfig()
+                if (panel === "experts" || panel === "skills" || panel === "connectors") {
+                  void enterConfig(panel)
                   return
                 }
                 // Leaving config: restore the daily session and its URL.
-                if (activePanel() === "capabilities") leaveConfig()
+                if (isConfigSection(activePanel())) leaveConfig()
                 setActivePanel(panel)
               }}
               onCreateProject={() => openProjectPicker()}
               onSelectProject={selectProject}
               onRenameProject={renameProject}
-              onRemoveProject={removeProject}
+              onPinProject={pinProject}
+              onUnpinProject={unpinProject}
+              onManageProjects={() => setProjectsManagerOpen(true)}
               onRefreshProjects={refreshProjects}
               onRefreshSessions={refreshSessions}
               onOpenSession={openRecentSession}
@@ -3246,8 +3409,10 @@ export const Chatbot = (props: ChatbotProps) => {
                   <strong class="topbar__title">
                     {activePanel() === "tasks"
                       ? "定时任务"
-                      : activePanel() === "capabilities"
-                        ? "专家 · 技能 · 连接器"
+                      : isConfigSection(activePanel())
+                        ? configChatOpen()
+                          ? `${CONFIG_SECTION_LABEL[activePanel() as ConfigSection]} · 对话`
+                          : CONFIG_SECTION_LABEL[activePanel() as ConfigSection]
                         : session()?.title || "开始对话"}
                   </strong>
                   <Show when={session() && activePanel() === "chat"}>
@@ -3320,10 +3485,14 @@ export const Chatbot = (props: ChatbotProps) => {
 
         <main class="workspace">
         <Show
-          when={activePanel() === "chat" || activePanel() === "tasks"}
+          when={
+            activePanel() === "chat" ||
+            activePanel() === "tasks" ||
+            (isConfigSection(activePanel()) && configChatOpen())
+          }
           fallback={
             <Show
-              when={activePanel() === "capabilities"}
+              when={isConfigSection(activePanel())}
               fallback={
                 <div class="chat-scroll">
                   <PanelHost panel={activePanel() as Exclude<SidebarPanel, "chat">} />
@@ -3331,7 +3500,9 @@ export const Chatbot = (props: ChatbotProps) => {
               }
             >
               <Capabilities
+                section={activePanel() as ConfigSection}
                 agents={agents()}
+                onCreateExpert={createExpert}
                 onSummon={summonAgent}
                 onToast={toast}
               />
@@ -3339,6 +3510,21 @@ export const Chatbot = (props: ChatbotProps) => {
           }
         >
           <div class="chat-pane">
+          <Show when={isConfigSection(activePanel())}>
+            <div class="config-chat__bar">
+              <button
+                type="button"
+                class="config-chat__back"
+                onClick={() => setConfigChatOpen(false)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m14 6-6 6 6 6" />
+                </svg>
+                返回{CONFIG_SECTION_LABEL[activePanel() as ConfigSection]}
+              </button>
+              <span class="config-chat__hint">配置对话</span>
+            </div>
+          </Show>
           <div
             class="chat-scroll"
             ref={scrollEl}
@@ -3401,7 +3587,7 @@ export const Chatbot = (props: ChatbotProps) => {
           hidden={
             activePanel() !== "chat" &&
             activePanel() !== "tasks" &&
-            activePanel() !== "capabilities"
+            !isConfigSection(activePanel())
           }
         >
 
@@ -3521,7 +3707,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   ? "Enter 追加指令…"
                   : forms().length > 0
                     ? "直接输入你的回答…"
-                    : activePanel() === "capabilities"
+                    : isConfigSection(activePanel())
                       ? "让 AI 创建或调整专家、技能、连接器…"
                       : (props.placeholder ?? "直接告诉 AI，你想做什么…  / 指令  ! Shell")
               }
@@ -3786,6 +3972,21 @@ export const Chatbot = (props: ChatbotProps) => {
             fileRequest={fileRequest()}
           />
         </>
+      </Show>
+
+      <Show when={projectsManagerOpen()}>
+        <ProjectManager
+          projects={projects()}
+          selectedProjectID={selectedProject()?.id}
+          onPin={pinProject}
+          onUnpin={unpinProject}
+          onRename={renameProject}
+          onCreate={() => {
+            setProjectsManagerOpen(false)
+            openProjectPicker()
+          }}
+          onClose={() => setProjectsManagerOpen(false)}
+        />
       </Show>
 
       <Show when={projectOpen()}>
