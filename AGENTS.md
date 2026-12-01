@@ -9,7 +9,7 @@
 ```text
 一个 Bun 进程
   ├─ Fastify 监听 :34096
-  ├─ /api/*  → 178 个官方 operation → SDK in-memory router
+  ├─ /api/*  → 200 个官方 operation → SDK in-memory router
   ├─ /openapi.json
   ├─ /api/event、session.log → SSE
   ├─ /* → webapp/ 正式构建产物
@@ -19,11 +19,11 @@
 ## 2. 不可破坏的架构约束
 
 1. **禁止 `opencode serve`**：不得启动 `opencode serve`、不得 fork OpenCode 子进程、不得要求本机预先运行 OpenCode。
-2. **只允许 `OpenCode.create()`**：嵌入式宿主必须来自 `@opencode/sdk`；`server/src/host.ts` 是唯一宿主创建入口。
+2. **嵌入式宿主只来自 `@opencode/sdk`**：`server/src/host.ts` 是唯一宿主创建入口，加载 SDK 的 embedded host（`internal/host.js` 的 `create`）拿到 runtime 与内存 `fetch`，再用 `@opencode/client` 构建 client。公开的 `OpenCode.create()` 会丢掉 runtime，导致定时任务不 tick，不能单独使用。
 3. **Fastify 是唯一监听层**：`server/src/server.ts` 负责全部 HTTP/SSE；不得再起第二个 UI/API 监听端口。
 4. **契约以官方 OpenAPI 为准**：`server/src/contract/openapi.json` 是官方原文；`server/src/contract/operations.generated.ts` 由脚本生成，禁止手改。
-5. **全量 operation 可寻址**：178 个 operation 必须全部注册；不能用“先不暴露”省略路由。
-6. **终端 WebSocket 例外**：官方 `pty.connect` 允许由 Fastify 边缘做真实 upgrade，并桥接到 SDK 的 Pty service，仅用于工作区终端。`experimental.persistentPty.connect`、`experimental.mcp.client`、`experimental.machine.link` 保持显式 `501 NotImplementedError`；不得用轮询、假事件或自定义协议冒充 WebSocket。
+5. **全量 operation 可寻址**：200 个 operation 必须全部注册（当前 192 可用 + 8 个显式 `501`）；不能用“先不暴露”省略路由。
+6. **终端 WebSocket 例外**：官方 `pty.connect` 允许由 Fastify 边缘做真实 upgrade，并桥接到 SDK 的 Pty service，仅用于工作区终端。`experimental.persistentPty.connect`、`experimental.mcp.client`、`experimental.machine.link` 保持显式 `501 NotImplementedError`；另有 5 个 `experimental.blob.*` 写操作（`list/create/update/remove/content`）因 `@opencode/sdk` 2.4.3 只实现 `get` 而同样返回 `501`。不得用轮询、假事件或自定义协议冒充 WebSocket。
 7. **默认无边缘鉴权**：这是用户明确选择。默认只绑定 `127.0.0.1`；改为对外监听前必须让用户拍板，不得自行加 token 或开放公网。
 8. **默认端口 34096**：修改端口需要用户确认。
 9. **通信边界**：HTTP/SSE + 官方插件 RPC 是主通道；唯一例外是官方 `pty.connect` 的终端 WebSocket（仅承载 PTY 字节流）。不得自行加 Unix socket、stdio RPC、Electron IPC 或自定义 WebSocket RPC。
@@ -57,14 +57,14 @@
 3. 检查 `sdk` 映射、`wrapData`、`response` 类型、`pathParams`、`query`、`body`。
 4. 如有 SDK 方法差异，更新 `SDK_METHOD_OVERRIDES` / `UNSUPPORTED`，不要手改生成文件。
 5. `bun run contract:check` 必须通过。
-6. 更新 README 的 operation 数量与基线版本。
+6. 更新 README、`docs/DESIGN.md` 的 operation 数量与基线版本。
 
 新增路由后，必须验证：
 
 - 官方 `@opencode/client` 能调用；
 - 错误能映射到官方状态码；
 - SSE/二进制类型正确；
-- 不破坏 178 个 operation 的全量注册。
+- 不破坏 200 个 operation 的全量注册。
 
 ## 6. 验证门禁
 
@@ -78,7 +78,7 @@ bun run contract:check
 
 最低测试覆盖：
 
-- 178 个 operation 与 SDK 方法逐一可解析；
+- 200 个 operation 与 SDK 方法逐一可解析；
 - 官方 client 的 wrapper 形状（`{data}` / `{location,data}` / 裸值）；
 - session 创建/读取/错误映射；
 - `@opencode/client` 的 SSE 订阅；
@@ -99,12 +99,16 @@ bun run contract:check
 | `server/src/api/fs.ts` | OpenCode 缺失的通用文件原子能力，不含 UI/业务语义 |
 | `server/src/api/terminal.ts` | 官方 `pty.connect` 的 Fastify WebSocket 边缘，只做 PTY 桥接 |
 | `webapp/` | 正式 UI（Solid + Vite）；构建产物 `webapp/dist`，由 Fastify 同进程托管 |
-| `webapp/public/presets/` | webapp 预设资产（面板 MDX、侧栏等），不进入 server API |
+| `webapp/public/presets/` | webapp 预设资产（面板 MDX、任务中心 JSON），不进入 server API |
+| `config/` | 应用配置模板（agents / skills / commands / plugins / apps）；开发期直接作为配置根 |
+| `tasks/` | 定时任务入口的固定工作目录，由 server 创建并通过 `/health` 下发 |
+| `workspaces/` | 默认项目根；每个新对话在其下自动创建独立 `ws-*` 目录 |
 | `prototype/` | 交互主页评审稿，不是生产 UI；只能挂在 `/prototype/`，不得作为 `/` 的产物 |
 | `desktop/` | Tauri 托盘壳：菜单栏常驻、拉起并守护内置 bun server、打开系统浏览器；不渲染 UI、不含业务逻辑，资源经官方 HTTP/SSE 通道 |
 | `server/tests/` | 端到端与契约测试 |
 | `server/scripts/` | 契约生成等构建脚本 |
-| `scripts/` | 仓库级开发脚本（重启等） |
+| `scripts/` | 仓库级开发脚本（重启、构建、版本） |
+| `docs/` | 设计、维护、发布说明与调研文档 |
 
 ## 8. 与用户协作
 
@@ -122,7 +126,7 @@ bun run contract:check
 | --- | --- | --- |
 | 应用配置 | `opencode.json`、专家/agents、技能/skills、commands、plugins | `<应用数据根>/.config/opencode/` |
 | 运行时数据 | `opencode.db`、会话、凭据、日志、缓存、repos | `<应用数据根>/.local/share/opencode/`、`.local/state/opencode/`、`.cache/opencode/` |
-| 用户项目 | 用户让 AI 读写、修改的代码和文件 | 默认 `~/Documents/橙子AI/`，作为 workspace |
+| 用户项目 | 用户让 AI 读写、修改的代码和文件 | 默认 `~/Documents/橙子AI/workspaces`（新对话各自建子目录） |
 
 1. 应用数据根：开发环境用仓库根 `.data/`；打包后的 macOS App 用 `~/Library/Application Support/橙子AI/`。不得写入 `.app` bundle。
 2. 内部采用 OpenCode 原生 XDG 布局：配置在 `.config/opencode/`，数据在 `.local/share/opencode/`，状态在 `.local/state/opencode/`，缓存在 `.cache/opencode/`。

@@ -17,7 +17,7 @@
 - 专家、技能、插件、连接器都是普通文件（`agents/*.md`、`skills/*/SKILL.md`、`config/plugins/`、`opencode.json`），可版本化、可分享。
 - 所有数据留在本机：默认只监听 `127.0.0.1:34096`，除模型请求外不经过第三方。
 
-底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整暴露 OpenCode V2 契约（200 个 operation），所以任何兼容 OpenCode 的客户端也能直接接进来。
+底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整暴露 OpenCode V2 契约（200 个 operation，192 个可用，其余是 SDK 版本边界上的显式 501），所以任何兼容 OpenCode 的客户端也能直接接进来。
 
 ## 功能
 
@@ -63,7 +63,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 4. 生成开始菜单快捷方式「橙子AI」
 5. 启动本地服务并打开 <http://127.0.0.1:34096>
 
-要求：Windows 10/11，PowerShell 5.1+。数据在 `%LOCALAPPDATA%\OrangeAI\data`，项目默认在 `文档\橙子AI`。
+要求：Windows 10/11，PowerShell 5.1+。数据在 `%LOCALAPPDATA%\OrangeAI\data`，项目默认在 `文档\橙子AI\workspaces`。
 
 > Windows 版目前是「本地服务 + 浏览器」形态，没有托盘壳。关闭命令窗口即停止服务。
 
@@ -111,7 +111,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 | --- | --- | --- |
 | 应用配置 | `~/Library/Application Support/橙子AI/.config/opencode/` | `%LOCALAPPDATA%\OrangeAI\data\.config\opencode\` |
 | 会话数据库、日志 | `…/.local/share/opencode/` | `…\.local\share\opencode\` |
-| 用户项目 | `~/Documents/橙子AI` | `%USERPROFILE%\Documents\橙子AI` |
+| 用户项目 | `~/Documents/橙子AI/workspaces` | `%USERPROFILE%\Documents\橙子AI\workspaces` |
 
 - 服务只绑定 `127.0.0.1`，默认没有边缘鉴权；不要直接暴露到公网。
 - 模型请求发往你配置的服务商，其余数据不出本机。

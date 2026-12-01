@@ -46,7 +46,8 @@ flowchart TB
 
 关键点：
 
-- `server/src/host.ts` 只调用 `OpenCode.create()`；没有任何 `opencode serve` 或 `Bun.spawn`。
+- `server/src/host.ts` 是唯一宿主创建入口：加载 `@opencode/sdk` 的 embedded host（`internal/host.js` 的 `create`），保留 runtime 与内存 `fetch`，再用 `@opencode/client` 构建 client；没有任何 `opencode serve` 或 `Bun.spawn`。
+- 公开的 `OpenCode.create()` 会丢掉 runtime，导致定时任务调度器不 tick；`host.ts` 因此直接加载低层模块并手动 `runFork` `Automation.run`。
 - `server/src/server.ts` 是唯一 HTTP 监听层；它按官方 OpenAPI 清单注册路由。
 - `server/src/api/input.ts` 把官方 HTTP 请求还原成 SDK 方法输入（包括 `location[directory]`、数组、二进制 body）。
 - `server/src/api/sse.ts` 把 SDK 的 `AsyncIterable` 写成官方 `text/event-stream`。
@@ -65,7 +66,7 @@ server/
   src/
     index.ts               启动、进程守卫、优雅退出
     config.ts              环境变量
-    host.ts                OpenCode.create() 嵌入式宿主
+    host.ts                嵌入式宿主（internal/host.js + @opencode/client）
     server.ts              Fastify 服务、200 路由、静态 webapp
     runtime.ts             uncaughtException / unhandledRejection 守卫
     api/
@@ -81,12 +82,15 @@ server/
   scripts/
     generate-contract.ts   契约生成 / 校验
   tests/
-    api.test.ts            官方 client 端到端 + SSE + 错误映射
+    api.test.ts            官方 client 端到端 + SSE + PTY WebSocket + 错误映射
+    config.test.ts         数据根 / 配置目录 / 默认路径
+    shutdown.test.ts       SSE 长连接下的关闭超时
 webapp/
   package.json             @chengzi/webapp
   tsconfig.json
   src/                     SolidJS UI 源码
-  public/presets/          webapp 预设（面板 MDX、侧栏等）
+  public/presets/          面板 MDX、任务中心 JSON
+  public/providers/        服务商 logo
   dist/                    Vite 构建产物（由 server 托管）
 config/
   opencode.json            应用级 OpenCode 配置
@@ -94,11 +98,21 @@ config/
   skills/                  技能
   commands/                命令
   plugins/                 插件（含 ui-commands）
+  apps/                    欢迎页 / 面板预设 MDX
+tasks/                     定时任务入口的固定工作目录（server 启动时创建）
+workspaces/                默认项目根；每个新对话建独立 ws-* 子目录
 desktop/
-  src-tauri/               Tauri 托盘壳（菜单栏常驻、守护内置 server）
+  src-tauri/src/main.rs    Tauri 托盘壳（菜单栏常驻、守护内置 server）
+  src-tauri/               bundle 配置、Info.plist、图标
 scripts/
-  build-desktop.sh         macOS 托盘应用构建
+  build-desktop.sh         macOS 托盘应用构建（runtime.tar + Tauri）
+  build-macos-app.sh       旧版纯 shell .app 构建
   dev-restart.sh           本地类型检查、构建与重启
+  version.ts               版本契约 CLI
+  sync-version.ts          从 versions/ 生成 npm / Tauri 版本字段
+versions/
+  macos.json               版本唯一事实源
+  windows.json
 prototype/
   index.html               交互主页评审稿（不是产物）
 ```
@@ -138,7 +152,7 @@ Windows 当前不提供桌面壳，走源码安装脚本 `install.ps1`：安装 
 | `CHENGZI_PORT` | `34096` | 监听端口 |
 | `CHENGZI_DATA_ROOT` | 开发 `<仓库>/.data`；打包 `~/Library/Application Support/橙子AI` | 应用配置与运行时数据根 |
 | `CHENGZI_CONFIG_DIR` | 开发 `<仓库>/config`；打包 `<数据根>/.config/opencode` | OpenCode 全局配置根 |
-| `CHENGZI_WORKSPACE` | `~/Documents/橙子AI` | 默认用户项目目录 |
+| `CHENGZI_WORKSPACE` | `~/Documents/橙子AI/workspaces` | 默认用户项目根目录 |
 | `CHENGZI_DATABASE` | `<数据根>/.local/share/opencode/opencode.db` | SQLite 路径；`:memory:` 为内存库 |
 | `CHENGZI_WEBAPP_DIR` | `<仓库>/webapp/dist` | 正式 webapp 构建目录；缺失时 `/` 返回服务信息 |
 | `CHENGZI_PROTOTYPE_DIR` | `<仓库>/prototype` | 评审稿目录；只挂在 `/prototype/` |
@@ -160,12 +174,15 @@ Windows 当前不提供桌面壳，走源码安装脚本 `install.ps1`：安装 
   .local/share/opencode/    DB、日志、repos、凭据状态
   .local/state/opencode/
   .cache/opencode/
+  tts/                      语音技能的本地模型与合成产物
 ```
+
+- 开发期配置根指向仓库 `config/`，定时任务工作目录是仓库 `tasks/`；打包后分别为 `<数据根>/.config/opencode/` 与 `<数据根>/.config/tasks/`（`tasks` 与配置根同级）。
 
 - 应用配置模板在 `config/`；开发期 `config.directory` 直接指向它，打包时复制到 `.config/opencode/`。
 - `OPENCODE_CONFIG_DIR` 指向配置根；`XDG_DATA_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME` 必须在导入 SDK 前设置。
 - 不修改 `HOME`，也不覆盖 `XDG_CONFIG_HOME`，避免影响 git 等外部工具。
-- 用户项目默认 `~/Documents/橙子AI`，与应用数据严格分离。
+- 用户项目默认 `~/Documents/橙子AI/workspaces`，与应用数据严格分离；每个新对话在其下创建独立 `ws-*` 目录。
 
 ## 6. API
 
@@ -177,7 +194,7 @@ Windows 当前不提供桌面壳，走源码安装脚本 `install.ps1`：安装 
 - `/api/fs/*`、`/api/vcs/*`、`/api/worktree/*`
 - `/api/event`（SSE）
 - `/api/experimental/session/{sessionID}/log`（SSE）
-- 其余 170+ operation
+- 其余 190+ operation
 
 附加端点：
 
@@ -213,7 +230,7 @@ Windows 当前不提供桌面壳，走源码安装脚本 `install.ps1`：安装 
 职责边界：
 
 - server 只提供 OpenCode 运行时、官方 operation、SSE、二进制读写和缺失的通用文件原子能力。
-- 面板、侧栏、欢迎页等 UI 预设属于 webapp，放在 `webapp/public/presets/`，通过静态资源加载。
+- 面板、侧栏、欢迎页等 UI 预设属于 webapp：欢迎页读配置根下的 `apps/*.mdx`，任务中心与面板静态资源放 `webapp/public/presets/`，通过静态资源加载。
 - server 不提供 `/api/ui/*` 这类 UI/业务语义接口。
 
 ```bash
@@ -232,6 +249,8 @@ UI 直接访问官方 API：
 
 模型与服务商均从 API 获取，不在前端写死；provider logo 直接以图片展示，不加外壳。
 
+入口隔离：`/health` 下发 `configDir` 与 `tasksDir`，配置会话固定在配置根、定时任务会话固定在 `tasks/`，两者都不进「最近」列表；侧栏「专家·技能 / 插件·连接器 / 定时任务」进入时只重置到对应预设与目录，首次发消息才创建会话。
+
 ### 文件与二进制
 
 - 读：`GET /api/fs/read/*` 返回 `application/octet-stream`，支持单段 `Range`（206 / 416）。
@@ -248,8 +267,11 @@ OpenCode 缺少的通用文件原子能力由 server 补齐，不带 UI/业务�
 | `POST /api/fs/copy` | JSON `{from,to}`，复制文件或目录 |
 | `POST /api/fs/move` | JSON `{from,to}`，移动/重命名 |
 | `DELETE /api/fs/remove?path=...&recursive=true` | 删除文件或目录 |
+| `POST /api/fs/open?path=...` | 用系统默认应用打开文件 |
 
 相对路径按 `x-opencode-directory` 解析，绝对路径原样使用；错误映射到 400/403/404/409。
+
+工作区里的 `.mdx` 按 Markdown 预览，不执行文件内的 JavaScript；只有应用配置根下的 `apps/*.mdx` 预设会被 `evaluate`。
 
 ### UI 控制通道（`config/plugins/ui-commands`）
 
@@ -286,7 +308,7 @@ bun run test        # 在 @chengzi/server 内运行 bun test
 bun run contract:check
 ```
 
-测试覆盖：官方 client 的 wrapper 形状、session 创建/读取、错误映射、SSE、二进制文件读取、webapp、OpenAPI、501 受限端点，以及 200 个 operation 与 SDK 方法的逐一对应。
+测试覆盖：官方 client 的 wrapper 形状、session 创建/读取、错误映射、SSE、二进制文件读取与 `Range`、`/api/fs/*` 原子能力、webapp、OpenAPI、501 受限端点、`pty.connect` 的真实 WebSocket 桥接、SSE 长连接下的关闭超时，以及 200 个 operation 与 SDK 方法的逐一对应。
 
 ## 12. 发布与维护
 

@@ -10,7 +10,7 @@
 
 - ASR：`sherpa-onnx-node` + SenseVoiceSmall int8（228MB），跑在 Bun 的 worker 里；7.45s 语音解码 77ms，RTF 0.01，自带标点/ITN，中英混说可用。
 - TTS：默认调用系统 `say`，0MB 模型、无额外常驻内存，11 个中文音色、中英混读比开源模型好，每句约 0.5s；sherpa-onnx 的 Kokoro/MeloTTS 作为跨平台备选（140–163MB）。
-- 不引入 WebSocket，不新增监听端口，不改 178 个官方 operation；仅新增 `/api/speech/*` 原子接口 + `sherpa-onnx-node` 依赖（安装包 +35MB）。
+- 不引入 WebSocket，不新增监听端口，不改 200 个官方 operation；仅新增 `/api/speech/*` 原子接口 + `sherpa-onnx-node` 依赖（安装包 +35MB）。
 - 内存：只装 ASR 约 850MB RSS；再叠加开源 TTS 约 1.2GB；用系统 `say` 则不增加。
 - 三个实测踩到的坑：`generateAsync` 在 Bun 下 SIGSEGV；`worker.terminate()` SIGABRT；MeloTTS 的 int8 权重在 release 里是 133 字节的 LFS 指针文件。
 - 额外发现：sherpa-onnx 2.0 移除了 espeak，Kokoro/Melo 只认自带 lexicon，`onnx`、`npm`、`typecheck` 这类术语会被整词跳过；`say` 会尝试读出来，这是把它设为默认 TTS 的主要原因。
@@ -178,7 +178,7 @@ TTS 是 provider 抽象：`say`（macOS，默认）/ `sherpa`（跨平台）/ `c
 | --- | --- |
 | 禁止 `opencode serve` / 子进程跑 OpenCode | 不涉及；语音 worker 只加载 sherpa-onnx |
 | Fastify 是唯一监听层 | 语音路由注册在现有 Fastify 实例上 |
-| 178 个 operation 全量注册 | 不动 `operations.generated.ts` / `openapi.json`；语音是独立的非契约路由 |
+| 200 个 operation 全量注册 | 不动 `operations.generated.ts` / `openapi.json`；语音是独立的非契约路由 |
 | 不加自定义 WebSocket RPC | 全程 HTTP；流式识别改用「分块 POST + 轮询结果」 |
 | server 只做通用原子能力 | `/api/speech/*` 只接受音频字节和纯文本，不含聊天/UI 语义；断句、跳过代码块、自动朗读都在 webapp |
 | 存储边界 | 模型进 `<dataRoot>/speech/models/`；不写用户项目目录 |
@@ -301,7 +301,7 @@ POST /api/speech/warmup
 - 单元：manifest/sha256 校验、PCM→WAV、切句/清洗、队列顺序与超时、错误码映射。
 - 端到端：fixture wav 转写（无模型时跳过）、`/tts` 返回可解码 WAV、模型安装失败回滚。
 - 稳定性：1000 次合成、200 次识别、worker 崩溃后自动恢复。
-- 约束回归：`bun run typecheck` / `bun run test` / `bun run contract:check` 全绿，178 个 operation 不变。
+- 约束回归：`bun run typecheck` / `bun run test` / `bun run contract:check` 全绿，200 个 operation 不变。
 
 ## 13. 需要你拍板的决策
 

@@ -11,6 +11,20 @@
 - 修复首次安装后 server 反复启动退出：默认工作区目录不存在时不再因 `CHENGZI_WORKSPACE` 严格校验而启动失败，server 自动创建目录，Tauri 壳也不再误传默认路径。
 - 版本升到 0.1.2（`000.001.002`）。
 
+### 性能与安全
+
+- webapp 构建只保留最近 3 代哈希产物（`webapp/scripts/prune-dist.ts`，`CHENGZI_WEBAPP_KEEP_BUILDS` 可调）：`webapp/dist` 从 599MB 降到 24MB，打包体积同步下降。
+- 流式 Markdown 改为按空行切分 + 前缀缓存 + 自适应节流（40–150ms），KaTeX 结果有界缓存；Mermaid 代码块写完前不再逐帧渲染。
+- 输入草稿 localStorage 写入防抖；空闲时不再常驻会话时钟与历史压缩卡计时器；任务中心轮询 4s→8s 且页面隐藏时暂停；流式期间会话列表刷新 500ms→2s。
+- 文件预览增加大小上限（文本 512KB 走 Range 且只读、docx 32MB、pptx 64MB、xlsx 32MB、媒体 256MB），目录最多渲染 400 行；附件总量上限 40MB，避免渲染进程被大文件拖死。
+- 工作区 `.mdx` 改为按 Markdown 预览，不再执行文件内 JavaScript（只有配置根 `apps/*.mdx` 预设仍 evaluate），避免打开不受信任文件时在应用源内执行代码。
+
+### 文档
+
+- 按实际实现修正文档：200 个 operation（192 可用 + 8 个 501）、嵌入式宿主入口 `internal/host.js`、默认项目根 `~/Documents/橙子AI/workspaces`、`tasks/` 目录、发布 tag 与产物命名。
+- 验证：`bun run typecheck` 通过；`bun run test` 14 pass / 0 fail；`bun run contract:check` 200 operations；`bun run webapp:build` 通过；headless Chrome 冒烟与 Markdown 静态/流式渲染对比通过。
+
+
 ## 2026-12-01
 
 ### 依赖升级

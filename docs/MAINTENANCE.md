@@ -87,14 +87,16 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 - 打包前先完成构建与门禁，并确认当前代码就是用户要的版本。
 - 打包产物不提交到仓库。
 
-## 6. 当前基线（2026-12-01）
+## 6. 当前基线（2026-12-02）
 
 - 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.3。
+- 版本：`0.1.2`（`000.001.002`），事实源 `versions/macos.json` / `versions/windows.json`。
 - OpenCode V2 契约：200 operations，192 supported；`pty.connect` 由 Fastify 边缘 WebSocket 桥接，其余 3 个 raw WebSocket operation 与 5 个 SDK 尚未实现的 `experimental.blob.*` 写操作显式 501。
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
 - 默认专家：AI助手。
-- 验证基线：`bun run test` 14 pass / 0 fail（含真实 PTY WebSocket 用例）。
+- 默认项目根：`~/Documents/橙子AI/workspaces`，每个新对话在根下自动创建 `ws-*` 子目录。
+- 验证基线：`bun run test` 14 pass / 0 fail（含真实 PTY WebSocket 与关闭超时用例）。
 
 ## 7. 已知事项
 
@@ -106,11 +108,11 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 
 对外分发走 GitHub Releases，安装入口固定为仓库根目录的 `install.sh`（macOS）与 `install.ps1`（Windows）。
 
-1. 确认 `main` 通过门禁（typecheck / test / contract:check）。
-2. 更新版本号与 `CHANGELOG.md`。
-3. 打 tag 并推送：`git tag v0.1.0 && git push origin v0.1.0`。
-4. `.github/workflows/release.yml` 在 macOS runner 上构建 `橙子AI.app` + dmg，重命名为 `OrangeAI-<tag>-macos-arm64.*` 后上传 Release。
-5. Windows 不产出桌面壳：`install.ps1` 拉取源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
+1. 确认目标平台通过门禁（typecheck / test / contract:check）。
+2. 更新 `versions/<platform>.json`，执行 `bun run version:sync` 同步 npm / Tauri 版本字段，再更新 `CHANGELOG.md` 与 `docs/release-notes/<tag>.md`。
+3. 打平台 tag 并推送：`git tag macos-arm64-v0.1.2 && git push origin macos-arm64-v0.1.2`。tag 必须是 `<platform>-<arch>-v<version>`，且与版本事实源一致、单调不回退。
+4. `.github/workflows/release.yml` 先校验 tag 与 release notes 存在，再在对应架构的 macOS runner 上构建，产物重命名为纯 ASCII 的 `OrangeAI_<version>_<arch>.dmg` / `.app.zip` 后上传 Release。
+5. Windows 不产出桌面壳：`install.ps1` 拉取 Release 源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
 
 约束：
 
