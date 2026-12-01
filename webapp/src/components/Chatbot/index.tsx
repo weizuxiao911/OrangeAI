@@ -24,6 +24,7 @@ import { SettingsModal } from "../SettingsModal"
 import { Sidebar, type SidebarPanel, type SidebarProject } from "../Sidebar"
 import { SessionViewSwitcher } from "../SessionViewSwitcher"
 import { Workbench } from "../Workbench"
+import { TaskCenter } from "../TaskCenter"
 import { TaskWelcome } from "../TaskCenter/TaskWelcome"
 import { Welcome } from "../Welcome"
 import { PanelHost } from "../PanelHost"
@@ -49,12 +50,14 @@ import { clearSessionUnread, markSessionUnread } from "../../services/sessionUnr
 import {
   configSectionFromLocation,
   isConfigRoute,
+  isTasksRoute,
   onSessionURLChange,
   sessionFromLocation,
   type ConfigSection,
   workbenchFromLocation,
   writeConfigURL,
   writeSessionURL,
+  writeTasksURL,
   writeWorkbenchHash,
   writeWorkbenchState,
 } from "../../services/route"
@@ -478,6 +481,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const [sessions, setSessions] = createSignal<readonly SessionInfo[]>([])
   const [sessionsLoading, setSessionsLoading] = createSignal(false)
   const [taskPreset, setTaskPreset] = createSignal<TaskCenterPreset | null>(null)
+  const [taskChatOpen, setTaskChatOpen] = createSignal(false)
   const [children, setChildren] = createSignal<readonly SessionInfo[]>([])
   const [statusTick, setStatusTick] = createSignal(0)
   // Run clocks are keyed by session id. A single global timestamp made a newly
@@ -671,6 +675,14 @@ export const Chatbot = (props: ChatbotProps) => {
     setSidebarOpen(false)
     setWorkbenchOpen(true)
     writeWorkbenchHash(true)
+  }
+
+  /** 定时任务用独立页面，不收右侧重复面板。 */
+  const closeWorkbench = (): void => {
+    if (!workbenchOpen()) return
+    setWorkbenchOpen(false)
+    writeWorkbenchHash(false)
+    setSidebarOpen(sidebarBeforeWorkbench)
   }
 
   // Agent-driven UI actions, dispatched from official `rpc.ui-commands.command`
@@ -1260,6 +1272,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const openSession = async (info: SessionInfo, options?: { readonly writeURL?: boolean }) => {
     const previousSessionID = session()?.id
     setConfigChatOpen(false)
+    setTaskChatOpen(false)
     // URL/session switch must not carry a previously open picker into the next chat.
     setMentionOpen(false)
     setMentionQuery("")
@@ -1394,13 +1407,24 @@ export const Chatbot = (props: ChatbotProps) => {
   // 这里用固定描述兜底，保证入口始终可用。
   const TASK_AGENT: AgentChoice = { id: "任务管理", name: "任务管理", mode: "primary" }
 
+  /** 侧栏入口：只打开独立的任务列表页，不新建会话、不展开右侧面板。 */
   const openTaskCenter = (): void => {
+    setTaskChatOpen(false)
+    setActivePanel("tasks")
+    closeWorkbench()
+    writeTasksURL()
+  }
+
+  /** 用户显式点「新任务」后才进入任务对话。 */
+  const openTaskChat = (): void => {
     const agent = agents().find((item) => item.id === "任务管理") ?? TASK_AGENT
+    setTaskChatOpen(true)
     newSession()
     setActivePanel("tasks")
     setSelectedAgent(agent)
-    setWorkbenchDirectory(workspaceDirectory())
-    showWorkbench()
+    closeWorkbench()
+    // 新任务仍在 /tasks 下，避免一次点击产生第二个 URL。
+    writeTasksURL("replace")
   }
 
   const applyTaskPrompt = (prompt: string): void => {
@@ -1636,6 +1660,13 @@ export const Chatbot = (props: ChatbotProps) => {
       .catch(() => undefined)
       .finally(() => void refreshProjects())
     void refreshSessions().then(() => {
+      // /tasks deep link: open the standalone task page on refresh.
+      if (isTasksRoute()) {
+        setTaskChatOpen(false)
+        setActivePanel("tasks")
+        closeWorkbench()
+        return
+      }
       // /config deep link: open the requested config section on refresh.
       if (isConfigRoute()) {
         const section = configSectionFromLocation() ?? "experts"
@@ -1654,6 +1685,16 @@ export const Chatbot = (props: ChatbotProps) => {
     const offURL = onSessionURLChange((sessionID) => {
       // URL hash #workbench drives the right-side workbench layout.
       syncWorkbenchFromLocation()
+      // /tasks is a workspace route, not a session.
+      if (isTasksRoute()) {
+        if (activePanel() !== "tasks") {
+          setTaskChatOpen(false)
+          setActivePanel("tasks")
+        }
+        closeWorkbench()
+        return
+      }
+      if (activePanel() === "tasks") setTaskChatOpen(false)
       // /config is a workspace route, not a session; keep the config section open.
       if (isConfigRoute()) {
         const section = configSectionFromLocation() ?? "experts"
@@ -3454,7 +3495,7 @@ export const Chatbot = (props: ChatbotProps) => {
 
   /** Keep the switcher next to the title so the hover edit button has a fixed slot. */
   const renderSessionViewSwitcher = () => (
-    <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
+    <Show when={activePanel() === "chat" || (activePanel() === "tasks" && taskChatOpen())}>
       <SessionViewSwitcher
         session={session()}
         childSessions={children()}
@@ -3597,7 +3638,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 type="button"
                 class="topbar__task-new"
                 title="开始新的任务对话"
-                onClick={openTaskCenter}
+                onClick={openTaskChat}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 5v14M5 12h14" />
@@ -3632,21 +3673,23 @@ export const Chatbot = (props: ChatbotProps) => {
                 </svg>
               </button>
             </Show>
-            <button
-              type="button"
-              class="topbar__workbench-toggle"
-              classList={{ "is-active": workbenchOpen() }}
-              aria-label={workbenchOpen() ? "收起工作区" : "打开工作区"}
-              aria-pressed={workbenchOpen()}
-              title={workbenchOpen() ? "收起工作区" : "打开工作区"}
-              onClick={toggleWorkbench}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="16" rx="3" />
-                <path d="M15 4v16" />
-                <path d="M7.5 9h4.5M7.5 12h4.5M7.5 15h3" />
-              </svg>
-            </button>
+            <Show when={activePanel() === "chat"}>
+              <button
+                type="button"
+                class="topbar__workbench-toggle"
+                classList={{ "is-active": workbenchOpen() }}
+                aria-label={workbenchOpen() ? "收起工作区" : "打开工作区"}
+                aria-pressed={workbenchOpen()}
+                title={workbenchOpen() ? "收起工作区" : "打开工作区"}
+                onClick={toggleWorkbench}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="3" />
+                  <path d="M15 4v16" />
+                  <path d="M7.5 9h4.5M7.5 12h4.5M7.5 15h3" />
+                </svg>
+              </button>
+            </Show>
           </Show>
           </div>
         </header>
@@ -3655,27 +3698,48 @@ export const Chatbot = (props: ChatbotProps) => {
         <Show
           when={
             activePanel() === "chat" ||
-            activePanel() === "tasks" ||
+            (activePanel() === "tasks" && taskChatOpen()) ||
             (isConfigSection(activePanel()) && configChatOpen())
           }
           fallback={
             <Show
-              when={isConfigSection(activePanel())}
+              when={activePanel() === "tasks"}
               fallback={
-                <div class="chat-scroll">
-                  <PanelHost panel={activePanel() as Exclude<SidebarPanel, "chat">} />
-                </div>
+                <Show
+                  when={isConfigSection(activePanel())}
+                  fallback={
+                    <div class="chat-scroll">
+                      <PanelHost panel={activePanel() as Exclude<SidebarPanel, "chat">} />
+                    </div>
+                  }
+                >
+                  <Capabilities
+                    section={activePanel() as ConfigSection}
+                    query={capabilityQuery()}
+                    onQuery={setCapabilityQuery}
+                    agents={agents()}
+                    onRefreshAgents={refreshAgents}
+                    onSummon={summonAgent}
+                    onToast={toast}
+                  />
+                </Show>
               }
             >
-              <Capabilities
-                section={activePanel() as ConfigSection}
-                query={capabilityQuery()}
-                onQuery={setCapabilityQuery}
-                agents={agents()}
-                onRefreshAgents={refreshAgents}
-                onSummon={summonAgent}
-                onToast={toast}
-              />
+              <div class="chat-scroll">
+                <div class="task-page">
+                  <header class="task-page__head">
+                    <div class="task-page__intro">
+                      <strong>定时任务</strong>
+                      <p>到点由独立会话执行，不占用当前对话。点右上角「新任务」开始创建。</p>
+                    </div>
+                  </header>
+                  <TaskCenter
+                    directory={workspaceDirectory()}
+                    onToast={toast}
+                    onOpenRun={(task) => void openTaskRun(task)}
+                  />
+                </div>
+              </div>
             </Show>
           }
         >
@@ -3755,9 +3819,10 @@ export const Chatbot = (props: ChatbotProps) => {
           class="composer-wrap"
           classList={{ "has-requests": forms().length > 0 || permissions().length > 0 }}
           hidden={
-            activePanel() !== "chat" &&
-            activePanel() !== "tasks" &&
-            !isConfigSection(activePanel())
+            (activePanel() === "tasks" && !taskChatOpen()) ||
+            (activePanel() !== "chat" &&
+              activePanel() !== "tasks" &&
+              !isConfigSection(activePanel()))
           }
         >
 

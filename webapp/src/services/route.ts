@@ -9,6 +9,7 @@
 
 const SESSION_PATH = /^\/(ses_[^/]+)\/?$/
 const CONFIG_PATH = /^\/config(?:\/(experts|skills|connectors))?\/?$/
+const TASKS_PATH = /^\/tasks\/?$/
 const WORKBENCH_HASH = "#workbench"
 
 export interface WorkbenchLocation {
@@ -75,6 +76,17 @@ export const configSectionFromLocation = (): ConfigSection | undefined => {
 
 /** Whether the current URL is the config workspace route. */
 export const isConfigRoute = (): boolean => configSectionFromLocation() !== undefined
+
+/** Whether the current URL is the scheduled-tasks route. */
+export const isTasksRoute = (): boolean => TASKS_PATH.test(window.location.pathname)
+
+/** Navigate to the scheduled-tasks page. */
+export const writeTasksURL = (mode: "push" | "replace" = "push"): void => {
+  if (window.location.pathname === "/tasks") return
+  const state = { chengziTasks: true }
+  if (mode === "replace") window.history.replaceState(state, "", "/tasks")
+  else window.history.pushState(state, "", "/tasks")
+}
 
 /** Read the session id encoded in the current pathname, if any. */
 export const sessionFromLocation = (): string | undefined => {
