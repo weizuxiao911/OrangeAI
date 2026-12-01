@@ -1,6 +1,6 @@
 # 橙子AI 🍊
 
-**本地优先的 AI 工作台。** 一个 Bun 进程内嵌 OpenCode，把对话、文件工作区、终端、专家、技能、连接器和定时任务装进同一个界面。
+**本地优先的 AI 工作台。** 一个 Bun 进程内嵌 OpenCode，把对话、文件工作区、终端、专家、技能、插件、连接器和定时任务装进同一个界面。
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-blue.svg)](#快速安装)
@@ -14,7 +14,7 @@
 
 - AI 在右侧工作区里直接读写文件、跑终端、预览 Markdown / 图片 / docx / pptx / xlsx。
 - 每个会话绑定一个工作目录，项目、会话、产物互不串线。
-- 专家、技能、连接器都是普通文件（`agents/*.md`、`skills/*/SKILL.md`、`opencode.json`），可版本化、可分享。
+- 专家、技能、插件、连接器都是普通文件（`agents/*.md`、`skills/*/SKILL.md`、`config/plugins/`、`opencode.json`），可版本化、可分享。
 - 所有数据留在本机：默认只监听 `127.0.0.1:34096`，除模型请求外不经过第三方。
 
 底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整暴露 OpenCode V2 契约（178 个 operation），所以任何兼容 OpenCode 的客户端也能直接接进来。
@@ -27,7 +27,7 @@
 | 工作区 | 文件树、文本/Markdown/MDX/图片/docx/pptx/xlsx/音视频预览、在线编辑保存、下载、AI 改完自动刷新 |
 | 终端 | 工作区底部多标签终端，真实 PTY |
 | 项目 | 任意目录即项目，收藏管理，AI 可在项目根下自动开新工作区 |
-| 专家 / 技能 / 连接器 | 表单创建，写入配置文件，热加载；连接器支持远程 URL 与本地命令 MCP |
+| 专家·技能 / 插件·连接器 | 配置对话 + 右侧管理面板；插件按 `opencode.json` 的 `plugins` 启停，连接器支持远程 URL 与本地命令 MCP |
 | 定时任务 | 到点由独立会话执行，任务中心可查看运行记录 |
 | AI 控制 UI | 打开工作区、预览文件、跳转会话、创建项目、刷新列表、截图 |
 
@@ -90,15 +90,14 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 - AI 新建文件会自动打开；修改已有文件只刷新，不抢你正在看的内容。
 - 底部终端与当前工作目录联动。
 
-### 专家 / 技能 / 连接器
+### 专家·技能 / 插件·连接器
 
-侧栏三个入口，每次进入都是新的配置对话：
+侧栏两个入口，每个入口都是配置对话：
 
-- **专家**：名称、描述、模式、角色说明，写入 `agents/*.md`。
-- **技能**：按需加载的说明与脚本，写入 `skills/<id>/SKILL.md`。
-- **连接器**：编辑 `opencode.json` 的 MCP 配置，支持远程 URL 与本地命令。
-
-配置写入后热加载，不需要重启。
+- **专家·技能**：专家 / 技能两个 tab；用自然语言或模板创建，写入 `agents/*.md`、`skills/<id>/SKILL.md`。
+- **插件·连接器**：插件 / 连接器两个 tab；连接器写入 `opencode.json` 的 MCP 配置，插件对齐 `opencode.json` 的 `plugins` 数组与 `config/plugins/<id>/`。
+- 顶栏按钮按需展开右侧管理面板：搜索、打开文件、启停插件；创建统一走对话。
+- 配置写入后热加载，不需要重启。
 
 ### 定时任务
 
