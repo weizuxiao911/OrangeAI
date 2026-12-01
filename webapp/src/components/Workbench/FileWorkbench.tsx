@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, type JSX } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { api } from "../../services/api"
 import { Markdown, type MarkdownRendererProps } from "../Markdown"
 import { Mdx } from "../Chatbot/Mdx"
@@ -21,6 +21,8 @@ export interface FileRequest {
 
 export interface FileWorkbenchProps {
   readonly directory?: string | undefined
+  /** Case-insensitive filter for the current directory listing. */
+  readonly filter?: string | undefined
   readonly onSelectProject: () => void
   readonly onToast: (message: string) => void
   readonly onSendToChat?: ((path: string, directory?: string) => void) | undefined
@@ -304,6 +306,12 @@ let cachedXLSX: typeof import("xlsx") | undefined
 export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [path, setPath] = createSignal("")
   const [entries, setEntries] = createSignal<readonly FileEntry[]>([])
+
+  const visibleEntries = createMemo(() => {
+    const needle = (props.filter ?? "").trim().toLowerCase()
+    if (needle.length === 0) return entries()
+    return entries().filter((entry) => entry.path.toLowerCase().includes(needle))
+  })
   const [loading, setLoading] = createSignal(false)
   const [error, setError] = createSignal("")
   const [selected, setSelected] = createSignal<FileEntry | null>(null)
@@ -953,7 +961,11 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                   when={entries().length > 0}
                   fallback={<div class="file-workbench__state">这个目录是空的</div>}
                 >
-                  <For each={entries()}>
+                  <Show
+                    when={visibleEntries().length > 0}
+                    fallback={<div class="file-workbench__state">没有匹配的文件或目录</div>}
+                  >
+                    <For each={visibleEntries()}>
                     {(entry) => (
                       <div class="file-workbench__row-shell">
                         <button
@@ -1028,7 +1040,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                         </div>
                       </div>
                     )}
-                  </For>
+                    </For>
+                  </Show>
                 </Show>
               </Show>
             </Show>
@@ -1156,6 +1169,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             text={preview()}
                             renderers={markdownRenderers}
                             instant
+                            softBreaks={false}
                             baseDirectory={markdownBase()}
                             onOpenFile={openMarkdownLink}
                           />
