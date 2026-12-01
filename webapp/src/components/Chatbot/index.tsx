@@ -173,6 +173,8 @@ interface ComposerAttachment {
 }
 
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+/** Total decoded payload kept in composer state, to bound renderer memory. */
+const MAX_ATTACHMENT_TOTAL_BYTES = 40 * 1024 * 1024
 
 const attachmentName = (file: File): string => {
   if (file.name.length > 0) return file.name
@@ -1171,7 +1173,9 @@ export const Chatbot = (props: ChatbotProps) => {
 
   const scheduleSessionsRefresh = () => {
     window.clearTimeout(sessionsTimer)
-    sessionsTimer = window.setTimeout(() => void refreshSessions(), 500)
+    // Streaming sessions emit `session.updated` continuously; pulling the whole
+    // 100-session list every 500ms is wasted work while the run is active.
+    sessionsTimer = window.setTimeout(() => void refreshSessions(), sending() ? 2000 : 500)
   }
 
   const refreshAgents = async (): Promise<void> => {
@@ -2245,12 +2249,25 @@ export const Chatbot = (props: ChatbotProps) => {
     if (oversized.length > 0) {
       toast(`附件超过 20MB，已跳过：${oversized.map((file) => file.name || "图片").join("、")}`)
     }
-    const readable = files.filter((file) => file.size <= MAX_ATTACHMENT_BYTES)
+    const current = attachments()
+    let budget = MAX_ATTACHMENT_TOTAL_BYTES - current.reduce((total, file) => total + file.size, 0)
+    const skipped: string[] = []
+    const readable = files.filter((file) => {
+      if (file.size > MAX_ATTACHMENT_BYTES) return false
+      if (file.size > budget) {
+        skipped.push(file.name || "图片")
+        return false
+      }
+      budget -= file.size
+      return true
+    })
+    if (skipped.length > 0) {
+      toast(`附件总量超过 40MB，已跳过：${skipped.join("、")}`)
+    }
     const loaded = (await Promise.all(readable.map(readAttachment))).filter(
       (file): file is ComposerAttachment => file !== null,
     )
     if (loaded.length === 0) return
-    const current = attachments()
     const known = new Set(current.map((file) => `${file.name}:${file.size}`))
     const additions = loaded.filter((file) => !known.has(`${file.name}:${file.size}`))
     if (additions.length === 0) return
@@ -2301,12 +2318,38 @@ export const Chatbot = (props: ChatbotProps) => {
     historyCursor = -1
   }
 
+  let draftWriteTimer: number | undefined
+  const flushDraft = (): void => {
+    if (draftWriteTimer === undefined) return
+    window.clearTimeout(draftWriteTimer)
+    draftWriteTimer = undefined
+    writeDrafts(drafts())
+  }
   const saveDraft = (value: string) => {
     const key = session()?.id ?? NEW_SESSION_KEY
     const next = { ...drafts(), [key]: value }
     setDrafts(next)
-    writeDrafts(next)
+    // Every keystroke used to serialize all drafts into localStorage on the
+    // main thread; debounce while typing and flush on leave/close.
+    if (draftWriteTimer !== undefined) window.clearTimeout(draftWriteTimer)
+    draftWriteTimer = window.setTimeout(() => {
+      draftWriteTimer = undefined
+      writeDrafts(drafts())
+    }, 400)
   }
+  onMount(() => {
+    const flush = (): void => flushDraft()
+    const onVisibility = (): void => {
+      if (document.visibilityState === "hidden") flush()
+    }
+    window.addEventListener("pagehide", flush)
+    document.addEventListener("visibilitychange", onVisibility)
+    onCleanup(() => {
+      window.removeEventListener("pagehide", flush)
+      document.removeEventListener("visibilitychange", onVisibility)
+      flushDraft()
+    })
+  })
 
   /** 把工作区文件插入对话输入框，作为可发送的文件提及。 */
   const sendFileToChat = (relative: string, directory?: string): void => {
@@ -3619,12 +3662,17 @@ export const Chatbot = (props: ChatbotProps) => {
   })
 
   onMount(() => {
-    const timer = window.setInterval(() => setClock(Date.now()), 1000)
     const stopStatus = subscribeSessionStatus(() => setStatusTick((value) => value + 1))
-    onCleanup(() => {
-      window.clearInterval(timer)
-      stopStatus()
-    })
+    onCleanup(stopStatus)
+  })
+
+  // The run clock is only read while a session is active; ticking every second
+  // in the background kept the renderer awake for no visible output.
+  createEffect(() => {
+    if (currentStatus() === null) return
+    setClock(Date.now())
+    const timer = window.setInterval(() => setClock(Date.now()), 1000)
+    onCleanup(() => window.clearInterval(timer))
   })
 
   const steerInbox = async (inboxID: string) => {

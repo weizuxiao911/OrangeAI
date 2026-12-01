@@ -12,6 +12,15 @@ let initialized = false
 let queue: Promise<unknown> = Promise.resolve()
 const svgCache = new Map<string, string>()
 const errorCache = new Map<string, string>()
+const CACHE_LIMIT = 80
+
+const remember = (cache: Map<string, string>, key: string, value: string): void => {
+  if (cache.size >= CACHE_LIMIT) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+  cache.set(key, value)
+}
 
 const renderer = async () => {
   const mermaid = (await import("mermaid")).default
@@ -74,6 +83,16 @@ export const MermaidBlock = (props: MermaidBlockProps) => {
       return
     }
 
+    // The fenced block is still being written: rendering every partial update
+    // enqueues a full Mermaid render per keystroke and never settles. Show the
+    // skeleton and render once the block completes (`retry` above).
+    if (streaming) {
+      setSvg("")
+      setError("")
+      setPending(true)
+      return
+    }
+
     const current = ++version
     setSvg("")
     setError(errorCache.get(key) ?? "")
@@ -93,7 +112,7 @@ export const MermaidBlock = (props: MermaidBlockProps) => {
         }
         const result = await mermaid.render(`mermaid-${crypto.randomUUID()}`, key)
         if (version !== current) return
-        svgCache.set(key, result.svg)
+        remember(svgCache, key, result.svg)
         errorCache.delete(key)
         setSvg(result.svg)
         setError("")
@@ -107,7 +126,7 @@ export const MermaidBlock = (props: MermaidBlockProps) => {
           return
         }
         const message = cause instanceof Error ? cause.message : "Mermaid 渲染失败"
-        errorCache.set(key, message)
+        remember(errorCache, key, message)
         setError(message)
         setPending(false)
       }

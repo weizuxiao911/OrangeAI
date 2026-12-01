@@ -1,7 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { api } from "../../services/api"
 import { Markdown, type MarkdownRendererProps } from "../Markdown"
-import { Mdx } from "../Chatbot/Mdx"
 import { MermaidBlock } from "./MermaidBlock"
 import type Spreadsheet from "x-data-spreadsheet"
 import type { SheetData, SpreadsheetData } from "x-data-spreadsheet"
@@ -69,7 +68,6 @@ const LANGUAGE_BY_EXT: Readonly<Record<string, string>> = {
 type PreviewKind =
   | "text"
   | "markdown"
-  | "mdx"
   | "image"
   | "video"
   | "audio"
@@ -100,6 +98,20 @@ const parentOf = (path: string): string => {
 /** 纯前端目录打包的保护阈值，超过时提示用户先压缩。 */
 const DOWNLOAD_MAX_FILES = 500
 const DOWNLOAD_MAX_BYTES = 200 * 1024 * 1024
+/**
+ * Preview guards: reading a multi-hundred-MB file into a Blob, an ArrayBuffer
+ * or a string freezes the renderer. Oversized text is fetched with a Range
+ * request and made read-only so a truncated preview can never overwrite the
+ * original on save.
+ */
+const TEXT_PREVIEW_BYTES = 512 * 1024
+const TEXT_PREVIEW_CHARS = 120_000
+const DOCX_MAX_BYTES = 32 * 1024 * 1024
+const PPTX_MAX_BYTES = 64 * 1024 * 1024
+const SPREADSHEET_MAX_BYTES = 32 * 1024 * 1024
+const MEDIA_MAX_BYTES = 256 * 1024 * 1024
+
+const megabytes = (bytes: number): string => `${Math.round(bytes / 1024 / 1024)}MB`
 
 const escapeHtml = (text: string): string =>
   text
@@ -307,11 +319,15 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [path, setPath] = createSignal("")
   const [entries, setEntries] = createSignal<readonly FileEntry[]>([])
 
-  const visibleEntries = createMemo(() => {
+  const filteredEntries = createMemo(() => {
     const needle = (props.filter ?? "").trim().toLowerCase()
     if (needle.length === 0) return entries()
     return entries().filter((entry) => entry.path.toLowerCase().includes(needle))
   })
+  // Rendering a whole node_modules directory (thousands of rows) locks the
+  // renderer; show the first page and let the filter reach the rest.
+  const visibleEntries = createMemo(() => filteredEntries().slice(0, 400))
+  const hiddenEntryCount = createMemo(() => filteredEntries().length - visibleEntries().length)
   const [loading, setLoading] = createSignal(false)
   const [error, setError] = createSignal("")
   const [selected, setSelected] = createSignal<FileEntry | null>(null)
@@ -322,6 +338,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [highlighted, setHighlighted] = createSignal("")
   const [mediaURL, setMediaURL] = createSignal("")
   const [previewError, setPreviewError] = createSignal("")
+  const [truncated, setTruncated] = createSignal(false)
   const [saving, setSaving] = createSignal(false)
   const [downloading, setDownloading] = createSignal("")
   const [sheetData, setSheetData] = createSignal<SpreadsheetData | undefined>(undefined)
@@ -352,6 +369,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     setDraft("")
     setHighlighted("")
     setPreviewError("")
+    setTruncated(false)
     setSheetData(undefined)
     docxBuffer = undefined
     pptxBuffer = undefined
@@ -495,12 +513,20 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (!directory) return
     setLoading(true)
     try {
-      const response = await fetch(`/api/fs/read/${encodePath(full)}`, {
-        headers: { "x-opencode-directory": encodeURIComponent(directory) },
-      })
+      const url = `/api/fs/read/${encodePath(full)}`
+      const headers = { "x-opencode-directory": encodeURIComponent(directory) }
+      const response = await fetch(url, { headers })
       if (!response.ok) throw new Error(`文件读取失败：${response.status}`)
+      const declared = Number(response.headers.get("content-length") ?? "")
+      const length = Number.isFinite(declared) && declared > 0 ? declared : 0
+      const tooLarge = (limit: number): boolean => length > limit
 
       if (isImage(full) || isVideo(full) || isAudio(full)) {
+        if (tooLarge(MEDIA_MAX_BYTES)) {
+          throw new Error(
+            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(MEDIA_MAX_BYTES)}；请用「外部打开」播放`,
+          )
+        }
         const blob = await response.blob()
         objectURL = URL.createObjectURL(blob)
         setMediaURL(objectURL)
@@ -509,6 +535,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
 
       if (isDocx(full)) {
+        if (tooLarge(DOCX_MAX_BYTES)) {
+          throw new Error(`文件约 ${megabytes(length)}，超出预览上限 ${megabytes(DOCX_MAX_BYTES)}；请用「外部打开」`)
+        }
         docxBuffer = await response.arrayBuffer()
         setKind("docx")
         schedule(() => void renderDocx())
@@ -516,6 +545,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
 
       if (isPptx(full)) {
+        if (tooLarge(PPTX_MAX_BYTES)) {
+          throw new Error(`文件约 ${megabytes(length)}，超出预览上限 ${megabytes(PPTX_MAX_BYTES)}；请用「外部打开」`)
+        }
         pptxBuffer = await response.arrayBuffer()
         setKind("pptx")
         schedule(() => void renderPptx())
@@ -523,6 +555,11 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
 
       if (isSpreadsheet(full)) {
+        if (tooLarge(SPREADSHEET_MAX_BYTES)) {
+          throw new Error(
+            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(SPREADSHEET_MAX_BYTES)}；请用「外部打开」`,
+          )
+        }
         cachedXLSX = await import("xlsx")
         const workbook = cachedXLSX.read(new Uint8Array(await response.arrayBuffer()), {
           type: "array",
@@ -535,16 +572,40 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
 
       if (isText(full)) {
-        const text = await response.text()
+        const oversized = tooLarge(TEXT_PREVIEW_BYTES)
+        let text: string
+        if (oversized) {
+          await response.body?.cancel().catch(() => undefined)
+          const ranged = await fetch(url, {
+            headers: { ...headers, range: `bytes=0-${TEXT_PREVIEW_BYTES - 1}` },
+          })
+          if (!ranged.ok && ranged.status !== 206) {
+            throw new Error(`文件读取失败：${ranged.status}`)
+          }
+          text = await ranged.text()
+          setTruncated(true)
+        } else {
+          text = await response.text()
+        }
         if (text.includes("\u0000")) {
           setKind("unsupported")
           setPreviewError("这个文件暂不支持预览")
           return
         }
-        setPreview(text.length > 240_000 ? `${text.slice(0, 240_000)}\n\n…已截断` : text)
-        setDraft(text)
+        setPreview(
+          text.length > TEXT_PREVIEW_CHARS
+            ? `${text.slice(0, TEXT_PREVIEW_CHARS)}\n\n…已截断`
+            : text,
+        )
+        // Never seed the editor with a truncated body: saving it would replace
+        // the original file with the preview.
+        setDraft(oversized ? "" : text)
         if (isMdx(full)) {
-          setKind("mdx")
+          // Workspace files are untrusted (cloned repos, AI output). Evaluating
+          // MDX runs its JavaScript in the app origin, where it could call the
+          // local API and read/write files. Preview them as Markdown instead;
+          // only the app's own config presets are evaluated.
+          setKind("markdown")
           return
         }
         if (isMarkdown(full)) {
@@ -923,7 +984,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   }
 
   const editable = (): boolean =>
-    kind() === "text" || kind() === "markdown" || kind() === "mdx" || kind() === "xlsx"
+    !truncated() &&
+    (kind() === "text" || kind() === "markdown" || kind() === "xlsx")
   const externalEditable = (): boolean => kind() === "docx" || kind() === "pptx"
 
   return (
@@ -1041,6 +1103,11 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                       </div>
                     )}
                     </For>
+                    <Show when={hiddenEntryCount() > 0}>
+                      <div class="file-workbench__state">
+                        还有 {hiddenEntryCount()} 项未显示，用顶部过滤缩小范围
+                      </div>
+                    </Show>
                   </Show>
                 </Show>
               </Show>
@@ -1099,6 +1166,12 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
 
                   <Show when={previewError().length > 0}>
                     <div class="file-workbench__preview-empty">{previewError()}</div>
+                  </Show>
+
+                  <Show when={truncated() && previewError().length === 0}>
+                    <div class="file-workbench__preview-empty">
+                      文件较大，仅显示前 512KB；已禁用编辑，可用「外部打开」查看完整内容。
+                    </div>
                   </Show>
 
                   <Show when={previewError().length === 0}>
@@ -1173,13 +1246,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             baseDirectory={markdownBase()}
                             onOpenFile={openMarkdownLink}
                           />
-                        </div>
-                      </Show>
-                      <Show when={kind() === "mdx"}>
-                        <div class="file-workbench__markdown">
-                          <div class="markdown">
-                            <Mdx source={preview()} fallback={<div>正在渲染 MDX…</div>} />
-                          </div>
                         </div>
                       </Show>
                       <Show when={kind() === "text"}>

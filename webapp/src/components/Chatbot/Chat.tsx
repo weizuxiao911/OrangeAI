@@ -4,10 +4,10 @@ import {
   Match,
   Show,
   Switch,
+  createEffect,
   createMemo,
   createSignal,
   onCleanup,
-  onMount,
   type Accessor,
   type JSX,
 } from "solid-js"
@@ -614,16 +614,18 @@ const PartView = (props: {
 }
 
 const Assistant = (props: { readonly messages: readonly SessionMessageAssistant[] }) => {
-  const parts = () => props.messages.flatMap((message) => message.content)
-  const blocks = () => groupParts(parts())
-  const streaming = () => props.messages.some((message) => message.time.completed === undefined)
-  const lastTextIndex = () => {
+  const parts = createMemo(() => props.messages.flatMap((message) => message.content))
+  const blocks = createMemo(() => groupParts(parts()))
+  const streaming = createMemo(() =>
+    props.messages.some((message) => message.time.completed === undefined),
+  )
+  const lastTextIndex = createMemo(() => {
     let index = -1
     parts().forEach((part, position) => {
       if (part.type === "text") index = position
     })
     return index
-  }
+  })
   const agent = () => props.messages.find((message) => message.agent)?.agent ?? "AI助手"
   const model = () => props.messages.find((message) => message.model)?.model.id ?? ""
   const text = () =>
@@ -813,7 +815,7 @@ const UserCard = (props: {
 }) => {
   const [revertArmed, setRevertArmed] = createSignal(false)
   const [restoreFiles, setRestoreFiles] = createSignal(false)
-  const preview = createMemo(() => revertPreview(props.messages, props.message.id))
+  const preview = () => revertPreview(props.messages, props.message.id)
   const text = () => props.message.text ?? ""
   const files = () => props.message.files ?? []
   const ordinal = (
@@ -943,8 +945,12 @@ const CompactionCard = (props: { readonly message: CompactionMessage }) => {
   const status = () => props.message.status
   const running = () => status() === "running"
   const [now, setNow] = createSignal(Date.now())
-  onMount(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 500)
+  // Completed compactions are permanent history entries; ticking for each of
+  // them kept a timer per card alive for the whole session.
+  createEffect(() => {
+    if (!running()) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
     onCleanup(() => window.clearInterval(timer))
   })
   const elapsed = () => {

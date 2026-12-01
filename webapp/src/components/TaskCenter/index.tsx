@@ -26,6 +26,7 @@ export const TaskCenter = (props: TaskCenterProps) => {
   const [busyID, setBusyID] = createSignal<string | null>(null)
   const [confirmingID, setConfirmingID] = createSignal<string | null>(null)
   let timer: number | undefined
+  let inFlightDirectory: string | undefined
 
   const refresh = async (): Promise<void> => {
     const directory = props.directory
@@ -34,8 +35,11 @@ export const TaskCenter = (props: TaskCenterProps) => {
       setLoading(false)
       return
     }
+    if (inFlightDirectory === directory) return
+    inFlightDirectory = directory
     try {
       const list = await api.automations({ directory })
+      if (props.directory !== directory) return
       setTasks(
         [...list].sort((left, right) => {
           if (left.status !== right.status) {
@@ -47,8 +51,9 @@ export const TaskCenter = (props: TaskCenterProps) => {
       )
       setError("")
     } catch (cause) {
-      setError(errorText(cause))
+      if (props.directory === directory) setError(errorText(cause))
     } finally {
+      if (inFlightDirectory === directory) inFlightDirectory = undefined
       setLoading(false)
     }
   }
@@ -61,8 +66,19 @@ export const TaskCenter = (props: TaskCenterProps) => {
   })
 
   onMount(() => {
-    timer = window.setInterval(() => void refresh(), 4000)
-    onCleanup(() => window.clearInterval(timer))
+    // Task state changes are minute-level; polling four times a second while
+    // the tab is hidden only burns battery.
+    timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh()
+    }, 8000)
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") void refresh()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    onCleanup(() => {
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", onVisible)
+    })
   })
 
   const runAction = async (

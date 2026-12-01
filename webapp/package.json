@@ -6,7 +6,7 @@
   "description": "Solid web workbench for the embedded OpenCode host.",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && bun scripts/prune-dist.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

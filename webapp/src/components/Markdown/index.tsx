@@ -1,5 +1,5 @@
 import type { JSX } from "solid-js"
-import { For, Show, createEffect, createSignal, onCleanup } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { renderToString } from "katex"
 import "katex/dist/katex.min.css"
 import "./Markdown.css"
@@ -31,6 +31,39 @@ interface MarkdownProps {
 }
 
 const CURSOR = "\uE000"
+
+/**
+ * Reparsing the whole document is O(length); cap how often long messages pay
+ * that cost while the stream is still being replayed.
+ */
+const intervalFor = (length: number): number =>
+  length > 20_000 ? 150 : length > 4_000 ? 80 : 40
+
+/**
+ * Largest blank-line boundary that is not inside a fenced code block. Block
+ * parsers all terminate at a blank line, so re-rendering the tail from here is
+ * visually identical to re-parsing the whole document. Streaming then only
+ * pays for the paragraph being written instead of the full answer.
+ */
+const splitPoint = (text: string): number => {
+  let best = 0
+  let open = false
+  let index = 0
+  while (index < text.length) {
+    if (text.startsWith("```", index)) {
+      open = !open
+      index += 3
+      continue
+    }
+    if (!open && text.startsWith("\n\n", index)) {
+      best = index
+      index += 2
+      continue
+    }
+    index += 1
+  }
+  return best
+}
 
 const pushText = (nodes: JSX.Element[], text: string): void => {
   const parts = text.split(CURSOR)
@@ -176,17 +209,32 @@ const linkNode = (label: string, rawTarget: string, ctx?: LinkContext): JSX.Elem
   )
 }
 
+const mathCache = new Map<string, string>()
+const MATH_CACHE_LIMIT = 300
+
 const mathHtml = (expression: string, displayMode: boolean): string => {
+  const key = `${displayMode ? "block" : "inline"}\u0000${expression}`
+  const cached = mathCache.get(key)
+  if (cached !== undefined) return cached
+  let html: string
   try {
-    return renderToString(expression, {
+    html = renderToString(expression, {
       displayMode,
       throwOnError: false,
       strict: false,
       output: "html",
     })
   } catch {
-    return expression
+    html = expression
   }
+  // Streaming re-parses the same formulas on every frame; KaTeX output is pure
+  // for a given expression, so keep a bounded cache instead of recomputing.
+  if (mathCache.size >= MATH_CACHE_LIMIT) {
+    const oldest = mathCache.keys().next().value
+    if (oldest !== undefined) mathCache.delete(oldest)
+  }
+  mathCache.set(key, html)
+  return html
 }
 
 const inline = (text: string, ctx?: LinkContext): JSX.Element[] => {
@@ -549,16 +597,18 @@ export const Markdown = (props: MarkdownProps) => {
     if (current.length > target.length) current = target
     if (current.length < target.length) {
       const backlog = target.length - current.length
-      const base = 2
-      const catchUp = backlog > 160 ? Math.ceil((backlog - 160) / 40) : 0
-      current = target.slice(0, current.length + Math.max(base, catchUp))
+      // Model deltas arrive faster than a 2-char/frame animation can replay
+      // them; catching up linearly keeps the renderer busy for a long time
+      // after the answer is complete. Jump most of a large backlog at once.
+      const step = backlog > 1200 ? backlog : Math.max(8, Math.ceil(backlog / 6))
+      current = target.slice(0, current.length + step)
       setShown(current)
     } else if (current !== target) {
       current = target
       setShown(current)
     }
     if (current.length < target.length) {
-      timer = window.setTimeout(tick, 24)
+      timer = window.setTimeout(tick, intervalFor(target.length))
     }
   }
 
@@ -584,10 +634,27 @@ export const Markdown = (props: MarkdownProps) => {
     props.cursor === true &&
     (props.streaming === true || shown().length < target.length)
 
-  return (
-    <div class={`markdown${props.class ? ` ${props.class}` : ""}`}>
-      {blocks(
-        cursor() ? shown().replace(/\n+$/, "") + CURSOR : shown(),
+  let prefixKey = ""
+  let prefixNodes: JSX.Element[] = []
+  const rendered = createMemo(() => {
+    const text = cursor() ? shown().replace(/\n+$/, "") + CURSOR : shown()
+    const at = splitPoint(text)
+    const head = at > 0 ? text.slice(0, at) : ""
+    const key = `${props.baseDirectory ?? ""}\u0000${props.softBreaks !== false ? 1 : 0}\u0000${head}`
+    if (head.length === 0) {
+      prefixKey = ""
+      prefixNodes = []
+    } else if (key !== prefixKey) {
+      prefixKey = key
+      prefixNodes = blocks(head, props.renderers, false, {
+        ...(props.baseDirectory ? { base: props.baseDirectory } : {}),
+        ...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {}),
+      }, props.softBreaks !== false)
+    }
+    return {
+      head: prefixNodes,
+      tail: blocks(
+        text.slice(at),
         props.renderers,
         props.streaming === true,
         {
@@ -595,7 +662,14 @@ export const Markdown = (props: MarkdownProps) => {
           ...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {}),
         },
         props.softBreaks !== false,
-      )}
+      ),
+    }
+  })
+
+  return (
+    <div class={`markdown${props.class ? ` ${props.class}` : ""}`}>
+      {rendered().head}
+      {rendered().tail}
     </div>
   )
 }
