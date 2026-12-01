@@ -99,7 +99,7 @@ export default Plugin.define({
               : { data }),
           })
         }
-        if (kind === "project" && typeof raw.id === "string") {
+        if ((kind === "project" || kind === "refresh") && typeof raw.id === "string") {
           const resolve = pending.get(raw.id)
           if (resolve) {
             pending.delete(raw.id)
@@ -237,6 +237,53 @@ export default Plugin.define({
               `${String(result.directory ?? "")}（id: ${String(result.projectID ?? "")}）。` +
               `项目默认不收藏，用户可在左侧「项目 → 管理」中加入。`,
           }
+        },
+      })
+
+      editor.add({
+        name: "refresh",
+        description:
+          "刷新 webapp 的项目列表和/或最近会话列表（服务端主动驱动，不需要用户点按钮）。target 省略时全部刷新。",
+        input: {
+          type: "object",
+          properties: {
+            target: { type: "string", enum: ["projects", "sessions", "all"] },
+          },
+          additionalProperties: false,
+        },
+        options: { namespace: "ui", codemode: true },
+        execute: async (input) => {
+          const raw = input as { target?: string }
+          const target =
+            raw.target === "projects" || raw.target === "sessions" ? raw.target : "all"
+          const id = newID("cmd")
+          const result = await new Promise<Record<string, unknown>>((resolve) => {
+            const timer = setTimeout(() => {
+              pending.delete(id)
+              resolve({ ok: false, error: "webapp 未在 15 秒内响应，请确认页面已打开" })
+            }, 15_000)
+            pending.set(id, (data) => {
+              clearTimeout(timer)
+              resolve(data)
+            })
+            void registration!.events
+              .emit("command", { id, action: "refresh", args: { target } })
+              .catch((error) => {
+                clearTimeout(timer)
+                pending.delete(id)
+                resolve({
+                  ok: false,
+                  error: error instanceof Error ? error.message : String(error),
+                })
+              })
+          })
+          if (result.ok !== true) {
+            throw new Error(`刷新失败：${String(result.error ?? "未知错误")}`)
+          }
+          const parts: string[] = []
+          if (typeof result.projects === "number") parts.push(`收藏项目 ${result.projects} 个`)
+          if (typeof result.sessions === "number") parts.push(`最近会话 ${result.sessions} 条`)
+          return { content: `已刷新：${parts.join("，")}。` }
         },
       })
 

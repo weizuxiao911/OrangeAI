@@ -57,7 +57,7 @@ import {
   writeWorkbenchHash,
   writeWorkbenchState,
 } from "../../services/route"
-import { handleAgentEvent, reportInteraction, type CreateProjectArgs, type CreateProjectResult, type UIActions } from "../../services/agentBridge"
+import { handleAgentEvent, reportInteraction, type CreateProjectArgs, type CreateProjectResult, type RefreshResult, type RefreshTarget, type UIActions } from "../../services/agentBridge"
 import { requestCapture } from "../../services/capture"
 import type { FileRequest } from "../Workbench/FileWorkbench"
 import "./Chatbot.css"
@@ -450,7 +450,6 @@ export const Chatbot = (props: ChatbotProps) => {
   const [session, setSession] = createSignal<SessionInfo | null>(null)
   // 配置页专用会话的快照：进入配置页时保存日常会话，离开时恢复。
   let dailySessionSnapshot: SessionInfo | null = null
-  const [configSession, setConfigSession] = createSignal<SessionInfo | null>(null)
   const [messages, setMessages] = createSignal<readonly SessionMessageInfo[]>([])
   const messageCount = createMemo(() => messages().length)
   const [inbox, setInbox] = createSignal<readonly SessionInboxInfo[]>([])
@@ -709,6 +708,7 @@ export const Chatbot = (props: ChatbotProps) => {
           .catch(() => toast("会话不存在"))
     },
     createProject: (args) => createProjectForAgent(args),
+    refresh: (target) => refreshForAgent(target),
     requestCapture,
   }
   const emptyContent = createMemo(() => {
@@ -991,7 +991,7 @@ export const Chatbot = (props: ChatbotProps) => {
       setChildren([])
     }
   }
-  const refreshSessions = async () => {
+  const loadSessions = async (): Promise<readonly SessionInfo[]> => {
     setSessionsLoading(true)
     try {
       // 一次全局查询即可覆盖所有项目；按项目逐个拉取会产生请求风暴。
@@ -1013,10 +1013,17 @@ export const Chatbot = (props: ChatbotProps) => {
         window.clearTimeout(childrenTimer)
         childrenTimer = window.setTimeout(() => void refreshChildren(), 300)
       }
-    } catch {
-      // Keep the previous list; the next session event will retry.
+      return list
     } finally {
       setSessionsLoading(false)
+    }
+  }
+
+  const refreshSessions = async (): Promise<void> => {
+    try {
+      await loadSessions()
+    } catch {
+      // Keep the previous list; the next session event will retry.
     }
   }
 
@@ -1103,71 +1110,97 @@ export const Chatbot = (props: ChatbotProps) => {
     ])
   }
 
-  const refreshProjects = async () => {
+  const loadProjects = async (): Promise<readonly ProjectChoice[]> => {
+    const list = await api.projects()
+    const mapped = list.map((project) => ({
+      id: project.id,
+      canonical: project.canonical,
+      label: project.name ?? projectLabelFor(project.canonical),
+      named: typeof project.name === "string" && project.name.trim().length > 0,
+      created: project.time.created,
+      updated: project.time.updated,
+      ...(project.vcs === undefined ? {} : { vcs: project.vcs }),
+    }))
+    // 同一个目录可能因为 git init 前后产生多个 project id；按 canonical 去重，
+    // 保留最近活跃/更新的一条，避免侧栏出现两个同名项目。
+    const byCanonical = new Map<string, (typeof mapped)[number]>()
+    for (const project of mapped) {
+      const previous = byCanonical.get(project.canonical)
+      if (!previous) {
+        byCanonical.set(project.canonical, project)
+        continue
+      }
+      // 同一目录可能有多个历史 project id；已命名的（已收藏）优先保留，
+      // 否则保留最近更新的一条。
+      if (project.named !== previous.named) {
+        if (project.named) byCanonical.set(project.canonical, project)
+        continue
+      }
+      if ((project.updated ?? 0) > (previous.updated ?? 0)) {
+        byCanonical.set(project.canonical, project)
+      }
+    }
+    const unique = [...byCanonical.values()]
+    setProjects(unique)
+    // 会话活跃时，选中的项目必须严格等于会话的工作目录，不能被偏好恢复
+    // 覆盖。目录不属于任何已注册项目时（例如自动工作区子目录），也要用
+    // 一个本地占位项目显示真实目录，绝不能继续显示上一个项目。
+    const current = session()
+    if (current) {
+      const directory = sessionDirectory(current)
+      if (directory) {
+        const match = unique.find((item) => item.canonical === directory)
+        setSelectedProject(
+          match ?? {
+            id: `local:${directory}`,
+            canonical: directory,
+            label: projectLabelFor(directory),
+            created: current.time?.created ?? Date.now(),
+            updated: current.time?.updated ?? Date.now(),
+          },
+        )
+        return unique
+      }
+    }
+    const selected = selectedProject()
+    if (!selected) return unique
+    // global 是 SDK 的隐式项目，可能指向历史目录（例如 prototype），
+    // 不能用它的 id 去匹配真实项目。
+    const match =
+      unique.find((project) => project.canonical === selected.canonical) ??
+      (selected.id === "global"
+        ? undefined
+        : unique.find((project) => project.id === selected.id))
+    if (match) setSelectedProject(match)
+    return unique
+  }
+
+  const refreshProjects = async (): Promise<void> => {
     try {
-      const list = await api.projects()
-      const mapped = list.map((project) => ({
-        id: project.id,
-        canonical: project.canonical,
-        label: project.name ?? projectLabelFor(project.canonical),
-        named: typeof project.name === "string" && project.name.trim().length > 0,
-        created: project.time.created,
-        updated: project.time.updated,
-        ...(project.vcs === undefined ? {} : { vcs: project.vcs }),
-      }))
-      // 同一个目录可能因为 git init 前后产生多个 project id；按 canonical 去重，
-      // 保留最近活跃/更新的一条，避免侧栏出现两个同名项目。
-      const byCanonical = new Map<string, (typeof mapped)[number]>()
-      for (const project of mapped) {
-        const previous = byCanonical.get(project.canonical)
-        if (!previous) {
-          byCanonical.set(project.canonical, project)
-          continue
-        }
-        // 同一目录可能有多个历史 project id；已命名的（已收藏）优先保留，
-        // 否则保留最近更新的一条。
-        if (project.named !== previous.named) {
-          if (project.named) byCanonical.set(project.canonical, project)
-          continue
-        }
-        if ((project.updated ?? 0) > (previous.updated ?? 0)) {
-          byCanonical.set(project.canonical, project)
-        }
-      }
-      const unique = [...byCanonical.values()]
-      setProjects(unique)
-      // 会话活跃时，选中的项目必须严格等于会话的工作目录，不能被偏好恢复
-      // 覆盖。目录不属于任何已注册项目时（例如自动工作区子目录），也要用
-      // 一个本地占位项目显示真实目录，绝不能继续显示上一个项目。
-      const current = session()
-      if (current) {
-        const directory = sessionDirectory(current)
-        if (directory) {
-          const match = unique.find((item) => item.canonical === directory)
-          setSelectedProject(
-            match ?? {
-              id: `local:${directory}`,
-              canonical: directory,
-              label: projectLabelFor(directory),
-              created: current.time?.created ?? Date.now(),
-              updated: current.time?.updated ?? Date.now(),
-            },
-          )
-          return
-        }
-      }
-      const selected = selectedProject()
-      if (!selected) return
-      // global 是 SDK 的隐式项目，可能指向历史目录（例如 prototype），
-      // 不能用它的 id 去匹配真实项目。
-      const match =
-        unique.find((project) => project.canonical === selected.canonical) ??
-        (selected.id === "global"
-          ? undefined
-          : unique.find((project) => project.id === selected.id))
-      if (match) setSelectedProject(match)
+      await loadProjects()
     } catch {
       toast("工作目录加载失败")
+    }
+  }
+
+  /** Server-driven refresh (`ui.refresh`). Returns counts instead of toasting. */
+  const refreshForAgent = async (target: RefreshTarget): Promise<RefreshResult> => {
+    const result: RefreshResult = { ok: true }
+    try {
+      if (target !== "sessions") {
+        const list = await loadProjects()
+        result.projects = list.filter((project) => project.named === true).length
+      }
+      if (target !== "projects") {
+        const list = await loadSessions()
+        result.sessions = list.length
+      }
+      return result
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      }
     }
   }
 
@@ -1268,39 +1301,31 @@ export const Chatbot = (props: ChatbotProps) => {
   const enterConfig = async (section: ConfigSection = "experts"): Promise<void> => {
     const current = session()
     if (current && current.agent !== CONFIG_AGENT) dailySessionSnapshot = current
-    setConfigChatOpen(false)
-    setCapabilityQuery("")
-    setActivePanel(section)
-    // 进入配置页：清空上一段对话残留的草稿，重置为默认输入态。
-    setDraft("")
-    const configAgent = agents().find((item) => item.id === CONFIG_AGENT)
-    if (configAgent) setSelectedAgent(configAgent)
-    const cached = configSession()
-    if (cached) {
-      await openSession(cached, { writeURL: false })
-      setDraft("")
-      setActivePanel(section)
+    // 已经在该 section：只收起对话，回到列表，不新建会话。
+    if (current?.agent === CONFIG_AGENT && activePanel() === section) {
+      setConfigChatOpen(false)
+      setCapabilityQuery("")
       writeConfigURL(section)
       return
     }
+    setConfigChatOpen(false)
+    setCapabilityQuery("")
+    setActivePanel(section)
+    // 每次从其他入口进入配置工作区都开一段新对话，不复用上一次的配置会话。
+    setDraft("")
+    const configAgent = agents().find((item) => item.id === CONFIG_AGENT)
+    if (configAgent) setSelectedAgent(configAgent)
     try {
       const { configRoot } = await loadRuntimeInfo()
       if (!configRoot) {
         toast("没有拿到应用配置根目录，请重启应用")
         return
       }
-      const all = await api.sessions({ order: "desc", limit: 100 }).catch(() => [])
-      const existing = all.find(
-        (info) => info.agent === CONFIG_AGENT && info.location?.directory === configRoot,
-      )
-      const target =
-        existing ??
-        (await api.createSession({
-          title: CONFIG_TITLE,
-          agent: CONFIG_AGENT,
-          location: { directory: configRoot },
-        }))
-      setConfigSession(target)
+      const target = await api.createSession({
+        title: CONFIG_TITLE,
+        agent: CONFIG_AGENT,
+        location: { directory: configRoot },
+      })
       await openSession(target, { writeURL: false })
       setDraft("")
       setActivePanel(section)
@@ -2534,7 +2559,8 @@ export const Chatbot = (props: ChatbotProps) => {
     try {
       await api.deleteSession(info.id)
       setSessions((list) => list.filter((item) => item.id !== info.id))
-      if (session()?.id === info.id) newSession()
+      // 删除当前会话后回到“新对话”默认态：项目选择不能停留在已删除会话的工作目录。
+      if (session()?.id === info.id) startNewChat()
     } catch (error) {
       toast(friendlyError(error, "删除失败"))
       throw error
@@ -3365,9 +3391,10 @@ export const Chatbot = (props: ChatbotProps) => {
               onSelectProject={selectProject}
               onRenameProject={renameProject}
               onUnpinProject={unpinProject}
-              onManageProjects={() => setProjectsManagerOpen(true)}
-              onRefreshProjects={refreshProjects}
-              onRefreshSessions={refreshSessions}
+              onManageProjects={() => {
+                setProjectsManagerOpen(true)
+                void refreshProjects()
+              }}
               onOpenSession={openRecentSession}
               onRenameSession={renameRecentSession}
               onDeleteSession={deleteRecentSession}
@@ -3442,19 +3469,6 @@ export const Chatbot = (props: ChatbotProps) => {
             {renderSessionViewSwitcher()}
           </div>
           <div class="topbar__right">
-          <Show when={isConfigSection(activePanel())}>
-            <label class="topbar__search">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="11" cy="11" r="6" />
-                <path d="m16 16 4 4" />
-              </svg>
-              <input
-                value={capabilityQuery()}
-                placeholder={`搜索${CONFIG_SECTION_LABEL[activePanel() as ConfigSection]}`}
-                onInput={(event) => setCapabilityQuery(event.currentTarget.value)}
-              />
-            </label>
-          </Show>
           <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
             <Show when={activePanel() === "tasks"}>
               <button

@@ -56,8 +56,6 @@ interface SidebarProps {
   readonly onRenameProject: (project: SidebarProject, name: string) => Promise<void>
   readonly onUnpinProject: (project: SidebarProject) => Promise<void>
   readonly onManageProjects: () => void
-  readonly onRefreshProjects: () => Promise<void>
-  readonly onRefreshSessions: () => Promise<void>
   readonly onOpenSession: (session: SessionInfo) => void
   readonly onRenameSession: (session: SessionInfo, title: string) => Promise<void>
   readonly onDeleteSession: (session: SessionInfo) => Promise<void>
@@ -557,29 +555,7 @@ export const Sidebar = (props: SidebarProps) => {
   const [query, setQuery] = createSignal("")
   const [recentQuery, setRecentQuery] = createSignal("")
   const [editingID, setEditingID] = createSignal<string | null>(null)
-  const [refreshingProjects, setRefreshingProjects] = createSignal(false)
-  const [refreshingRecent, setRefreshingRecent] = createSignal(false)
   const [metaTick, setMetaTick] = createSignal(0)
-
-  const refreshProjects = async (): Promise<void> => {
-    if (refreshingProjects()) return
-    setRefreshingProjects(true)
-    try {
-      await props.onRefreshProjects()
-    } finally {
-      setRefreshingProjects(false)
-    }
-  }
-
-  const refreshRecent = async (): Promise<void> => {
-    if (refreshingRecent()) return
-    setRefreshingRecent(true)
-    try {
-      await props.onRefreshSessions()
-    } finally {
-      setRefreshingRecent(false)
-    }
-  }
 
   onMount(() => {
     const stopStatus = subscribeSessionStatus(() => setMetaTick((value) => value + 1))
@@ -701,16 +677,6 @@ export const Sidebar = (props: SidebarProps) => {
             >
               管理
             </button>
-            <button
-              type="button"
-              class="side-section__refresh"
-              disabled={refreshingProjects()}
-              aria-label="刷新项目"
-              title="刷新项目"
-              onClick={() => void refreshProjects()}
-            >
-              刷新
-            </button>
           </div>
         </header>
         <SideSearch
@@ -774,16 +740,6 @@ export const Sidebar = (props: SidebarProps) => {
               {runningLabel()}
             </span>
           </Show>
-          <button
-            type="button"
-            class="side-section__refresh"
-            disabled={refreshingRecent()}
-            aria-label="刷新最近会话"
-            title="刷新最近会话"
-            onClick={() => void refreshRecent()}
-          >
-            刷新
-          </button>
         </header>
         <SideSearch
           value={recentQuery()}
