@@ -274,12 +274,9 @@ fn start_server(handle: &AppHandle) {
             copy_dir_recursive(&bundled, &config_dir);
         }
     }
-    let workspace = std::env::var("CHENGZI_WORKSPACE")
-        .unwrap_or_else(|_| {
-            std::env::var("HOME")
-                .map(|home| format!("{home}/Documents/橙子AI/workspaces"))
-                .unwrap_or_else(|_| data.to_string_lossy().to_string())
-        });
+    // 只有用户显式设置 CHENGZI_WORKSPACE 才透传；默认路径交给 server 处理，
+    // 避免被当作"显式指定"而跳过自动创建目录。
+    let explicit_workspace = std::env::var("CHENGZI_WORKSPACE").ok();
 
     let mut command = Command::new(&bun);
     command
@@ -287,11 +284,13 @@ fn start_server(handle: &AppHandle) {
         .arg("server/src/index.ts")
         .env("CHENGZI_DATA_ROOT", &data)
         .env("CHENGZI_CONFIG_DIR", &config_dir)
-        .env("CHENGZI_WORKSPACE", &workspace)
         .env("CHENGZI_PORT", port.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    if let Some(workspace) = explicit_workspace {
+        command.env("CHENGZI_WORKSPACE", workspace);
+    }
 
     // server 日志写到数据目录，托盘「打开日志」定位
     let logs_dir = data.join("logs");

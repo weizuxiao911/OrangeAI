@@ -128,9 +128,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig => {
   mkdirSync(tasksDir, { recursive: true })
   mkdirSync(dirname(credentialStatePath), { recursive: true })
   if (!isDirectory(workspace)) {
-    if (env.CHENGZI_WORKSPACE?.trim()) {
-      throw new Error(`CHENGZI_WORKSPACE is not a directory: ${workspace}`)
-    }
+    // 壳会把默认工作区路径显式传进来；客户机器上该目录可能尚不存在，
+    // 这里统一自愈创建，避免因显式 env 校验而启动失败。
     mkdirSync(workspace, { recursive: true })
     try {
       writeFileSync(
