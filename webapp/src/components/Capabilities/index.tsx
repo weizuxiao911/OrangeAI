@@ -42,19 +42,13 @@ interface CapabilitiesConf {
   readonly groups?: readonly GroupConf[]
 }
 
-type Tab = "experts" | "skills" | "connectors"
-
 export interface CapabilitiesProps {
+  readonly section: "experts" | "skills" | "connectors"
   readonly agents: readonly CapabilityAgent[]
+  readonly onCreateExpert: () => void
   readonly onSummon: (agentID: string) => void
   readonly onToast: (message: string) => void
 }
-
-const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
-  { id: "experts", label: "专家" },
-  { id: "skills", label: "技能" },
-  { id: "connectors", label: "连接器" },
-]
 
 const MCP_STATUS: Record<string, { readonly label: string; readonly tone: string }> = {
   connected: { label: "已连接", tone: "ok" },
@@ -249,7 +243,6 @@ const waitForMcp = async (name: string): Promise<void> => {
 }
 
 export const Capabilities = (props: CapabilitiesProps) => {
-  const [tab, setTab] = createSignal<Tab>("experts")
   const [query, setQuery] = createSignal("")
   const [conf, setConf] = createSignal<CapabilitiesConf | null>(null)
   const [skills, setSkills] = createSignal<readonly CapabilitySkill[]>([])
@@ -377,8 +370,8 @@ export const Capabilities = (props: CapabilitiesProps) => {
   })
 
   const placeholder = createMemo(() => {
-    if (tab() === "experts") return "搜索专家"
-    if (tab() === "skills") return "搜索技能"
+    if (props.section === "experts") return "搜索专家"
+    if (props.section === "skills") return "搜索技能"
     return "搜索连接器"
   })
 
@@ -465,7 +458,7 @@ export const Capabilities = (props: CapabilitiesProps) => {
   }
 
   const add = (): void => {
-    if (tab() === "skills") {
+    if (props.section === "skills") {
       setSkillName("")
       setSkillDescription("")
       setSkillInstructions("")
@@ -484,34 +477,7 @@ export const Capabilities = (props: CapabilitiesProps) => {
   return (
     <>
       <section class="capabilities">
-        <header class="capabilities__bar">
-          <div class="capabilities__tabs" role="tablist" aria-label="专家、技能、连接器">
-            <span
-              class="capabilities__thumb"
-              classList={{
-                "is-skills": tab() === "skills",
-                "is-connectors": tab() === "connectors",
-              }}
-              aria-hidden="true"
-            />
-            <For each={TABS}>
-              {(item) => (
-                <button
-                  type="button"
-                  class="capabilities__tab"
-                  classList={{ "is-active": tab() === item.id }}
-                  role="tab"
-                  aria-selected={tab() === item.id}
-                  onClick={() => {
-                    setTab(item.id)
-                    setQuery("")
-                  }}
-                >
-                  {item.label}
-                </button>
-              )}
-            </For>
-          </div>
+        <header class="capabilities__bar capabilities__bar--single">
           <div class="capabilities__tools">
             <label class="capabilities__search">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -527,8 +493,11 @@ export const Capabilities = (props: CapabilitiesProps) => {
           </div>
         </header>
 
-        <Show when={tab() === "experts"}>
+        <Show when={props.section === "experts"}>
           <div class="capabilities__body">
+            <div class="cap-grid">
+              <AddCard label="新建专家" onClick={props.onCreateExpert} />
+            </div>
             <Show
               when={groups().length > 0}
               fallback={
@@ -594,7 +563,7 @@ export const Capabilities = (props: CapabilitiesProps) => {
           </div>
         </Show>
 
-        <Show when={tab() === "skills"}>
+        <Show when={props.section === "skills"}>
           <div class="capabilities__body">
             <Show
               when={!skillsLoading()}
@@ -639,7 +608,7 @@ export const Capabilities = (props: CapabilitiesProps) => {
           </div>
         </Show>
 
-        <Show when={tab() === "connectors"}>
+        <Show when={props.section === "connectors"}>
           <div class="capabilities__body">
             <Show
               when={!mcpLoading()}

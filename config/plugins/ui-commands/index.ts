@@ -67,6 +67,9 @@ export default Plugin.define({
   id: "ui-commands",
   async setup(ctx) {
     let registration: Awaited<ReturnType<typeof ctx.rpc.register<typeof ChengziUI>>> | undefined
+    // Command id -> resolver. The webapp reports back through `report` so the
+    // agent tool can wait for a real result instead of "已下发指令".
+    const pending = new Map<string, (data: Record<string, unknown>) => void>()
 
     registration = await ctx.rpc.register(ChengziUI, {
       dispatch: async (input, toolCtx) => {
@@ -95,6 +98,13 @@ export default Plugin.define({
                 }
               : { data }),
           })
+        }
+        if (kind === "project" && typeof raw.id === "string") {
+          const resolve = pending.get(raw.id)
+          if (resolve) {
+            pending.delete(raw.id)
+            resolve(data)
+          }
         }
         return { ok: true }
       },
@@ -172,6 +182,60 @@ export default Plugin.define({
         execute: async (input) => {
           const raw = input as { sessionID: string }
           return { content: await emit("open_session", { sessionID: raw.sessionID }) }
+        },
+      })
+
+      editor.add({
+        name: "create_project",
+        description:
+          "创建项目并加入左侧栏「项目」列表。directory 省略时在项目根目录下自动建一个新项目目录；指定时用该目录作为项目目录。成功返回项目 id 与路径。",
+        input: {
+          type: "object",
+          properties: {
+            directory: { type: "string" },
+            name: { type: "string" },
+          },
+          additionalProperties: false,
+        },
+        options: { namespace: "ui", codemode: true },
+        execute: async (input) => {
+          const raw = input as { directory?: string; name?: string }
+          const args: Record<string, unknown> = {}
+          if (typeof raw.directory === "string" && raw.directory.trim().length > 0) {
+            args.directory = expandHome(raw.directory.trim())
+          }
+          if (typeof raw.name === "string" && raw.name.trim().length > 0) {
+            args.name = raw.name.trim()
+          }
+          const id = newID("cmd")
+          const result = await new Promise<Record<string, unknown>>((resolve) => {
+            const timer = setTimeout(() => {
+              pending.delete(id)
+              resolve({ ok: false, error: "webapp 未在 30 秒内响应，请确认页面已打开" })
+            }, 30_000)
+            pending.set(id, (data) => {
+              clearTimeout(timer)
+              resolve(data)
+            })
+            void registration!.events
+              .emit("command", { id, action: "create_project", args })
+              .catch((error) => {
+                clearTimeout(timer)
+                pending.delete(id)
+                resolve({
+                  ok: false,
+                  error: error instanceof Error ? error.message : String(error),
+                })
+              })
+          })
+          if (result.ok !== true) {
+            throw new Error(`创建项目失败：${String(result.error ?? "未知错误")}`)
+          }
+          return {
+            content:
+              `已创建项目「${String(result.name ?? result.directory ?? "")}」` +
+              `并加入左侧栏：${String(result.directory ?? "")}（id: ${String(result.projectID ?? "")}）`,
+          }
         },
       })
 

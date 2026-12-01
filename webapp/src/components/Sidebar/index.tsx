@@ -9,7 +9,7 @@ import {
 import { isSessionUnread, subscribeSessionUnread } from "../../services/sessionUnread"
 import "./Sidebar.css"
 
-export type SidebarPanel = "chat" | "tasks" | "capabilities"
+export type SidebarPanel = "chat" | "tasks" | "experts" | "skills" | "connectors"
 
 const startHoverMarquee = (label: HTMLSpanElement): void => {
   const text = label.querySelector<HTMLElement>(".hover-marquee-text")
@@ -37,6 +37,7 @@ export interface SidebarProject {
   readonly id: string
   readonly canonical: string
   readonly label: string
+  readonly named?: boolean | undefined
   readonly vcs?: string | undefined
   readonly created: number
   readonly updated: number
@@ -53,7 +54,9 @@ interface SidebarProps {
   readonly onCreateProject: () => void
   readonly onSelectProject: (project: SidebarProject) => void
   readonly onRenameProject: (project: SidebarProject, name: string) => Promise<void>
-  readonly onRemoveProject: (project: SidebarProject) => Promise<void>
+  readonly onPinProject: (project: SidebarProject) => Promise<void>
+  readonly onUnpinProject: (project: SidebarProject) => Promise<void>
+  readonly onManageProjects: () => void
   readonly onRefreshProjects: () => Promise<void>
   readonly onRefreshSessions: () => Promise<void>
   readonly onOpenSession: (session: SessionInfo) => void
@@ -108,10 +111,26 @@ const NewChatIcon = () => (
   </svg>
 )
 
-const CapabilitiesIcon = () => (
+const ExpertsIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="m12 3 8 4-8 4-8-4 8-4Z" />
-    <path d="m4 12 8 4 8-4M4 17l8 4 8-4" />
+    <circle cx="9" cy="8.5" r="3" />
+    <path d="M3.5 19c.4-3 2.4-4.7 5.5-4.7s5.1 1.7 5.5 4.7" />
+    <circle cx="17.2" cy="9.4" r="2.2" />
+    <path d="M15.9 14.3c2.5.2 4 1.6 4.4 4" />
+  </svg>
+)
+
+const SkillsIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 3.5 14 9l5.5 2-5.5 2-2 5.5-2-5.5L4.5 11 10 9Z" />
+  </svg>
+)
+
+const ConnectorsIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M9 7V4M15 7V4" />
+    <path d="M7 7h10v4a5 5 0 0 1-10 0Z" />
+    <path d="M12 16v4" />
   </svg>
 )
 
@@ -195,12 +214,16 @@ const SidebarProjectRow = (props: {
   readonly onStartRename: () => void
   readonly onCancelRename: () => void
   readonly onRename: (name: string) => Promise<void>
-  readonly onRemove: () => Promise<void>
+  readonly onPin: () => Promise<void>
+  readonly onUnpin: () => Promise<void>
 }) => {
   const [draft, setDraft] = createSignal(props.project.label)
   const [saving, setSaving] = createSignal(false)
-  const [removing, setRemoving] = createSignal(false)
+  const [unpinning, setUnpinning] = createSignal(false)
   let rowEl: HTMLDivElement | undefined
+  // 有名字 = 已收藏；本地占位项目（未注册到 OpenCode）不能收藏。
+  const pinned = () => props.project.named === true
+  const pinnable = () => !props.project.id.startsWith("local:")
 
   const commit = async (): Promise<void> => {
     const name = draft().trim()
@@ -216,23 +239,33 @@ const SidebarProjectRow = (props: {
     }
   }
 
-  const remove = async (): Promise<void> => {
+  const pin = async (): Promise<void> => {
     if (saving()) return
     setSaving(true)
     try {
-      await props.onRemove()
-      setRemoving(false)
+      await props.onPin()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const unpin = async (): Promise<void> => {
+    if (saving()) return
+    setSaving(true)
+    try {
+      await props.onUnpin()
+      setUnpinning(false)
     } finally {
       setSaving(false)
     }
   }
 
   useDismiss(
-    () => props.editing || removing(),
+    () => props.editing || unpinning(),
     () => rowEl,
     () => {
-      if (removing()) {
-        setRemoving(false)
+      if (unpinning()) {
+        setUnpinning(false)
         return
       }
       void commit()
@@ -243,7 +276,7 @@ const SidebarProjectRow = (props: {
     <div
       ref={rowEl}
       class="side-project"
-      classList={{ "is-active": props.active, "is-removing": removing() }}
+      classList={{ "is-active": props.active, "is-removing": unpinning() }}
     >
       <Show
         when={props.editing}
@@ -251,10 +284,10 @@ const SidebarProjectRow = (props: {
           <button
             type="button"
             class="side-project__main"
-            title={removing() ? "再次点击取消移除" : props.project.canonical}
+            title={unpinning() ? "再次点击取消收藏" : props.project.canonical}
             onClick={() => {
-              if (removing()) {
-                setRemoving(false)
+              if (unpinning()) {
+                setUnpinning(false)
                 return
               }
               props.onSelect()
@@ -297,33 +330,51 @@ const SidebarProjectRow = (props: {
       <Show when={!props.editing}>
         <div class="side-project__actions">
           <Show
-            when={removing()}
+            when={unpinning()}
             fallback={
               <>
-                <button
-                  type="button"
-                  class="side-icon"
-                  aria-label="重命名项目"
-                  title="重命名项目"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    props.onStartRename()
-                  }}
-                >
-                  <RenameIcon />
-                </button>
-                <button
-                  type="button"
-                  class="side-icon"
-                  aria-label="移除项目"
-                  title="从列表移除项目，不会删除磁盘文件"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    setRemoving(true)
-                  }}
-                >
-                  <TrashIcon />
-                </button>
+                <Show when={!pinned() && pinnable()}>
+                  <button
+                    type="button"
+                    class="side-icon"
+                    aria-label="加入项目"
+                    title="加入项目，常驻左侧栏"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      void pin()
+                    }}
+                  >
+                    <PlusIcon />
+                  </button>
+                </Show>
+                <Show when={pinnable()}>
+                  <button
+                    type="button"
+                    class="side-icon"
+                    aria-label={pinned() ? "重命名项目" : "命名并加入项目"}
+                    title={pinned() ? "重命名项目" : "命名并加入项目"}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      props.onStartRename()
+                    }}
+                  >
+                    <RenameIcon />
+                  </button>
+                </Show>
+                <Show when={pinned()}>
+                  <button
+                    type="button"
+                    class="side-icon"
+                    aria-label="取消收藏"
+                    title="取消收藏，不会删除磁盘文件"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setUnpinning(true)
+                    }}
+                  >
+                    <TrashIcon />
+                  </button>
+                </Show>
               </>
             }
           >
@@ -331,22 +382,22 @@ const SidebarProjectRow = (props: {
               type="button"
               class="side-project__confirm"
               disabled={saving()}
-              title="仅从列表移除，不会删除磁盘文件"
+              title="仅从侧栏取消收藏，不会删除磁盘文件"
               onClick={(event) => {
                 event.stopPropagation()
-                void remove()
+                void unpin()
               }}
             >
-              移除
+              取消收藏
             </button>
             <button
               type="button"
               class="side-icon"
-              aria-label="取消移除"
-              title="取消移除"
+              aria-label="保留收藏"
+              title="保留收藏"
               onClick={(event) => {
                 event.stopPropagation()
-                setRemoving(false)
+                setUnpinning(false)
               }}
             >
               <CloseIcon />
@@ -649,11 +700,29 @@ export const Sidebar = (props: SidebarProps) => {
         <button
           type="button"
           class="side-nav__item"
-          classList={{ "is-active": panelActive("capabilities") }}
-          onClick={() => props.onSelectPanel("capabilities")}
+          classList={{ "is-active": panelActive("experts") }}
+          onClick={() => props.onSelectPanel("experts")}
         >
-          <CapabilitiesIcon />
-          <span>专家 · 技能 · 连接器</span>
+          <ExpertsIcon />
+          <span>专家团</span>
+        </button>
+        <button
+          type="button"
+          class="side-nav__item"
+          classList={{ "is-active": panelActive("skills") }}
+          onClick={() => props.onSelectPanel("skills")}
+        >
+          <SkillsIcon />
+          <span>技能</span>
+        </button>
+        <button
+          type="button"
+          class="side-nav__item"
+          classList={{ "is-active": panelActive("connectors") }}
+          onClick={() => props.onSelectPanel("connectors")}
+        >
+          <ConnectorsIcon />
+          <span>连接器</span>
         </button>
       </nav>
 
@@ -661,16 +730,27 @@ export const Sidebar = (props: SidebarProps) => {
       <section class="side-section side-section--projects">
         <header class="side-section__head">
           <span>项目</span>
-          <button
-            type="button"
-            class="side-section__refresh"
-            disabled={refreshingProjects()}
-            aria-label="刷新项目"
-            title="刷新项目"
-            onClick={() => void refreshProjects()}
-          >
-            刷新
-          </button>
+          <div class="side-section__tools">
+            <button
+              type="button"
+              class="side-section__refresh"
+              aria-label="管理项目"
+              title="管理项目：加入或取消收藏"
+              onClick={props.onManageProjects}
+            >
+              管理
+            </button>
+            <button
+              type="button"
+              class="side-section__refresh"
+              disabled={refreshingProjects()}
+              aria-label="刷新项目"
+              title="刷新项目"
+              onClick={() => void refreshProjects()}
+            >
+              刷新
+            </button>
+          </div>
         </header>
         <SideSearch
           value={query()}
@@ -682,7 +762,14 @@ export const Sidebar = (props: SidebarProps) => {
           <Show
             when={projects().length > 0}
             fallback={
-              <div class="side-empty">没有项目</div>
+              <div class="side-empty">
+                {query().trim().length > 0 ? "没有匹配的项目" : "还没有收藏项目"}
+                <Show when={query().trim().length === 0}>
+                  <button type="button" class="side-empty__link" onClick={props.onManageProjects}>
+                    去管理
+                  </button>
+                </Show>
+              </div>
             }
           >
             <For each={projects()}>
@@ -700,8 +787,11 @@ export const Sidebar = (props: SidebarProps) => {
                     await props.onRenameProject(project, name)
                     setEditingID((current) => (current === project.id ? null : current))
                   }}
-                  onRemove={async () => {
-                    await props.onRemoveProject(project)
+                  onPin={async () => {
+                    await props.onPinProject(project)
+                  }}
+                  onUnpin={async () => {
+                    await props.onUnpinProject(project)
                   }}
                 />
               )}
