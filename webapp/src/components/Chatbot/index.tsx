@@ -82,7 +82,6 @@ const CONFIG_SECTION_LABEL: Record<ConfigSection, string> = {
  * 这些通过各自的功能入口使用，不作为可召唤的业务专家。 */
 const SDK_BUILTIN_AGENTS = new Set([
   "general", "explore", "compaction", "title", "summary", "build", "plan",
-  "AI助手", "任务管理", "任务执行", "配置管理",
 ])
 import {
   loadCatalog,
@@ -1111,11 +1110,11 @@ export const Chatbot = (props: ChatbotProps) => {
         (agent) => agent.mode === "primary" || agent.mode === "all",
       )
       const current = selectedAgent()
-      // 不再自动选默认专家：默认行为交给 opencode.json 的 default_agent +
-      // 全局 AGENTS.md（SDK 层兜底）。UI 仅在用户主动召唤时才显示专家。
-      if (current && !mapped.some((agent) => agent.id === current.id)) {
-        setSelectedAgent(null)
-        savePreference(AGENT_STORAGE_KEY, null)
+      // 默认专家是「AI助手」：配置/任务专家只属于各自入口，不能残留在普通对话里。
+      if (!current || !mapped.some((agent) => agent.id === current.id)) {
+        const fallback = mapped.find((agent) => agent.id === DEFAULT_AGENT.id) ?? DEFAULT_AGENT
+        setSelectedAgent(fallback)
+        savePreference(AGENT_STORAGE_KEY, fallback.id)
       }
     } catch {
       toast("专家列表加载失败")
@@ -1321,7 +1320,9 @@ export const Chatbot = (props: ChatbotProps) => {
     setDraft(drafts()[info.id] ?? "")
     if (info.agent) {
       const agent = agents().find((item) => item.id === info.agent)
-      if (agent) setSelectedAgent(agent)
+      setSelectedAgent(agent ?? defaultAgent())
+    } else {
+      setSelectedAgent(defaultAgent())
     }
     if (info.model) {
       const match = catalog().models.find(
@@ -1400,8 +1401,10 @@ export const Chatbot = (props: ChatbotProps) => {
     else newSession()
   }
 
-  // 任务管理是内置用途专家，refreshAgents 会把它过滤出选择器；
-  // 这里用固定描述兜底，保证入口始终可用。
+  const DEFAULT_AGENT: AgentChoice = { id: "AI助手", name: "AI助手", mode: "primary" }
+  const defaultAgent = (): AgentChoice =>
+    agents().find((item) => item.id === DEFAULT_AGENT.id) ?? DEFAULT_AGENT
+
   const TASK_AGENT: AgentChoice = { id: "任务管理", name: "任务管理", mode: "primary" }
 
   /** 定时任务：固定 /tasks，进入「新任务」对话；已有任务面板由顶栏按钮展开。 */
@@ -2310,6 +2313,14 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const newSession = () => {
+    const agent = selectedAgent()
+    if (
+      agent &&
+      (agent.id === "任务管理" || agent.id === "任务执行" || agent.id === "配置管理")
+    ) {
+      setSelectedAgent(defaultAgent())
+      savePreference(AGENT_STORAGE_KEY, DEFAULT_AGENT.id)
+    }
     stickToBottom = true
     setJumpVisible(false)
     writeSessionURL(undefined)
