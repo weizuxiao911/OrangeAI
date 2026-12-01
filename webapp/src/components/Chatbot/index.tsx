@@ -1407,6 +1407,9 @@ export const Chatbot = (props: ChatbotProps) => {
   /** 定时任务：固定 /tasks，进入「新任务」对话；已有任务面板由顶栏按钮展开。 */
   const openTaskCenter = (): void => {
     const agent = agents().find((item) => item.id === "任务管理") ?? TASK_AGENT
+    // 定时任务从默认状态开始：不继承当前会话的项目，由用户在 composer 里显式选择。
+    setSelectedProject(null)
+    setApiDirectory(undefined)
     newSession()
     setActivePanel("tasks")
     setSelectedAgent(agent)
