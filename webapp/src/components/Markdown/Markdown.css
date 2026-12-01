@@ -187,8 +187,9 @@
 
 /* 文件预览：Markdown 里的图片与链接 */
 .file-workbench__markdown .md-image {
-  display: block;
-  margin: 14px 0;
+  display: inline-block;
+  max-width: 100%;
+  margin: 6px 10px 6px 0;
   text-decoration: none;
 }
 .file-workbench__markdown .md-image img {

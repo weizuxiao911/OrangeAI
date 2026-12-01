@@ -26,6 +26,8 @@ interface MarkdownProps {
   readonly baseDirectory?: string | undefined
   /** Open a local file referenced by a link (absolute path). */
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+  /** Treat single newlines as spaces (CommonMark / GitHub). Default true for chat. */
+  readonly softBreaks?: boolean
 }
 
 const CURSOR = "\uE000"
@@ -278,6 +280,7 @@ const blocks = (
   renderers: Readonly<Record<string, MarkdownRenderer>> | undefined,
   streaming: boolean,
   ctx?: LinkContext,
+  softBreaks = true,
 ): JSX.Element[] => {
   const lines = text.replace(/\r\n/g, "\n").split("\n")
   const nodes: JSX.Element[] = []
@@ -516,14 +519,18 @@ const blocks = (
     }
     nodes.push(
       <p>
-        <For each={paragraph}>
-          {(part, partIndex) => (
-            <>
-              {partIndex() > 0 ? <br /> : null}
-              {inline(part, ctx)}
-            </>
-          )}
-        </For>
+        {softBreaks ? (
+          <For each={paragraph}>
+            {(part, partIndex) => (
+              <>
+                {partIndex() > 0 ? <br /> : null}
+                {inline(part, ctx)}
+              </>
+            )}
+          </For>
+        ) : (
+          inline(paragraph.join("\n"), ctx)
+        )}
       </p>,
     )
   }
@@ -587,6 +594,7 @@ export const Markdown = (props: MarkdownProps) => {
           ...(props.baseDirectory ? { base: props.baseDirectory } : {}),
           ...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {}),
         },
+        props.softBreaks !== false,
       )}
     </div>
   )
