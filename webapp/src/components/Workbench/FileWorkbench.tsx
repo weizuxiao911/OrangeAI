@@ -663,9 +663,14 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     await openEntry({ path: name, type: "file" })
   }
 
+  // `revealPath` mutates path/selected, which this effect also tracks. Without
+  // the nonce guard that round trip re-triggers the effect forever (frozen tab).
+  let lastFileRequestNonce = -1
   createEffect(() => {
     const request = props.request
     if (!request || request.nonce <= 0 || request.path.length === 0) return
+    if (request.nonce === lastFileRequestNonce) return
+    lastFileRequestNonce = request.nonce
     void revealPath(request.path).catch((cause: unknown) =>
       setPreviewError(cause instanceof Error ? cause.message : "打开文件失败"),
     )
