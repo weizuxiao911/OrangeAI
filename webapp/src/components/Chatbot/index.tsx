@@ -1390,15 +1390,17 @@ export const Chatbot = (props: ChatbotProps) => {
     else newSession()
   }
 
+  // 任务管理是内置用途专家，refreshAgents 会把它过滤出选择器；
+  // 这里用固定描述兜底，保证入口始终可用。
+  const TASK_AGENT: AgentChoice = { id: "任务管理", name: "任务管理", mode: "primary" }
+
   const openTaskCenter = (): void => {
-    const agent = agents().find((item) => item.id === "任务管理")
-    if (!agent) {
-      toast("任务管理专家尚未加载，请稍后再试")
-      return
-    }
+    const agent = agents().find((item) => item.id === "任务管理") ?? TASK_AGENT
     newSession()
     setActivePanel("tasks")
     setSelectedAgent(agent)
+    setWorkbenchDirectory(workspaceDirectory())
+    showWorkbench()
   }
 
   const applyTaskPrompt = (prompt: string): void => {

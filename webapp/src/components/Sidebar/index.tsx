@@ -109,6 +109,14 @@ const NewChatIcon = () => (
   </svg>
 )
 
+const TasksIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12.5" r="7.6" />
+    <path d="M12 8.4v4.3l2.9 1.7" />
+    <path d="M9.4 3.2h5.2" />
+  </svg>
+)
+
 const ExpertsIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <circle cx="9" cy="8.5" r="3" />
@@ -634,6 +642,15 @@ export const Sidebar = (props: SidebarProps) => {
         <button type="button" class="side-nav__item" onClick={props.onNewChat}>
           <NewChatIcon />
           <span>新对话</span>
+        </button>
+        <button
+          type="button"
+          class="side-nav__item"
+          classList={{ "is-active": panelActive("tasks") }}
+          onClick={() => props.onSelectPanel("tasks")}
+        >
+          <TasksIcon />
+          <span>定时任务</span>
         </button>
         <button
           type="button"
