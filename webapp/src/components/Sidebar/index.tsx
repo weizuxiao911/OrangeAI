@@ -591,20 +591,28 @@ export const Sidebar = (props: SidebarProps) => {
 
   const sessions = createMemo(() => {
     const needle = recentQuery().trim().toLowerCase()
+    metaTick()
     return [...props.sessions]
       .filter((session) => session.parentID === undefined)
       .filter((session) => {
         if (needle.length === 0) return true
         return `${session.title ?? ""} ${session.agent ?? ""}`.toLowerCase().includes(needle)
       })
-      .sort((left, right) => (right.time.updated ?? 0) - (left.time.updated ?? 0))
+      .sort((left, right) => {
+        // 进行中 / 待确认的会话始终置顶，避免被 30 条上限截掉后徽标与列表对不上。
+        const a = sessionStatusOf(left.id) === null ? 0 : 1
+        const b = sessionStatusOf(right.id) === null ? 0 : 1
+        if (a !== b) return b - a
+        return (right.time.updated ?? 0) - (left.time.updated ?? 0)
+      })
       .slice(0, 30)
   })
 
   /** Sessions the user needs to know about right now, even when not open. */
   const runningSessions = createMemo(() => {
     metaTick()
-    return props.sessions.filter((session) => {
+    // 只统计可见列表里的会话，保证徽标数字与列表标记一致。
+    return sessions().filter((session) => {
       const status = sessionStatusOf(session.id)
       return status === "working" || status === "asking"
     })
