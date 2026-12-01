@@ -40,6 +40,12 @@ jobs:
       - name: Check generated SemVer fields match the platform version
         run: bun run scripts/version.ts check "${{ steps.meta.outputs.platform }}"
 
+      - name: Check release notes exist
+        run: |
+          NOTES="docs/release-notes/${{ steps.meta.outputs.tag }}.md"
+          [[ -f "$NOTES" ]] || { echo "Missing release notes: $NOTES" >&2; exit 1; }
+          echo "Found $NOTES"
+
   macos:
     name: macOS dmg
     needs: validate
@@ -87,7 +93,8 @@ jobs:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           name: ${{ github.event.inputs.tag || github.ref_name }}
           draft: false
-          generate_release_notes: true
+          # 与本地上传读同一份 notes，避免 CI 用 generate-notes 退化成裸 commits。
+          body_path: docs/release-notes/${{ github.event.inputs.tag || github.ref_name }}.md
           files: |
             OrangeAI_*-*.dmg
             OrangeAI_*-*.app.zip

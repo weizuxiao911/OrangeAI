@@ -23,6 +23,8 @@
 
 ### 开源与分发
 
+- Release notes 改为仓库内 `docs/release-notes/<tag>.md`，本地 `gh` 上传与 CI `body_path` 读同一份，避免 CI 用 generate-notes 退化成裸 commits；validate job 增加 notes 文件存在性校验。
+
 - `install.sh` 改为按 `<platform>-<arch>-v*` tag 选最新版本（默认 auto，不再用 `/latest`），避免多平台发布后装错架构；产物统一为 ASCII 名 `OrangeAI_<semver>_<arch>.dmg`（CI 与本地 gh 上传一致）。
 - 新增 `uninstall.sh`：只删应用本体与应用数据、保留用户项目，支持 `--dry-run` 预览与 `-y` 跳过确认。
 
