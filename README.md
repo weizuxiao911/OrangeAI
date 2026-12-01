@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-blue.svg)](#快速安装)
-[![OpenCode V2](https://img.shields.io/badge/OpenCode-V2%20%C2%B7%20178%20operations-orange.svg)](docs/DESIGN.md)
+[![OpenCode V2](https://img.shields.io/badge/OpenCode-V2%20%C2%B7%20200%20operations-orange.svg)](docs/DESIGN.md)
 
 ![橙子AI工作台](docs/assets/screenshot-workbench.png)
 
@@ -17,7 +17,7 @@
 - 专家、技能、插件、连接器都是普通文件（`agents/*.md`、`skills/*/SKILL.md`、`config/plugins/`、`opencode.json`），可版本化、可分享。
 - 所有数据留在本机：默认只监听 `127.0.0.1:34096`，除模型请求外不经过第三方。
 
-底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整暴露 OpenCode V2 契约（178 个 operation），所以任何兼容 OpenCode 的客户端也能直接接进来。
+底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整暴露 OpenCode V2 契约（200 个 operation），所以任何兼容 OpenCode 的客户端也能直接接进来。
 
 ## 功能
 
@@ -163,7 +163,7 @@ bash scripts/build-desktop.sh   # 产出 橙子AI.app 与 dmg
 ```text
 一个 Bun 进程
   ├─ Fastify  :34096（唯一监听层）
-  ├─ /api/*    → 内嵌 @opencode/sdk（178 个官方 operation）
+  ├─ /api/*    → 内嵌 @opencode/sdk（200 个官方 operation）
   ├─ /api/event、session.log → SSE
   ├─ /openapi.json
   └─ /*        → webapp/dist（SolidJS）

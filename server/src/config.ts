@@ -11,6 +11,8 @@ export interface AppConfig {
   readonly dataRoot: string
   /** OpenCode global configuration root. */
   readonly configDir: string
+  /** Product-level task workspace, sibling of the config directory. */
+  readonly tasksDir: string
   /** Default user project directory used by the embedded host. */
   readonly workspace: string
   readonly databasePath: string
@@ -120,8 +122,10 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig => {
   const reuseGlobalCredentials = parseBoolean(env.CHENGZI_REUSE_GLOBAL_CREDENTIALS, true)
   const maxBodyBytes = parseBytes(env.CHENGZI_MAX_BODY_BYTES, 64 * 1024 * 1024)
 
+  const tasksDir = resolve(join(dirname(configDir), "tasks"))
   mkdirSync(dataRoot, { recursive: true })
   mkdirSync(configDir, { recursive: true })
+  mkdirSync(tasksDir, { recursive: true })
   mkdirSync(dirname(credentialStatePath), { recursive: true })
   if (!isDirectory(workspace)) {
     if (env.CHENGZI_WORKSPACE?.trim()) {
@@ -144,6 +148,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig => {
     port,
     dataRoot,
     configDir,
+    tasksDir,
     workspace,
     databasePath,
     credentialStatePath,

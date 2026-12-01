@@ -11,7 +11,7 @@
 
 - **单进程**：不启动 `opencode serve`，不 fork 托管进程，不要求本机预装 OpenCode。
 - **本地优先**：默认只监听 `127.0.0.1:34096`，数据落在本机应用数据根，不经过第三方中转。
-- **契约优先**：HTTP 层以官方 OpenAPI 为唯一事实源，178 个 operation 全量可寻址。
+- **契约优先**：HTTP 层以官方 OpenAPI 为唯一事实源，200 个 operation 全量可寻址。
 - **壳可替换**：macOS 托盘壳、浏览器、未来其他客户端都走同一套 HTTP/SSE + 官方插件 RPC。
 
 非目标：登录、多租户、SaaS、集群、边缘鉴权。需要对外暴露时，由使用者在反向代理层加鉴权。
@@ -25,7 +25,7 @@ flowchart TB
     FASTIFY["Fastify\n唯一监听 :34096"]
 
     subgraph ROUTES["HTTP 路由"]
-      API["/api/*\n178 个官方 operation"]
+      API["/api/*\n200 个官方 operation"]
       EVENTS["/api/event\nsession.log"]
       CONTRACT["/openapi.json\n官方 OpenAPI 契约"]
       WEBAPP["/*\nwebapp/ 构建产物"]
@@ -66,7 +66,7 @@ server/
     index.ts               启动、进程守卫、优雅退出
     config.ts              环境变量
     host.ts                OpenCode.create() 嵌入式宿主
-    server.ts              Fastify 服务、178 路由、静态 webapp
+    server.ts              Fastify 服务、200 路由、静态 webapp
     runtime.ts             uncaughtException / unhandledRejection 守卫
     api/
       input.ts             HTTP -> SDK input
@@ -77,7 +77,7 @@ server/
       terminal.ts          pty.connect 的 Fastify WebSocket 边缘
     contract/
       openapi.json         官方 OpenAPI 3.1 原文
-      operations.generated.ts 178 个 operation 清单
+      operations.generated.ts 200 个 operation 清单
   scripts/
     generate-contract.ts   契约生成 / 校验
   tests/
@@ -195,13 +195,15 @@ Windows 当前不提供桌面壳，走源码安装脚本 `install.ps1`：安装 
 - `experimental.mcp.client`
 - `experimental.machine.link`
 
-它们在 SDK 的 in-memory fetch 中无法完成 WebSocket upgrade，因此返回 `501 NotImplementedError`。其余 **175 个 operation 均可用**（178 - 3）。这是嵌入式 SDK 的传输边界，不是路由缺失。
+它们在 SDK 的 in-memory fetch 中无法完成 WebSocket upgrade，因此返回 `501 NotImplementedError`。
+
+另有 5 个 `experimental.blob.*` 写操作（`list` / `create` / `update` / `remove` / `content`）已出现在官方 OpenAPI，但 `@opencode/sdk` 2.4.3 只实现了 `experimental.blob.get`，宿主没有对应客户端方法，因此同样显式返回 `501`。其余 **192 个 operation 均可用**（200 - 8）。这是嵌入式 SDK 的传输与版本边界，不是路由缺失。
 
 ## 7. 通信方式
 
 - **HTTP REST + SSE**：UI 与服务的主通道。
 - **官方终端 WebSocket**：`GET /api/pty/{ptyID}/connect` 是官方 operation，由 Fastify 边缘 upgrade 后桥接 SDK Pty service；只承载 PTY 字节流，不做通用 RPC。
-- **官方插件 RPC**：`POST /api/rpc/{rpcID}/{method}`，属于 178 个官方 operation 之一；具体方法由插件注册。
+- **官方插件 RPC**：`POST /api/rpc/{rpcID}/{method}`，属于 200 个官方 operation 之一；具体方法由插件注册。
 - **不提供**：Unix socket、stdio JSON-RPC、Electron IPC、自定义 WebSocket JSON-RPC。
 
 ## 8. Webapp
@@ -265,7 +267,7 @@ bun run contract:generate  # 重新生成 operations.generated.ts
 bun run contract:check     # CI 校验清单未过期
 ```
 
-当前基线：OpenCode V2 / `@opencode/sdk@2.4.1` / OpenAPI 3.1.0 / **178 operations**。
+当前基线：OpenCode V2 / `@opencode/sdk@2.4.3` / OpenAPI 3.1.0 / **200 operations**。
 
 ## 10. 容错
 
@@ -284,7 +286,7 @@ bun run test        # 在 @chengzi/server 内运行 bun test
 bun run contract:check
 ```
 
-测试覆盖：官方 client 的 wrapper 形状、session 创建/读取、错误映射、SSE、二进制文件读取、webapp、OpenAPI、501 受限端点，以及 178 个 operation 与 SDK 方法的逐一对应。
+测试覆盖：官方 client 的 wrapper 形状、session 创建/读取、错误映射、SSE、二进制文件读取、webapp、OpenAPI、501 受限端点，以及 200 个 operation 与 SDK 方法的逐一对应。
 
 ## 12. 发布与维护
 

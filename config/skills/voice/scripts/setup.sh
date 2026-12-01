@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 幂等安装：venv + 依赖 + CosyVoice 仓库 + 权重。
 # 用法：scripts/setup.sh [--profile full|small|both] [--check]
-#   full  = CosyVoice2-0.5B        （约 5.3G，效果最好）
-#   small = CosyVoice-300M-Instruct（约 1.5G，低配机器用）
+#   full  = CosyVoice2-0.5B        （约 4.7G，效果最好）
+#   small = CosyVoice-300M-Instruct（约 2.1G，低配机器用）
 #   both  = 两个都装
 
 set -euo pipefail
@@ -14,10 +14,11 @@ REQ="$SCRIPT_DIR/../requirements.txt"
 PY_VERSION="3.12"
 
 PROFILE="full"
+PROFILE_EXPLICIT=""
 CHECK=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --profile) PROFILE="$2"; shift 2 ;;
+    --profile) PROFILE="$2"; PROFILE_EXPLICIT="1"; shift 2 ;;
     --check) CHECK="1"; shift ;;
     *) echo "未知参数：$1" >&2; exit 1 ;;
   esac
@@ -60,12 +61,27 @@ all_ready() {
 }
 
 if [ -n "$CHECK" ]; then
-  if all_ready; then
-    log "已就绪：${TTS_HOME}（profile=${PROFILE}）"
-    for p in $(profiles); do du -sh "$(model_dir_of "$p")" 2>/dev/null || true; done
+  if [ -n "$PROFILE_EXPLICIT" ]; then
+    if all_ready; then
+      log "已就绪：${TTS_HOME}（profile=${PROFILE}）"
+      for p in $(profiles); do du -sh "$(model_dir_of "$p")" 2>/dev/null || true; done
+      exit 0
+    fi
+    log "未就绪：${TTS_HOME}（profile=${PROFILE}，运行 scripts/setup.sh 安装）"
+    exit 2
+  fi
+  # 未指定档位：任一份权重可用即视为就绪，避免只装 small 时误报
+  READY_LIST=""
+  for p in full small; do
+    if model_ready "$p"; then READY_LIST="${READY_LIST} ${p}"; fi
+  done
+  READY_LIST="${READY_LIST# }"
+  if [ -n "$READY_LIST" ]; then
+    log "已就绪：${TTS_HOME}（profiles=${READY_LIST}）"
+    for p in $READY_LIST; do du -sh "$(model_dir_of "$p")" 2>/dev/null || true; done
     exit 0
   fi
-  log "未就绪：${TTS_HOME}（profile=${PROFILE}，运行 scripts/setup.sh 安装）"
+  log "未就绪：${TTS_HOME}（运行 scripts/setup.sh 安装）"
   exit 2
 fi
 
@@ -119,7 +135,12 @@ for p in $(profiles); do
 import sys
 from modelscope import snapshot_download
 local_dir, model_id = sys.argv[1], sys.argv[2]
-print("DONE", snapshot_download(model_id, local_dir=local_dir))
+print("DONE", snapshot_download(
+    model_id,
+    local_dir=local_dir,
+    # CPU 推理用不上 TensorRT：跳过引擎压缩包与 estimator onnx
+    ignore_file_pattern=["*.zip", "*.estimator*.onnx"],
+))
 PY
 done
 

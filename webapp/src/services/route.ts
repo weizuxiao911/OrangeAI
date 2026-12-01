@@ -3,7 +3,7 @@
  *
  * The server's SPA fallback already serves index.html for any extensionless
  * path (server/src/server.ts setNotFoundHandler), so `/ses_xxx` works without
- * touching the 178-operation contract. This module owns the small surface that
+ * touching the 200-operation contract. This module owns the small surface that
  * maps a session id to the browser URL and back.
  */
 

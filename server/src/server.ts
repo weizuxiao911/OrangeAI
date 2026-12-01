@@ -540,6 +540,7 @@ const healthPayload = (config: AppConfig) => ({
   workspace: config.workspace,
   projectRoot: config.workspace,
   configDir: config.configDir,
+  tasksDir: config.tasksDir,
   host: "embedded",
 })
 

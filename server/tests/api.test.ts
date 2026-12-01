@@ -33,6 +33,7 @@ describe("embedded OpenCode V2 service", () => {
       port: 0,
       dataRoot: workspace,
       configDir: join(workspace, "config"),
+      tasksDir: join(workspace, "tasks"),
       workspace,
       databasePath: join(workspace, "test.db"),
       credentialStatePath: join(workspace, "global-credentials.json"),
@@ -60,8 +61,8 @@ describe("embedded OpenCode V2 service", () => {
   })
 
   test("contract covers all official V2 operations", () => {
-    expect(contract.operationCount).toBe(178)
-    expect(operations).toHaveLength(178)
+    expect(contract.operationCount).toBe(200)
+    expect(operations).toHaveLength(200)
     const missing = operations
       .filter((operation) => operation.sdk !== null)
       .filter((operation) => typeof resolveHostMethod(host, operation.sdk!) !== "function")
@@ -69,6 +70,11 @@ describe("embedded OpenCode V2 service", () => {
     expect(missing).toEqual([])
     expect(operations.filter((operation) => operation.sdk === null).map((operation) => operation.id).sort())
       .toEqual([
+        "experimental.blob.content",
+        "experimental.blob.create",
+        "experimental.blob.list",
+        "experimental.blob.remove",
+        "experimental.blob.update",
         "experimental.machine.link",
         "experimental.mcp.client",
         "experimental.persistentPty.connect",
@@ -284,14 +290,14 @@ describe("embedded OpenCode V2 service", () => {
     const spec = await fetch(`${address}/openapi.json`)
     expect(spec.status).toBe(200)
     const document = (await spec.json()) as { paths: Record<string, unknown> }
-    expect(Object.keys(document.paths)).toHaveLength(146)
+    expect(Object.keys(document.paths)).toHaveLength(161)
 
     const health = await fetch(`${address}/health`)
     expect(health.status).toBe(200)
     expect(await health.json()).toMatchObject({
-      operationCount: 178,
-      supportedCount: 175,
-      unsupportedCount: 3,
+      operationCount: 200,
+      supportedCount: 192,
+      unsupportedCount: 8,
       edgeWebSocket: ["pty.connect"],
     })
   })

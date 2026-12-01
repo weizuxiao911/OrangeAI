@@ -682,12 +682,151 @@ export const operations: readonly OperationContract[] = [
     "summary": "Resume automation"
   },
   {
+    "id": "experimental.blob.list",
+    "method": "GET",
+    "path": "/api/experimental/blob",
+    "sdk": null,
+    "unsupported": "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; list is not implemented by the embedded host.",
+    "pathParams": [],
+    "query": [
+      {
+        "name": "sessionID",
+        "required": false,
+        "kind": "string"
+      },
+      {
+        "name": "limit",
+        "required": false,
+        "kind": "string"
+      },
+      {
+        "name": "cursor",
+        "required": false,
+        "kind": "string"
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "List blobs"
+  },
+  {
+    "id": "experimental.blob.create",
+    "method": "POST",
+    "path": "/api/experimental/blob",
+    "sdk": null,
+    "unsupported": "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; create is not implemented by the embedded host.",
+    "pathParams": [],
+    "query": [
+      {
+        "name": "name",
+        "required": false,
+        "kind": "string"
+      },
+      {
+        "name": "sessionID",
+        "required": false,
+        "kind": "string"
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "binary",
+      "required": true,
+      "key": "payload"
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Create blob"
+  },
+  {
     "id": "experimental.blob.get",
     "method": "GET",
-    "path": "/api/experimental/blob/{id}",
+    "path": "/api/experimental/blob/{blobID}",
     "sdk": "experimental.blob.get",
     "pathParams": [
-      "id"
+      "blobID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Get blob"
+  },
+  {
+    "id": "experimental.blob.update",
+    "method": "PATCH",
+    "path": "/api/experimental/blob/{blobID}",
+    "sdk": null,
+    "unsupported": "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; update is not implemented by the embedded host.",
+    "pathParams": [
+      "blobID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Update blob"
+  },
+  {
+    "id": "experimental.blob.remove",
+    "method": "DELETE",
+    "path": "/api/experimental/blob/{blobID}",
+    "sdk": null,
+    "unsupported": "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; remove is not implemented by the embedded host.",
+    "pathParams": [
+      "blobID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 204,
+    "response": "empty",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Delete blob"
+  },
+  {
+    "id": "experimental.blob.content",
+    "method": "GET",
+    "path": "/api/experimental/blob/{blobID}/content",
+    "sdk": null,
+    "unsupported": "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; content is not implemented by the embedded host.",
+    "pathParams": [
+      "blobID"
     ],
     "query": [],
     "headers": [],
@@ -701,7 +840,27 @@ export const operations: readonly OperationContract[] = [
     "tags": [
       "experimental"
     ],
-    "summary": "Read a blob"
+    "summary": "Read blob content"
+  },
+  {
+    "id": "experimental.browser.tunnel",
+    "method": "GET",
+    "path": "/api/experimental/browser/tunnel",
+    "sdk": "experimental.browser.tunnel",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Open a browser attachment binary stream tunnel"
   },
   {
     "id": "experimental.mcp.client",
@@ -796,6 +955,33 @@ export const operations: readonly OperationContract[] = [
       "config"
     ],
     "summary": "Update global configuration"
+  },
+  {
+    "id": "experimental.flag.get",
+    "method": "GET",
+    "path": "/api/experimental/flag",
+    "sdk": "experimental.flag.get",
+    "pathParams": [],
+    "query": [
+      {
+        "name": "location",
+        "required": false,
+        "kind": "object",
+        "deepObject": true
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": false,
+    "tags": [
+      "flag"
+    ],
+    "summary": "Get feature flags"
   },
   {
     "id": "experimental.fs.watch",
@@ -1547,6 +1733,202 @@ export const operations: readonly OperationContract[] = [
     "summary": ""
   },
   {
+    "id": "experimental.push.get",
+    "method": "GET",
+    "path": "/api/experimental/push",
+    "sdk": "experimental.push.get",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Get push settings"
+  },
+  {
+    "id": "experimental.push.device.register",
+    "method": "PUT",
+    "path": "/api/experimental/push/device/{deviceID}",
+    "sdk": "experimental.push.device.register",
+    "pathParams": [
+      "deviceID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Register a phone"
+  },
+  {
+    "id": "experimental.push.device.update",
+    "method": "PATCH",
+    "path": "/api/experimental/push/device/{deviceID}",
+    "sdk": "experimental.push.device.update",
+    "pathParams": [
+      "deviceID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Update a phone"
+  },
+  {
+    "id": "experimental.push.device.remove",
+    "method": "DELETE",
+    "path": "/api/experimental/push/device/{deviceID}",
+    "sdk": "experimental.push.device.remove",
+    "pathParams": [
+      "deviceID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 204,
+    "response": "empty",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Remove a phone"
+  },
+  {
+    "id": "experimental.push.device.session.set",
+    "method": "PUT",
+    "path": "/api/experimental/push/device/{deviceID}/session/{sessionID}",
+    "sdk": "experimental.push.device.session.set",
+    "pathParams": [
+      "deviceID",
+      "sessionID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Set a phone's session bell"
+  },
+  {
+    "id": "experimental.push.device.session.remove",
+    "method": "DELETE",
+    "path": "/api/experimental/push/device/{deviceID}/session/{sessionID}",
+    "sdk": "experimental.push.device.session.remove",
+    "pathParams": [
+      "deviceID",
+      "sessionID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 204,
+    "response": "empty",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Clear a phone's session bell"
+  },
+  {
+    "id": "experimental.push.session.set",
+    "method": "PUT",
+    "path": "/api/experimental/push/session/{sessionID}",
+    "sdk": "experimental.push.session.set",
+    "pathParams": [
+      "sessionID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Set a session bell"
+  },
+  {
+    "id": "experimental.push.session.remove",
+    "method": "DELETE",
+    "path": "/api/experimental/push/session/{sessionID}",
+    "sdk": "experimental.push.session.remove",
+    "pathParams": [
+      "sessionID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 204,
+    "response": "empty",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Clear a session bell"
+  },
+  {
+    "id": "experimental.push.settings.set",
+    "method": "PUT",
+    "path": "/api/experimental/push/settings",
+    "sdk": "experimental.push.settings.set",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Pause all notifications"
+  },
+  {
     "id": "experimental.session.export",
     "method": "GET",
     "path": "/api/experimental/session/{sessionID}/export",
@@ -1856,6 +2238,136 @@ export const operations: readonly OperationContract[] = [
       "session"
     ],
     "summary": "Get session statistics"
+  },
+  {
+    "id": "experimental.skill.file",
+    "method": "GET",
+    "path": "/api/experimental/skill/{skillID}/file/*",
+    "sdk": "experimental.skill.file",
+    "pathParams": [
+      "skillID",
+      "path"
+    ],
+    "wildcard": "path",
+    "query": [
+      {
+        "name": "location",
+        "required": false,
+        "kind": "object"
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "binary",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Read skill file"
+  },
+  {
+    "id": "experimental.space.reset",
+    "method": "POST",
+    "path": "/api/experimental/space/reset",
+    "sdk": "experimental.space.reset",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 204,
+    "response": "empty",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Reset revisions"
+  },
+  {
+    "id": "experimental.space.subscribe",
+    "method": "POST",
+    "path": "/api/experimental/space/subscribe",
+    "sdk": "experimental.space.subscribe",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 204,
+    "response": "empty",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Subscribe stream"
+  },
+  {
+    "id": "experimental.space.sync",
+    "method": "POST",
+    "path": "/api/experimental/space/sync",
+    "sdk": "experimental.space.sync",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Sync spaces"
+  },
+  {
+    "id": "experimental.space.unsubscribe",
+    "method": "POST",
+    "path": "/api/experimental/space/unsubscribe",
+    "sdk": "experimental.space.unsubscribe",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 204,
+    "response": "empty",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Unsubscribe stream"
+  },
+  {
+    "id": "experimental.space.write",
+    "method": "POST",
+    "path": "/api/experimental/space/write",
+    "sdk": "experimental.space.write",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Write values"
   },
   {
     "id": "experimental.usage.limits",
@@ -4689,12 +5201,14 @@ export const errorStatus: Readonly<Record<string, number>> = {
   "ProviderRequestError": 502,
   "PtyFeatureUnsupportedError": 501,
   "PtyNotFoundError": 404,
+  "PushDeviceNotFoundError": 404,
   "RpcError": 400,
   "RpcInternalError": 500,
   "ServiceUnavailableError": 503,
   "SessionBusyError": 409,
   "SessionNotFoundError": 404,
   "ShellNotFoundError": 404,
+  "SkillLoadError": 502,
   "SkillNotFoundError": 404,
   "UnauthorizedError": 401,
   "UnknownError": 500,
@@ -4706,9 +5220,9 @@ export const errorStatus: Readonly<Record<string, number>> = {
 
 export const contract = {
   openapi: "3.1.0",
-  operationCount: 178,
-  supportedCount: 174,
-  unsupportedCount: 4,
-  sdkVersion: "2.4.1",
+  operationCount: 200,
+  supportedCount: 191,
+  unsupportedCount: 9,
+  sdkVersion: "2.4.3",
   apiVersion: "v2",
 } as const

@@ -113,7 +113,7 @@ const FormRequest = (props: {
     setSubmitting(true)
     try {
       await api.replyForm(props.sessionID, props.form.id, answer)
-      props.onToast("已提交")
+      // 提交后表单会自行消失，不需要 toast 打扰。
       props.onRefresh()
     } catch (error) {
       props.onToast(error instanceof Error ? error.message : "提交失败")

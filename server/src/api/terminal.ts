@@ -51,7 +51,7 @@ const originAllowed = (request: IncomingMessage): boolean => {
  * Official `pty.connect` is a raw WebSocket route. The in-memory SDK fetch
  * cannot upgrade, so the Fastify edge performs the upgrade itself and bridges
  * the socket to the host's location-scoped Pty service. HTTP `pty.create` and
- * `pty.update` still go through the normal 178-operation contract.
+ * `pty.update` still go through the normal 200-operation contract.
  */
 export const registerPtyWebSocket = (
   app: FastifyInstance,

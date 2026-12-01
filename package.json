@@ -26,6 +26,6 @@
   },
   "dependencies": {
     "@larksuiteoapi/node-sdk": "^1.77.0",
-    "@opencode/plugin": "2.4.1"
+    "@opencode/plugin": "2.4.3"
   }
 }

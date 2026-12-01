@@ -32,7 +32,7 @@ bun run webapp:build   # 涉及 webapp 时
 
 - `typecheck` 通过；
 - server tests 全部通过；
-- 178 个 operation 契约检查通过；
+- 200 个 operation 契约检查通过；
 - UI 改动用实际页面或截图确认，不只看编译通过。
 
 ## 3. 分支与推送
@@ -87,10 +87,10 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 - 打包前先完成构建与门禁，并确认当前代码就是用户要的版本。
 - 打包产物不提交到仓库。
 
-## 6. 当前基线（2026-11-30）
+## 6. 当前基线（2026-12-01）
 
-- 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.1。
-- OpenCode V2 契约：178 operations，175 supported；`pty.connect` 由 Fastify 边缘 WebSocket 桥接，其余 3 个 raw WebSocket operation 显式 501。
+- 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.3。
+- OpenCode V2 契约：200 operations，192 supported；`pty.connect` 由 Fastify 边缘 WebSocket 桥接，其余 3 个 raw WebSocket operation 与 5 个 SDK 尚未实现的 `experimental.blob.*` 写操作显式 501。
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
 - 默认专家：AI助手。

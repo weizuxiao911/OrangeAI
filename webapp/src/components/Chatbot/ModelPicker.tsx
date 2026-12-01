@@ -3,6 +3,7 @@ import type { ModelInfo } from "@opencode/client"
 import { ApiError, api } from "../../services/api"
 import "./ModelPicker.css"
 import {
+  DEFAULT_VARIANT,
   groupModels,
   modelName,
   providerConfigured,
@@ -267,7 +268,7 @@ export const ModelPicker = (props: ModelPickerProps) => {
   const chooseVariant = (variant: string) => {
     const model = pendingModel()
     if (!model) return
-    props.onSelect(model, variant)
+    props.onSelect(model, variant === DEFAULT_VARIANT ? undefined : variant)
     close()
   }
 
@@ -748,6 +749,21 @@ export const ModelPicker = (props: ModelPickerProps) => {
 
               <div class="key-section-title">可用变体</div>
               <div class="key-model-list">
+                <button
+                  class="model-item key-model-item"
+                  classList={{
+                    "is-selected":
+                      props.selected?.id === pendingModel()?.id &&
+                      (props.selectedVariant === undefined ||
+                        props.selectedVariant === DEFAULT_VARIANT),
+                  }}
+                  onClick={() => chooseVariant(DEFAULT_VARIANT)}
+                >
+                  <span class="model-item__body">
+                    <span class="model-item__name">default</span>
+                    <span class="model-item__desc">使用模型默认配置</span>
+                  </span>
+                </button>
                 <For each={pendingModel()?.variants ?? []}>
                   {(variant) => {
                     const selected = () =>

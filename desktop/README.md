@@ -75,4 +75,4 @@ bash scripts/build-desktop.sh
 ## 相关
 
 - 主服务实现见 `../server/`，webapp 见 `../webapp/`。
-- 未改动任何 server 业务代码与 178 个 operation；通信边界仍是 HTTP/SSE + 官方插件 RPC。
+- 未改动任何 server 业务代码与 200 个 operation；通信边界仍是 HTTP/SSE + 官方插件 RPC。

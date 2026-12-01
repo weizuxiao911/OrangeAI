@@ -78,6 +78,9 @@ const CONFIG_TITLE: Record<ConfigSection, string> = {
 
 const isConfigSection = (panel: string): panel is ConfigSection =>
   panel === "experts" || panel === "skills" || panel === "plugins" || panel === "connectors"
+/** 产品预设面板：固定目录 + 固定专家，不允许改目录/专家。 */
+const isPresetPanel = (panel: string): boolean =>
+  panel === "tasks" || isConfigSection(panel)
 
 const CONFIG_SECTION_LABEL: Record<ConfigSection, string> = {
   experts: "专家",
@@ -99,9 +102,11 @@ const agentRank = (id: string): number => {
   return index === -1 ? AGENT_ORDER.length : index
 }
 import {
+  DEFAULT_VARIANT,
   loadCatalog,
   modelName,
   modelRef,
+  normalizeVariant,
   type Catalog,
 } from "../../services/catalog"
 
@@ -491,8 +496,9 @@ export const Chatbot = (props: ChatbotProps) => {
   const [toastCopied, setToastCopied] = createSignal(false)
   const [commands, setCommands] = createSignal<readonly CommandInfo[]>([])
   const [allSessions, setAllSessions] = createSignal<readonly SessionInfo[]>([])
-  // 归属规则：config 目录下的会话只在配置入口可见，不进「最近」。
+  // 归属规则：config / tasks 目录下的会话只在各自入口可见，不进「最近」。
   const [configRoot, setConfigRoot] = createSignal<string | null>(null)
+  const [tasksRoot, setTasksRoot] = createSignal<string | null>(null)
   const [sessionsLoading, setSessionsLoading] = createSignal(false)
   const [taskPreset, setTaskPreset] = createSignal<TaskCenterPreset | null>(null)
   const [configPanelOpen, setConfigPanelOpen] = createSignal(false)
@@ -1014,14 +1020,17 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const openProjectPicker = (): void => {
+    if (isPresetPanel(activePanel())) return
     setProjectOpen(true)
   }
 
   const openAgentPicker = (): void => {
+    if (isPresetPanel(activePanel())) return
     setAgentOpen(true)
   }
 
   const summonAgent = (agentID: string): void => {
+    if (isPresetPanel(activePanel())) return
     const agent = agents().find((entry) => entry.id === agentID)
     if (!agent) {
       toast("这个专家已经不在了")
@@ -1034,11 +1043,13 @@ export const Chatbot = (props: ChatbotProps) => {
     newSession()
   }
 
-  const variantItems = (): ChoiceItem[] =>
-    (selected()?.variants ?? []).map((variant) => ({
+  const variantItems = (): ChoiceItem[] => [
+    { id: DEFAULT_VARIANT, label: "default", detail: "使用模型默认配置" },
+    ...(selected()?.variants ?? []).map((variant) => ({
       id: variant.id,
       label: variant.id,
-    }))
+    })),
+  ]
 
   const sessionItems = (): ChoiceItem[] =>
     sessions().map((info) => ({
@@ -1349,14 +1360,23 @@ export const Chatbot = (props: ChatbotProps) => {
     return projects().find((project) => project.id === info.projectID)?.canonical
   }
 
-  /** 归属规则派生：最近列表排除配置目录会话。 */
+  /** 归属规则派生：最近列表排除 config / tasks 产品目录会话。 */
   const sessions = createMemo(() =>
-    allSessions().filter((info) => sessionDirectory(info) !== configRoot()),
+    allSessions().filter((info) => {
+      const directory = sessionDirectory(info)
+      return directory !== configRoot() && directory !== tasksRoot()
+    }),
   )
   /** 配置入口的历史数据源：只含配置目录会话。 */
   const configSessions = createMemo(() =>
     allSessions().filter((info) => {
       const root = configRoot()
+      return root !== null && sessionDirectory(info) === root
+    }),
+  )
+  const tasksSessions = createMemo(() =>
+    allSessions().filter((info) => {
+      const root = tasksRoot()
       return root !== null && sessionDirectory(info) === root
     }),
   )
@@ -1545,12 +1565,18 @@ export const Chatbot = (props: ChatbotProps) => {
   /** 定时任务：固定 /tasks，进入「新任务」对话；已有任务面板由顶栏按钮展开。 */
   const openTaskCenter = (): void => {
     const agent = agents().find((item) => item.id === "任务管理") ?? TASK_AGENT
-    // 定时任务：预设任务管理专家、无目录，与「新对话」走同一套重置逻辑。
-    startFreshChat({
-      panel: "tasks",
-      agent,
-      writeURL: () => writeTasksURL("replace"),
-    })
+    // 定时任务：预设任务管理专家 + tasks 目录，与「新对话」走同一套重置逻辑。
+    const root = tasksRoot()
+    if (root) {
+      startFreshChat({
+        panel: "tasks",
+        agent,
+        directory: root,
+        writeURL: () => writeTasksURL("replace"),
+      })
+      return
+    }
+    startFreshChat({ panel: "tasks", agent, writeURL: () => writeTasksURL("replace") })
   }
 
   const applyTaskPrompt = (prompt: string): void => {
@@ -1577,7 +1603,11 @@ export const Chatbot = (props: ChatbotProps) => {
     // 数据源按历史面板的工作目录决定，不依赖当前 activePanel：
     // 删除当前配置会话会切回 chat，但历史面板仍应继续列出 config 目录会话。
     const source =
-      directory !== undefined && directory === configRoot() ? configSessions() : sessions()
+      directory !== undefined && directory === configRoot()
+        ? configSessions()
+        : directory !== undefined && directory === tasksRoot()
+          ? tasksSessions()
+          : sessions()
     if (!directory) return source
     return source.filter((info) => sessionDirectory(info) === directory)
   })
@@ -1588,10 +1618,15 @@ export const Chatbot = (props: ChatbotProps) => {
     void refreshSessions()
   }
 
-  /** 配置入口的历史会话：按应用配置根目录筛选，只列出配置对话。 */
+  /** 配置入口的历史会话：按应用配置根目录筛选。 */
   const openConfigHistory = async (): Promise<void> => {
     const directory = configRoot() ?? currentWorkDirectory()
     openHistory(directory ?? undefined)
+  }
+
+  /** 定时任务入口的历史会话：按 tasks 目录筛选。 */
+  const openTasksHistory = (): void => {
+    openHistory(tasksRoot() ?? currentWorkDirectory())
   }
 
   /** 历史里打开配置会话时，保持 /config/* 路由，不跳到裸 session URL。 */
@@ -1602,6 +1637,10 @@ export const Chatbot = (props: ChatbotProps) => {
         ? (activePanel() as ConfigSection)
         : "experts"
       void openSession(info, { writeURL: false }).then(() => writeConfigURL(section))
+      return
+    }
+    if (directory !== undefined && tasksRoot() !== null && directory === tasksRoot()) {
+      void openSession(info, { writeURL: false }).then(() => writeTasksURL("replace"))
       return
     }
     void openSession(info)
@@ -1779,6 +1818,7 @@ export const Chatbot = (props: ChatbotProps) => {
       .then((info) => {
         if (info.projectRoot !== null) setWorkspace(info.projectRoot)
         setConfigRoot(info.configRoot)
+        setTasksRoot(info.tasksRoot)
       })
       .catch(() => undefined)
       .finally(() => void refreshProjects())
@@ -2019,7 +2059,8 @@ export const Chatbot = (props: ChatbotProps) => {
   })
 
   const chooseModel = (model: ModelInfo, variant?: string) => {
-    const nextVariant = variant ?? model.variants[0]?.id
+    // 默认走官方的 default：不指定变体，由模型决定。
+    const nextVariant = normalizeVariant(variant)
     setSelected(model)
     setSelectedVariant(nextVariant)
     saveModel(model, nextVariant)
@@ -2048,11 +2089,12 @@ export const Chatbot = (props: ChatbotProps) => {
   const applyVariant = (variant: string) => {
     const model = selected()
     if (!model) return
-    setSelectedVariant(variant)
-    saveModel(model, variant)
+    const next = normalizeVariant(variant)
+    setSelectedVariant(next)
+    saveModel(model, next)
     const current = session()
     if (current) {
-      void api.switchModel(current.id, modelRef(model, variant)).then(
+      void api.switchModel(current.id, modelRef(model, next)).then(
         () => undefined,
         (error) => toast(friendlyError(error, "切换变体失败")),
       )
@@ -2089,13 +2131,17 @@ export const Chatbot = (props: ChatbotProps) => {
     if (!existing) {
       let workspaceChoice = selectedProject()
       if (!workspaceChoice) {
-        const configDir = isConfigSection(activePanel()) ? configRoot() : null
-        if (configDir) {
-          // 配置入口的落地目录固定为配置根，不建 ws-* 子目录。
+        const fixedDir = isConfigSection(activePanel())
+          ? configRoot()
+          : activePanel() === "tasks"
+            ? tasksRoot()
+            : null
+        if (fixedDir) {
+          // 产品入口的落地目录固定，不建 ws-* 子目录。
           workspaceChoice = {
-            id: `local:${configDir}`,
-            canonical: configDir,
-            label: "应用配置",
+            id: `local:${fixedDir}`,
+            canonical: fixedDir,
+            label: isConfigSection(activePanel()) ? "应用配置" : "定时任务",
             created: Date.now(),
             updated: Date.now(),
           }
@@ -2302,7 +2348,6 @@ export const Chatbot = (props: ChatbotProps) => {
     })
     setActivePanel("chat")
     queueMicrotask(() => composerInput?.focus())
-    queueMicrotask(() => toast("已加入对话"))
   }
 
   const clearDraft = () => {
@@ -3078,7 +3123,6 @@ export const Chatbot = (props: ChatbotProps) => {
         const directory = current ? sessionDirectory(current) : selectedProject()?.canonical
         toast("正在重载配置…")
         void reloadProjectConfig(directory, true).then(() => {
-          toast("配置已重载")
         })
       },
     },
@@ -3799,6 +3843,19 @@ export const Chatbot = (props: ChatbotProps) => {
                 </svg>
                 <span>新任务</span>
               </button>
+              <button
+                type="button"
+                class="topbar__workbench-toggle"
+                aria-label="历史会话"
+                title="历史会话（定时任务目录）"
+                onClick={openTasksHistory}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 12a8 8 0 1 0 2.34-5.66" />
+                  <path d="M4 4v4h4" />
+                  <path d="M12 8v4l3 2" />
+                </svg>
+              </button>
             </Show>
             <Show when={activePanel() === "chat"}>
             <button
@@ -4235,7 +4292,7 @@ export const Chatbot = (props: ChatbotProps) => {
             />
             <div class="composer__bar">
               <div class="composer__tools">
-                <Show when={!isConfigSection(activePanel())}>
+                <Show when={!isPresetPanel(activePanel())}>
                 <button
                   class="context-button context-button--project"
                   title={selectedProject()?.label ?? "选择项目"}
@@ -4249,6 +4306,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
                 </Show>
+                <Show when={!isPresetPanel(activePanel())}>
                 <button class="context-button" title={selectedAgent()?.name ?? "召唤专家"} onClick={openAgentPicker} aria-haspopup="dialog">
                   <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <circle cx="12" cy="8.4" r="3.1" />
@@ -4257,6 +4315,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   <span>{selectedAgent()?.name ?? "召唤专家"}</span>
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
+                </Show>
                 <button class="context-button" title={selected() ? modelName(selected()!) : "选择模型"} onClick={() => setModelsOpen(true)} aria-haspopup="dialog">
                   <Show
                     when={selected()}
