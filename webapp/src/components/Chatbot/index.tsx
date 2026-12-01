@@ -661,7 +661,7 @@ export const Chatbot = (props: ChatbotProps) => {
     writeWorkbenchHash(true)
   }
 
-  // Agent-driven UI actions, dispatched from official `rpc.chengzi-ui.command`
+  // Agent-driven UI actions, dispatched from official `rpc.ui-commands.command`
   // SSE events. All calls run through the official RPC/SSE boundary only.
   const uiActions: UIActions = {
     openWorkbench: (_mode, directory) => {

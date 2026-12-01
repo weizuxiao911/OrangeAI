@@ -75,9 +75,13 @@
 
 ### 技能
 
-- 新增 `config/skills/local-tts`：本地中文 TTS（CosyVoice2-0.5B），支持 `neutral / gentle / playful / stern / scold / boss` 语气与自定义情感指令。
+- 新增 `config/skills/voice`（用户可见名「语音播报」）：本地中文 TTS（CosyVoice2-0.5B），支持 `neutral / gentle / playful / stern / scold / boss` 语气与自定义情感指令。
+- 默认女性温柔音色（gentle）、语速 1.0；中性不再作为默认。
 - 提供 `setup.sh`（幂等安装，权重默认落 `<数据根>/tts`）、`say.sh`（生成并可选播放）、`remind.sh`（通知＋提示音＋播放）、`bench.sh`（RTF 与内存自检）。
-- 记录实测约束：CPU 上 RTF 1.5–1.8、冷启动 40–45s、峰值内存 6.15G、模型 5.3G 不随包分发；定时场景一律预生成 wav。
+- 支持双档位：`full`（CosyVoice2-0.5B，默认）与 `small`（CosyVoice-300M-Instruct）；`setup.sh --profile full|small|both` 选择安装，下载时跳过 TensorRT 的 `*.zip` 与 `*.estimator*.onnx`。
+- 实测对比：full 5.3G / 6.15G 内存 / RTF 1.5–1.8；small 2.4G / 5.22G / RTF 2.2–2.6。small 主要省磁盘，内存仅省 0.9G。
+- 能力差异：克隆音色与情感指令的叠加（`inference_instruct2`）只有 full 档支持，small 档只能二选一。
+- 资产根从仓库临时目录迁到 `.data/tts`，不设环境变量即可直接使用。
 - 封装过程中固化的兼容处理：Python 3.12 缺 distutils 需 `setuptools<81` + `--no-build-isolation`；GitHub 子模块不可达时改用 PyPI `matcha-tts`。
 
 ### 配置
@@ -86,6 +90,7 @@
 
 ### 工程
 
+- 插件 `config/plugins/chengzi-ui` 改名为 `ui-commands`，插件 ID、RPC 命名空间、webapp 事件类型与回报地址同步更新；需重启 server 生效。
 - 远程仓库：`https://github.com/weizuxiao911/OrangeAI`，默认分支 `main`。
 - 最新验证：`bun run typecheck` 通过；`bun run test` 14 pass / 0 fail（含真实 PTY WebSocket 用例）；`bun run contract:check` 178 operations 通过。
 

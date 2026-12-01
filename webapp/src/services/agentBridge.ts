@@ -2,10 +2,10 @@
  * Agent <-> webapp bridge, built entirely on the official plugin RPC + SSE
  * event boundary. No sockets, no custom HTTP endpoints.
  *
- * The server plugin `chengzi-ui` emits `rpc.chengzi-ui.command` events which we
+ * The server plugin `ui-commands` emits `rpc.ui-commands.command` events which we
  * receive on the shared /api/event stream. We execute the requested UI action
  * through callbacks injected by the shell, and report captures/interactions
- * back through `POST /api/rpc/chengzi-ui/report`.
+ * back through `POST /api/rpc/ui-commands/report`.
  */
 
 export interface UIActions {
@@ -27,7 +27,7 @@ interface CommandEvent {
   readonly args?: Record<string, unknown>
 }
 
-const COMMAND_TYPE = "rpc.chengzi-ui.command"
+const COMMAND_TYPE = "rpc.ui-commands.command"
 
 const asRecord = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {}
@@ -44,7 +44,7 @@ const parseCommand = (data: unknown): CommandEvent | undefined => {
 
 /** Report a capture result to the agent via the official RPC. */
 export const reportCapture = async (event: CommandEvent, result: CaptureResult): Promise<void> => {
-  await fetch("/api/rpc/chengzi-ui/report", {
+  await fetch("/api/rpc/ui-commands/report", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -59,7 +59,7 @@ export const reportCapture = async (event: CommandEvent, result: CaptureResult):
 
 /** Report an observed user interaction to the agent. */
 export const reportInteraction = async (data: Record<string, unknown>): Promise<void> => {
-  await fetch("/api/rpc/chengzi-ui/report", {
+  await fetch("/api/rpc/ui-commands/report", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ input: { kind: "interaction", id: `evt_${Date.now()}`, data } }),
