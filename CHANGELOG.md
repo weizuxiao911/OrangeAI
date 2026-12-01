@@ -16,6 +16,10 @@
 - 新增 `.github/workflows/release.yml`：`v*` tag 触发 macOS 构建并上传 dmg / app.zip 到 GitHub Release。
 - 新增 `docs/assets/screenshot-workbench.png` 作为 README 截图。
 
+### 界面
+
+- 侧栏顶部文字 Logo（「橙」方块 + 橙子）换成与标签页、应用图标同款的橙子形象 `favicon.svg`，保留版本号徽标。
+
 ### 定时任务
 
 - 侧栏新增「定时任务」入口，点击进入任务中心：查看下次触发、暂停/恢复/删除、打开运行记录；新任务仍通过对话创建。

@@ -3483,8 +3483,7 @@ export const Chatbot = (props: ChatbotProps) => {
           <div class="sidebar__inner">
             <header class="sidebar__head">
               <div class="brand">
-                <span class="brand-mark">橙</span>
-                <span class="brand-name">橙子</span>
+                <img class="brand-logo" src="/favicon.svg" alt="橙子 AI" />
               </div>
               <span class="brand-version">v0.1.0</span>
             </header>

@@ -381,23 +381,13 @@
   gap: 9px;
 }
 
-.brand-mark {
-  width: 27px;
-  height: 27px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  background: linear-gradient(135deg, #f0a03c, #d9690e);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 4px 12px rgba(224, 119, 30, 0.2);
-}
-
-.brand-name {
-  font-size: 14px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
+.brand-logo {
+  width: 32px;
+  height: 32px;
+  display: block;
+  flex: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .brand-version {
@@ -688,9 +678,6 @@
   .topbar .new-session {
     padding: 0 9px;
   }
-  .brand-name {
-    font-size: 13px;
-  }
   .chat-scroll {
     padding: 16px 12px 52px;
   }
@@ -702,11 +689,9 @@
 }
 
 @media (max-width: 480px) {
-  .brand-mark {
-    width: 24px;
-    height: 24px;
-    border-radius: 8px;
-    font-size: 12px;
+  .brand-logo {
+    width: 28px;
+    height: 28px;
   }
   .chat-scroll {
     padding: 12px 8px 48px;
