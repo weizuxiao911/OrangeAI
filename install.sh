@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 橙子AI · macOS 一键安装
 #
-#   curl -fsSL https://raw.githubusercontent.com/weizuxiao911/OrangeAI/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/weizuxiao911/OrangeAI/dev/install.sh | bash
 #
 # 环境变量：
 #   ORANGEAI_REPO     GitHub 仓库，默认 weizuxiao911/OrangeAI

@@ -1,6 +1,6 @@
 # 橙子AI · Windows 一键安装（本地服务 + 浏览器）
 #
-#   powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/weizuxiao911/OrangeAI/main/install.ps1 | iex"
+#   powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/weizuxiao911/OrangeAI/dev/install.ps1 | iex"
 #
 # 环境变量：
 #   ORANGEAI_REPO     GitHub 仓库，默认 weizuxiao911/OrangeAI

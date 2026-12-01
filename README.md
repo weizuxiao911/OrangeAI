@@ -38,7 +38,7 @@
 一键安装（下载最新 Release，装进 `/Applications` 并启动）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/weizuxiao911/OrangeAI/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/weizuxiao911/OrangeAI/dev/install.sh | bash
 ```
 
 也可以从 [Releases](https://github.com/weizuxiao911/OrangeAI/releases) 手动下载 `.dmg`，拖进「应用程序」。
@@ -52,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/weizuxiao911/OrangeAI/main/install.
 以管理员身份打开 PowerShell：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/weizuxiao911/OrangeAI/main/install.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/weizuxiao911/OrangeAI/dev/install.ps1 | iex"
 ```
 
 脚本会：
