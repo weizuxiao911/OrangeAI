@@ -1566,7 +1566,10 @@ export const Chatbot = (props: ChatbotProps) => {
 
   const historySessions = createMemo(() => {
     const directory = historyDirectory()
-    const source = isConfigSection(activePanel()) ? configSessions() : sessions()
+    // 数据源按历史面板的工作目录决定，不依赖当前 activePanel：
+    // 删除当前配置会话会切回 chat，但历史面板仍应继续列出 config 目录会话。
+    const source =
+      directory !== undefined && directory === configRoot() ? configSessions() : sessions()
     if (!directory) return source
     return source.filter((info) => sessionDirectory(info) === directory)
   })
@@ -1585,8 +1588,11 @@ export const Chatbot = (props: ChatbotProps) => {
 
   /** 历史里打开配置会话时，保持 /config/* 路由，不跳到裸 session URL。 */
   const openSessionFromHistory = (info: SessionInfo): void => {
-    if (isConfigSection(activePanel())) {
-      const section = activePanel() as ConfigSection
+    const directory = historyDirectory()
+    if (directory !== undefined && directory === configRoot()) {
+      const section: ConfigSection = isConfigSection(activePanel())
+        ? (activePanel() as ConfigSection)
+        : "experts"
       void openSession(info, { writeURL: false }).then(() => writeConfigURL(section))
       return
     }
