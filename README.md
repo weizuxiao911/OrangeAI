@@ -117,6 +117,20 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 - 模型请求发往你配置的服务商，其余数据不出本机。
 - 备份：退出应用后复制整个应用数据目录即可；迁移机器时连同项目目录一起拷走。
 
+## 版本与发布
+
+版本号为 `MAJOR.MINOR.PATCH`，每段固定 3 位十进制、左补零（`000.001.000`），逐段比较整数；同一平台只升不降，禁止回退、重用、回填。左补零是存储与比较规则，显示和 tag 会去掉前导零（`v0.1.0`）。
+
+平台与架构独立维护：`versions/macos.json`、`versions/windows.json` 是唯一事实源，同一平台的多架构共用该平台版本。发布 tag 格式为 `<platform>-<arch>-v<version>`，例如 `macos-arm64-v0.1.0`、`windows-amd64-v0.1.0`。更新检查精确匹配当前 platform + arch，不会跨架构推送。
+
+版本工具：
+
+```bash
+bun run version:sync [platform]       # 从版本文件生成 npm / Tauri 的 SemVer 字段
+bun run version:check [platform]      # 校验版本文件与生成字段一致
+bun run version.ts check-tag <tag>    # CI：校验 tag 单调性与事实源一致
+```
+
 ## 从源码运行
 
 需要 [Bun](https://bun.sh) 1.2+。
@@ -169,7 +183,7 @@ bash scripts/build-desktop.sh   # 产出 橙子AI.app 与 dmg
 用 `powershell -ExecutionPolicy Bypass -c "..."` 运行；公司电脑被策略限制时，可手动下载源码后执行 `bun install && bun run webapp:build && bun run start`。
 
 **怎么更新？**
-应用启动时和每 6 小时检查 GitHub Releases：侧栏版本徽标出现 `v0.1.0 → v0.2.0` 时点开可看更新说明并前往下载。也可以手动重跑安装脚本或下载新 dmg 覆盖；应用数据不会丢。
+应用启动时和每 6 小时检查 GitHub Releases，只匹配当前平台 + 架构的 tag：侧栏版本徽标出现 `v0.1.0 → v0.2.0` 时点开可看更新说明并前往下载。也可以手动重跑安装脚本或下载新 dmg 覆盖；应用数据不会丢。当前只做提醒，不在应用内替换安装包。
 
 **怎么卸载？**
 删除应用与数据目录即可；项目文件独立存放，不会被动。

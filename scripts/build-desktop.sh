@@ -38,6 +38,7 @@ rsync -a \
   --exclude 'webapp/public' \
   "$ROOT/server" \
   "$ROOT/config" \
+  "$ROOT/versions" \
   "$ROOT/node_modules" \
   "$ROOT/package.json" \
   "$ROOT/bun.lock" \

@@ -2,20 +2,50 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["macos-*-v*", "windows-*-v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to release, e.g. v0.1.0"
+        description: "Existing tag, e.g. macos-arm64-v0.1.0"
         required: true
 
 permissions:
   contents: write
 
 jobs:
+  validate:
+    name: Validate version contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Resolve tag and platform
+        id: meta
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          PLATFORM="${TAG%%-*}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "platform=$PLATFORM" >> "$GITHUB_OUTPUT"
+
+      - name: Check tag format, source-of-truth and monotonicity
+        run: bun run scripts/version.ts check-tag "${{ steps.meta.outputs.tag }}"
+
+      - name: Check generated SemVer fields match the platform version
+        run: bun run scripts/version.ts check "${{ steps.meta.outputs.platform }}"
+
   macos:
     name: macOS dmg
-    runs-on: macos-14
+    needs: validate
+    if: startsWith(github.event.inputs.tag || github.ref_name, 'macos-')
+    # arm64 builds on Apple Silicon, amd64 on Intel runners.
+    runs-on: ${{ contains(github.event.inputs.tag || github.ref_name, 'amd64') && 'macos-13' || 'macos-14' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,8 +68,8 @@ jobs:
       - name: Rename artifacts
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          mv 橙子AI.dmg "OrangeAI-${TAG}-macos-arm64.dmg"
-          ditto -c -k --sequesterRsrc --keepParent 橙子AI.app "OrangeAI-${TAG}-macos-arm64.app.zip"
+          mv 橙子AI.dmg "OrangeAI-${TAG}.dmg"
+          ditto -c -k --sequesterRsrc --keepParent 橙子AI.app "OrangeAI-${TAG}.app.zip"
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -49,5 +79,5 @@ jobs:
           draft: false
           generate_release_notes: true
           files: |
-            OrangeAI-*-macos-arm64.dmg
-            OrangeAI-*-macos-arm64.app.zip
+            OrangeAI-*-v*.dmg
+            OrangeAI-*-v*.app.zip

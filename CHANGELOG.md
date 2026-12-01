@@ -5,6 +5,14 @@
 
 ## 2026-12-01
 
+### 版本契约
+
+- 版本格式定为 `MAJOR.MINOR.PATCH` 每段固定 3 位左补零（`000.001.000`），逐段整数比较，同一平台只升不降；左补零是规则，显示与 tag 去前导零（`v0.1.0`）。
+- `versions/macos.json` / `versions/windows.json` 为唯一事实源；新增 `scripts/version.ts`（校验/比较/递增/解析、tag 单调性校验）与 `scripts/sync-version.ts`（生成 npm / Tauri SemVer）。
+- `/health` 增加 `platform`、`arch`、契约格式 `version`；更新检查改为按 `<platform>-<arch>-v*` 精确匹配 releases 并取最大版本，不跨架构推送。
+- Release workflow 改为平台+架构 tag 触发，发布前校验 tag 与事实源一致且版本单调；打包链路包含 `versions/`。
+- 配置会话标题按入口区分；历史面板回收站按工作目录隔离。
+
 ### 开源与分发
 
 - README 重写为开源项目门面：定位、截图、macOS / Windows 一键安装、首次配置、使用指南、数据位置、常见问题与贡献入口。

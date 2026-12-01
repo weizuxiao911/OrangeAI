@@ -19,7 +19,10 @@
     "test": "bun run --filter @chengzi/server test",
     "contract:update": "bun run --filter @chengzi/server contract:update",
     "contract:generate": "bun run --filter @chengzi/server contract:generate",
-    "contract:check": "bun run --filter @chengzi/server contract:check"
+    "contract:check": "bun run --filter @chengzi/server contract:check",
+    "version:sync": "bun run scripts/sync-version.ts",
+    "version:check": "bun run scripts/version.ts check",
+    "version:tag": "bun run scripts/version.ts format-tag"
   },
   "dependencies": {
     "@larksuiteoapi/node-sdk": "^1.77.0",
