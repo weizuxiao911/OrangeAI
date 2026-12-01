@@ -43,6 +43,7 @@ bun run webapp:build   # 涉及 webapp 时
 - `dev`：日常业务开发的集成分支，当前维护工作在这里。
 - `feature/*`：从 `dev` 切出，完成并验证后合回 `dev`。
 - 紧急修复可以从 `main` 切 `hotfix/*`，修复后同时合回 `main` 和 `dev`。
+- 实验性能力（当前为 `config/skills/voice` 语音播报）暂不进 `main`。发布时从 `dev` 挑选提交到 `release/*`，不要把 `dev` 整包合并，否则实验能力会被带回 `main`。
 
 远程：`origin` `https://github.com/weizuxiao911/OrangeAI.git`
 
