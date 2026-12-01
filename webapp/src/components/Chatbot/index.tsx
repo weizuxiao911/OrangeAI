@@ -1516,16 +1516,9 @@ export const Chatbot = (props: ChatbotProps) => {
       return
     }
     setApiDirectory(root)
-    setActivePanel(section)
-    // 落地路径下的会话：恢复该目录最近一条；没有则留空白，发消息时再建。
-    const existing = configSessions().find((info) => sessionDirectory(info) === root)
-    if (existing) {
-      await openSession(existing, { writeURL: false })
-      setActivePanel(section)
-    } else {
-      resetToConfigPreset(section, root)
-    }
-    writeConfigURL(section)
+    // 入口只做预设，不替用户选会话：既不创建，也不自动加载最近一条。
+    // 会话由落地路径 / 用户的显式操作（历史面板、发消息）决定。
+    resetToConfigPreset(section, root)
   }
 
   /** 离开配置页：恢复进入前的日常会话。 */
