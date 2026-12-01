@@ -184,3 +184,35 @@
     animation: none;
   }
 }
+
+/* 文件预览：Markdown 里的图片与链接 */
+.file-workbench__markdown .md-image {
+  display: block;
+  margin: 14px 0;
+  text-decoration: none;
+}
+.file-workbench__markdown .md-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+  box-shadow: 0 6px 20px rgba(90, 55, 20, 0.08);
+}
+.file-workbench__markdown a:not(.md-image) {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.file-workbench__markdown a:not(.md-image):hover {
+  opacity: 0.72;
+}
+.file-workbench__markdown .md-image-fallback {
+  display: inline-block;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(120, 80, 40, 0.06);
+  color: rgba(80, 60, 40, 0.55);
+  font-size: 13px;
+}

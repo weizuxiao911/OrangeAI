@@ -663,6 +663,27 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     await openEntry({ path: name, type: "file" })
   }
 
+  /** Directory of the markdown file being previewed, for relative links/images. */
+  const markdownBase = (): string | undefined => {
+    const directory = props.directory
+    if (!directory) return undefined
+    const relative = path()
+    return relative.length > 0 ? `${directory}/${relative}` : directory
+  }
+
+  /** Open a local markdown link target inside the workbench. */
+  const openMarkdownLink = (absolute: string): void => {
+    const directory = props.directory
+    if (!directory) return
+    const root = directory.endsWith("/") ? directory : `${directory}/`
+    if (!absolute.startsWith(root)) return
+    const relative = absolute.slice(root.length)
+    if (relative.length === 0) return
+    void revealPath(relative).catch((cause: unknown) =>
+      setPreviewError(cause instanceof Error ? cause.message : "打开链接失败"),
+    )
+  }
+
   // `revealPath` mutates path/selected, which this effect also tracks. Without
   // the nonce guard that round trip re-triggers the effect forever (frozen tab).
   let lastFileRequestNonce = -1
@@ -1131,7 +1152,13 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                       </Show>
                       <Show when={kind() === "markdown"}>
                         <div class="file-workbench__markdown">
-                          <Markdown text={preview()} renderers={markdownRenderers} instant />
+                          <Markdown
+                            text={preview()}
+                            renderers={markdownRenderers}
+                            instant
+                            baseDirectory={markdownBase()}
+                            onOpenFile={openMarkdownLink}
+                          />
                         </div>
                       </Show>
                       <Show when={kind() === "mdx"}>

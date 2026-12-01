@@ -36,6 +36,9 @@
 
 ### 工作区
 
+- Markdown 预览支持相对路径图片与链接：按当前文件所在目录解析，图片经官方 `fs/read` 带 location 头转 blob 预览，链接点击直接在工作区打开目标文件。
+- 支持角括号自动链接 `<https://…>`、加粗/斜体/删除线内嵌链接，以及 `[![badge](img)](href)` 这类嵌套图片；README 的徽章与截图可正常显示。
+
 - 修复 `ui.open_file` / 文件打开请求触发工作区无限重载：监听 `request` 的 effect 缺少 nonce 去重，`revealPath → load → setPath` 又反向触发自身，形成每秒数百次 `/api/fs/browse` + `/api/fs/read` 的循环，表现为标签页卡死、目录频闪、CPU 空耗。实测同一操作请求数从 1571 降到 3。
 - 目录点击、二次 `open_file` 均验证为个位数请求，稳定。
 
