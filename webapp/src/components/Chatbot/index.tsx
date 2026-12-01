@@ -484,6 +484,8 @@ export const Chatbot = (props: ChatbotProps) => {
   const [toastCopied, setToastCopied] = createSignal(false)
   const [commands, setCommands] = createSignal<readonly CommandInfo[]>([])
   const [sessions, setSessions] = createSignal<readonly SessionInfo[]>([])
+  // 原始会话列表（含配置会话）：「最近」列表排除配置会话，但配置入口的历史需要它们。
+  const [allSessions, setAllSessions] = createSignal<readonly SessionInfo[]>([])
   const [sessionsLoading, setSessionsLoading] = createSignal(false)
   const [taskPreset, setTaskPreset] = createSignal<TaskCenterPreset | null>(null)
   const [configPanelOpen, setConfigPanelOpen] = createSignal(false)
@@ -1099,8 +1101,9 @@ export const Chatbot = (props: ChatbotProps) => {
       for (const info of all) {
         if (info.parentID !== undefined) rememberChildSession(info.parentID, info.id)
       }
-      const list = all
-        .filter((info) => info.parentID === undefined)
+      const roots = all.filter((info) => info.parentID === undefined)
+      setAllSessions(roots)
+      const list = roots
         // 配置会话由配置页专属管理，不出现在「最近」列表。
         .filter((info) => info.agent !== CONFIG_AGENT)
         .sort((left, right) => (right.time.updated ?? 0) - (left.time.updated ?? 0))
@@ -1544,14 +1547,39 @@ export const Chatbot = (props: ChatbotProps) => {
 
   const historySessions = createMemo(() => {
     const directory = historyDirectory()
-    if (!directory) return sessions()
-    return sessions().filter((info) => sessionDirectory(info) === directory)
+    const source = isConfigSection(activePanel()) ? allSessions() : sessions()
+    if (!directory) return source
+    return source.filter((info) => sessionDirectory(info) === directory)
   })
 
   const openHistory = (directory?: string) => {
     setHistoryDirectory(directory)
     setSessionOpen(true)
     void refreshSessions()
+  }
+
+  /** 配置入口的历史会话：按应用配置根目录筛选，只列出配置对话。 */
+  const openConfigHistory = async (): Promise<void> => {
+    let directory = currentWorkDirectory()
+    if (!directory) {
+      try {
+        const runtime = await loadRuntimeInfo()
+        directory = runtime.configRoot ?? undefined
+      } catch {
+        // 拿不到就退回下面的当前会话目录（可能为空，历史面板显示全部）。
+      }
+    }
+    openHistory(directory)
+  }
+
+  /** 历史里打开配置会话时，保持 /config/* 路由，不跳到裸 session URL。 */
+  const openSessionFromHistory = (info: SessionInfo): void => {
+    if (isConfigSection(activePanel())) {
+      const section = activePanel() as ConfigSection
+      void openSession(info, { writeURL: false }).then(() => writeConfigURL(section))
+      return
+    }
+    void openSession(info)
   }
 
   /** 从「最近」会话列表分支：复制整个会话为一个新会话并打开。 */
@@ -3747,6 +3775,31 @@ export const Chatbot = (props: ChatbotProps) => {
               <button
                 type="button"
                 class="topbar__workbench-toggle"
+                aria-label="新会话"
+                title="新的配置会话（沿用配置管理专家与配置目录）"
+                onClick={() => void enterConfig(activePanel() as ConfigSection)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 4.2a7.8 7.8 0 1 1-4.2 14.37L4.2 19.8l1.2-3.62A7.8 7.8 0 0 1 12 4.2Z" />
+                  <path d="M12 8.5v7M8.5 12h7" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="topbar__workbench-toggle"
+                aria-label="历史会话"
+                title="历史会话（应用配置目录）"
+                onClick={() => void openConfigHistory()}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 12a8 8 0 1 0 2.34-5.66" />
+                  <path d="M4 4v4h4" />
+                  <path d="M12 8v4l3 2" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="topbar__workbench-toggle"
                 classList={{ "is-active": configPanelOpen() }}
                 aria-label={configPanelOpen() ? "收起管理面板" : "打开管理面板"}
                 aria-pressed={configPanelOpen()}
@@ -4324,7 +4377,7 @@ export const Chatbot = (props: ChatbotProps) => {
           scope={historyDirectory()}
           current={session()?.id ?? null}
           loading={sessionsLoading()}
-          onOpen={(info) => void openSession(info)}
+          onOpen={(info) => openSessionFromHistory(info)}
           onRename={async (info, title) => {
             setApiDirectory(sessionDirectory(info))
             await api.renameSession(info.id, title)
