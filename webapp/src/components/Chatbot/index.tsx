@@ -4185,6 +4185,10 @@ export const Chatbot = (props: ChatbotProps) => {
           }}
           onArchive={deleteRecentSession}
           onRefresh={() => refreshSessions()}
+          onOpenRecycleBin={() => {
+            setSessionOpen(false)
+            openRecycleBin()
+          }}
           onClose={() => setSessionOpen(false)}
         />
       </Show>

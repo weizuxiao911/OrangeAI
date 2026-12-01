@@ -18,6 +18,7 @@ interface SessionHistoryProps {
   readonly onRename: (session: SessionInfo, title: string) => Promise<void>
   readonly onArchive: (session: SessionInfo) => Promise<void>
   readonly onRefresh: () => Promise<void>
+  readonly onOpenRecycleBin: () => void
   readonly onClose: () => void
 }
 
@@ -248,6 +249,9 @@ export const SessionHistory = (props: SessionHistoryProps) => {
         <header class="model-modal__head session-history__head">
           <strong>历史会话</strong>
           <span class="grow" />
+          <button class="model-manage" onClick={props.onOpenRecycleBin}>
+            回收站
+          </button>
           <button
             class="model-manage"
             disabled={props.loading}
