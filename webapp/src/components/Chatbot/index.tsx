@@ -1487,11 +1487,17 @@ export const Chatbot = (props: ChatbotProps) => {
 
   /** 配置页空白态：只保留预设（目录/专家/面板），不建会话，发消息时才建。 */
   const resetToConfigPreset = (section: ConfigSection, root: string | null): void => {
-    newSession()
-    setActivePanel(section)
-    setSelectedAgent(agents().find((item) => item.id === CONFIG_AGENT) ?? CONFIG_AGENT_CHOICE)
-    setApiDirectory(root ?? undefined)
-    writeConfigURL(section)
+    const agent = agents().find((item) => item.id === CONFIG_AGENT) ?? CONFIG_AGENT_CHOICE
+    if (root) {
+      startFreshChat({
+        panel: section,
+        agent,
+        directory: root,
+        writeURL: () => writeConfigURL(section),
+      })
+      return
+    }
+    startFreshChat({ panel: section, agent, writeURL: () => writeConfigURL(section) })
   }
 
   /** 进入配置入口：只设置预设，会话按落地目录恢复；不主动建会话。 */
@@ -1539,14 +1545,12 @@ export const Chatbot = (props: ChatbotProps) => {
   /** 定时任务：固定 /tasks，进入「新任务」对话；已有任务面板由顶栏按钮展开。 */
   const openTaskCenter = (): void => {
     const agent = agents().find((item) => item.id === "任务管理") ?? TASK_AGENT
-    // 定时任务从默认状态开始：不继承当前会话的项目，由用户在 composer 里显式选择。
-    setSelectedProject(null)
-    setApiDirectory(undefined)
-    newSession()
-    setActivePanel("tasks")
-    setSelectedAgent(agent)
-    closeWorkbench()
-    writeTasksURL("replace")
+    // 定时任务：预设任务管理专家、无目录，与「新对话」走同一套重置逻辑。
+    startFreshChat({
+      panel: "tasks",
+      agent,
+      writeURL: () => writeTasksURL("replace"),
+    })
   }
 
   const applyTaskPrompt = (prompt: string): void => {
@@ -2525,19 +2529,38 @@ export const Chatbot = (props: ChatbotProps) => {
     void reloadProjectConfig(directory, true)
   }
 
-  const startNewChat = () => {
+  /**
+   * 所有入口（新对话 / 配置 / 定时任务）共用的重置逻辑：
+   * 本质就是「新对话」——清空会话回到空白态，不做任何会话选择/创建；
+   * 差异仅在预设的工作目录、专家和落地面板。
+   */
+  const startFreshChat = (options: {
+    readonly panel: SidebarPanel
+    readonly agent: AgentChoice
+    readonly directory?: string
+    readonly writeURL: () => void
+  }): void => {
     if (workbenchOpen()) {
       setWorkbenchOpen(false)
       setSidebarOpen(sidebarBeforeWorkbench)
       writeWorkbenchHash(false)
     }
-    // 新对话从默认态开始：项目和专家都不继承上一个会话，由用户显式选择。
-    // 发送时若仍未选项目，ensureSession 会在项目根目录下自动新建 ws-* 子目录。
     setSelectedProject(null)
     savePreference(PROJECT_STORAGE_KEY, null)
-    setActivePanel("chat")
     newSession()
-    void reloadProjectConfig(undefined, true)
+    setActivePanel(options.panel)
+    setSelectedAgent(options.agent)
+    setApiDirectory(options.directory)
+    void reloadProjectConfig(options.directory, true)
+    options.writeURL()
+  }
+
+  const startNewChat = () => {
+    startFreshChat({
+      panel: "chat",
+      agent: defaultAgent(),
+      writeURL: () => writeSessionURL(undefined),
+    })
     setDraft("")
     setDrafts((current) => {
       if (!(NEW_SESSION_KEY in current)) return current
