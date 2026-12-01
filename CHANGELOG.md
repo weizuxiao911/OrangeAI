@@ -76,13 +76,6 @@
 - 实测 VITS-zh-hf-fanchen-C：187 个音色（F0 138–271Hz 确有差异）、16kHz、RTF 0.10–0.14；英文整词丢弃（纯英文≈0.14s 静音），且模型目录无 LICENSE，确认不作为产品选项。
 - 新增 `CHANGELOG.md` 与 `docs/MAINTENANCE.md`：变更登记、提交门禁、推送与打包约定。
 
-### 技能
-
-- 新增 `config/skills/local-tts`：本地中文 TTS（CosyVoice2-0.5B），支持 `neutral / gentle / playful / stern / scold / boss` 语气与自定义情感指令。
-- 提供 `setup.sh`（幂等安装，权重默认落 `<数据根>/tts`）、`say.sh`（生成并可选播放）、`remind.sh`（通知＋提示音＋播放）、`bench.sh`（RTF 与内存自检）。
-- 记录实测约束：CPU 上 RTF 1.5–1.8、冷启动 40–45s、峰值内存 6.15G、模型 5.3G 不随包分发；定时场景一律预生成 wav。
-- 封装过程中固化的兼容处理：Python 3.12 缺 distutils 需 `setuptools<81` + `--no-build-isolation`；GitHub 子模块不可达时改用 PyPI `matcha-tts`。
-
 ### 配置
 
 - `compaction.buffer` 设为 `30%`（原默认 15%），上下文用到 70% 即自动压缩，并开启后台预摘要。
