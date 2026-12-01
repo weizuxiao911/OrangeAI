@@ -440,6 +440,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const [agentOpen, setAgentOpen] = createSignal(false)
   const [variantOpen, setVariantOpen] = createSignal(false)
   const [sessionOpen, setSessionOpen] = createSignal(false)
+  const [historyDirectory, setHistoryDirectory] = createSignal<string | undefined>(undefined)
   const [showArchived, setShowArchived] = createSignal(false)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
   const [settingsTab, setSettingsTab] = createSignal<
@@ -1345,16 +1346,6 @@ export const Chatbot = (props: ChatbotProps) => {
     else newSession()
   }
 
-  const createExpert = async (): Promise<void> => {
-    if (activePanel() !== "experts") await enterConfig("experts")
-    setConfigChatOpen(true)
-    const prompt =
-      "帮我创建一个专家：\n- 名称：\n- 职责：\n- 适用场景：\n- 工作方式：\n\n请先问我缺少的信息。"
-    setDraft(prompt)
-    saveDraft(prompt)
-    queueMicrotask(() => composerInput?.focus())
-  }
-
   const openTaskCenter = (): void => {
     const agent = agents().find((item) => item.id === "任务管理")
     if (!agent) {
@@ -1385,7 +1376,14 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
-  const openHistory = () => {
+  const historySessions = createMemo(() => {
+    const directory = historyDirectory()
+    if (!directory) return sessions()
+    return sessions().filter((info) => sessionDirectory(info) === directory)
+  })
+
+  const openHistory = (directory?: string) => {
+    setHistoryDirectory(directory)
     setSessionOpen(true)
     void refreshSessions()
   }
@@ -2259,6 +2257,45 @@ export const Chatbot = (props: ChatbotProps) => {
     setTitleEditing(false)
   }
 
+  /** 当前工作目录：优先当前会话目录，其次当前项目。 */
+  const currentWorkDirectory = (): string | undefined => {
+    const current = session()
+    return current ? sessionDirectory(current) : selectedProject()?.canonical
+  }
+
+  /** 新会话：保留工作目录、专家和模型，只清空当前对话。 */
+  const newChatKeepingContext = () => {
+    const directory = currentWorkDirectory()
+    newSession()
+    // 新会话从空白开始，不继承“新对话”草稿。
+    setDraft("")
+    setDrafts((current) => {
+      if (!(NEW_SESSION_KEY in current)) return current
+      const next = { ...current }
+      delete next[NEW_SESSION_KEY]
+      writeDrafts(next)
+      return next
+    })
+    setAttachments([])
+    if (!directory) return
+    setApiDirectory(directory)
+    const project = projects().find((item) => item.canonical === directory)
+    if (project) {
+      setSelectedProject(project)
+      savePreference(PROJECT_STORAGE_KEY, project.id)
+      void reloadProjectConfig(directory, true)
+      return
+    }
+    setSelectedProject({
+      id: `local:${directory}`,
+      canonical: directory,
+      label: projectLabelFor(directory),
+      created: Date.now(),
+      updated: Date.now(),
+    })
+    void reloadProjectConfig(directory, true)
+  }
+
   const startNewChat = () => {
     if (workbenchOpen()) {
       setWorkbenchOpen(false)
@@ -2454,29 +2491,14 @@ export const Chatbot = (props: ChatbotProps) => {
     }
 
     const current = session()
-    const currentDirectory = current ? sessionDirectory(current) : undefined
-
     setSelectedProject(project)
     savePreference(PROJECT_STORAGE_KEY, project.id)
     setApiDirectory(project.canonical)
     void reloadProjectConfig(project.canonical, true)
     setActivePanel("chat")
 
-    // A new, unsent conversation adopts the chosen project; it must not jump
-    // to an old session and silently discard the new chat.
+    // 点击项目总是进入该目录下的新对话，不加载历史会话。
     if (current === null) return
-    if (currentDirectory === project.canonical) return
-
-    const target = sessions()
-      .filter((info) => info.parentID === undefined && info.agent !== "任务管理")
-      .filter((info) => sessionDirectory(info) === project.canonical)
-      .sort((left, right) => (right.time.updated ?? 0) - (left.time.updated ?? 0))[0]
-
-    if (target) {
-      newSession()
-      void openSession(target)
-      return
-    }
     newSession()
   }
 
@@ -3483,6 +3505,33 @@ export const Chatbot = (props: ChatbotProps) => {
                 <span>新任务</span>
               </button>
             </Show>
+            <Show when={activePanel() === "chat"}>
+              <button
+                type="button"
+                class="topbar__workbench-toggle"
+                aria-label="新会话"
+                title="新会话（沿用当前工作目录、专家和模型）"
+                onClick={newChatKeepingContext}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 4.2a7.8 7.8 0 1 1-4.2 14.37L4.2 19.8l1.2-3.62A7.8 7.8 0 0 1 12 4.2Z" />
+                  <path d="M12 8.5v7M8.5 12h7" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="topbar__workbench-toggle"
+                aria-label="历史会话"
+                title="历史会话（当前工作目录）"
+                onClick={() => openHistory(currentWorkDirectory())}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 12a8 8 0 1 0 2.34-5.66" />
+                  <path d="M4 4v4h4" />
+                  <path d="M12 8v4l3 2" />
+                </svg>
+              </button>
+            </Show>
             <button
               type="button"
               class="topbar__workbench-toggle"
@@ -3523,7 +3572,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 query={capabilityQuery()}
                 onQuery={setCapabilityQuery}
                 agents={agents()}
-                onCreateExpert={createExpert}
+                onRefreshAgents={refreshAgents}
                 onSummon={summonAgent}
                 onToast={toast}
               />
@@ -4043,7 +4092,8 @@ export const Chatbot = (props: ChatbotProps) => {
 
       <Show when={sessionOpen()}>
         <SessionHistory
-          sessions={sessions()}
+          sessions={historySessions()}
+          scope={historyDirectory()}
           current={session()?.id ?? null}
           loading={sessionsLoading()}
           onOpen={(info) => void openSession(info)}

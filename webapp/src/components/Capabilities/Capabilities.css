@@ -536,6 +536,10 @@
   border-radius: 12px;
   background: rgba(120, 80, 40, 0.07);
 }
+.cap-segment--three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .cap-segment button {
   height: 32px;
   border-radius: 9px;

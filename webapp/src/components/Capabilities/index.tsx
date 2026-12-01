@@ -47,7 +47,7 @@ export interface CapabilitiesProps {
   readonly query: string
   readonly onQuery: (value: string) => void
   readonly agents: readonly CapabilityAgent[]
-  readonly onCreateExpert: () => void
+  readonly onRefreshAgents: () => Promise<void>
   readonly onSummon: (agentID: string) => void
   readonly onToast: (message: string) => void
 }
@@ -251,6 +251,13 @@ export const Capabilities = (props: CapabilitiesProps) => {
   const [mcps, setMcps] = createSignal<readonly CapabilityMcp[]>([])
   const [mcpLoading, setMcpLoading] = createSignal(true)
   const [selectedAgent, setSelectedAgent] = createSignal<CapabilityAgent | null>(null)
+  const [expertFormOpen, setExpertFormOpen] = createSignal(false)
+  const [expertName, setExpertName] = createSignal("")
+  const [expertDescription, setExpertDescription] = createSignal("")
+  const [expertMode, setExpertMode] = createSignal<"primary" | "all" | "subagent">("primary")
+  const [expertInstructions, setExpertInstructions] = createSignal("")
+  const [expertSaving, setExpertSaving] = createSignal(false)
+  const [expertError, setExpertError] = createSignal("")
   const [selectedSkill, setSelectedSkill] = createSignal<CapabilitySkill | null>(null)
   const [skillFormOpen, setSkillFormOpen] = createSignal(false)
   const [skillName, setSkillName] = createSignal("")
@@ -458,7 +465,62 @@ export const Capabilities = (props: CapabilitiesProps) => {
     }
   }
 
+  const waitForAgent = async (id: string): Promise<void> => {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      try {
+        const response = await fetch("/api/agent", { cache: "no-store" })
+        if (response.ok) {
+          const list = dataList(await response.json())
+          if (list.some((item) => asRecord(item)?.id === id)) return
+        }
+      } catch {
+        // Retry until the host reloads the config.
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 150))
+    }
+  }
+
+  const createExpert = async (): Promise<void> => {
+    const name = expertName().trim()
+    const description = expertDescription().trim()
+    if (name.length === 0 || description.length === 0) {
+      setExpertError("请填写名称和描述")
+      return
+    }
+    const id = slugOf(name)
+    if (props.agents.some((agent) => agent.id === id)) {
+      setExpertError("同名专家已存在")
+      return
+    }
+    setExpertSaving(true)
+    setExpertError("")
+    try {
+      const content = `---\ndescription: ${JSON.stringify(description)}\nmode: ${expertMode()}\n---\n\n${expertInstructions().trim() || "按用户的要求完成任务。"}\n`
+      await writeConfigFile(`agents/${id}.md`, content)
+      await waitForAgent(id)
+      await props.onRefreshAgents()
+      setExpertFormOpen(false)
+      setExpertName("")
+      setExpertDescription("")
+      setExpertMode("primary")
+      setExpertInstructions("")
+    } catch (cause) {
+      setExpertError(cause instanceof Error ? cause.message : "新增专家失败")
+    } finally {
+      setExpertSaving(false)
+    }
+  }
+
   const add = (): void => {
+    if (props.section === "experts") {
+      setExpertName("")
+      setExpertDescription("")
+      setExpertMode("primary")
+      setExpertInstructions("")
+      setExpertError("")
+      setExpertFormOpen(true)
+      return
+    }
     if (props.section === "skills") {
       setSkillName("")
       setSkillDescription("")
@@ -497,7 +559,7 @@ export const Capabilities = (props: CapabilitiesProps) => {
         <Show when={props.section === "experts"}>
           <div class="capabilities__body">
             <div class="cap-grid">
-              <AddCard label="新建专家" onClick={props.onCreateExpert} />
+              <AddCard label="新建专家" onClick={add} />
             </div>
             <Show
               when={groups().length > 0}
@@ -711,6 +773,84 @@ export const Capabilities = (props: CapabilitiesProps) => {
             <div class="cap-detail__body">
               <Markdown text={selectedSkill()!.content || selectedSkill()!.description} />
             </div>
+          </section>
+        </div>
+      </Show>
+
+      <Show when={expertFormOpen()}>
+        <div class="modal-layer" role="presentation" onPointerDown={() => setExpertFormOpen(false)}>
+          <section
+            class="model-modal cap-form"
+            role="dialog"
+            aria-modal="true"
+            aria-label="新增专家"
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <header class="cap-form__head">
+              <strong>新增专家</strong>
+              <button type="button" onClick={() => setExpertFormOpen(false)}>关闭</button>
+            </header>
+            <div class="cap-form__body">
+              <label>
+                <span>名称</span>
+                <input value={expertName()} onInput={(event) => setExpertName(event.currentTarget.value)} />
+              </label>
+              <label>
+                <span>描述</span>
+                <input
+                  value={expertDescription()}
+                  onInput={(event) => setExpertDescription(event.currentTarget.value)}
+                />
+              </label>
+              <div class="cap-form__field">
+                <span>模式</span>
+                <div class="cap-segment cap-segment--three" role="group" aria-label="专家模式">
+                  <button
+                    type="button"
+                    classList={{ "is-active": expertMode() === "primary" }}
+                    onClick={() => setExpertMode("primary")}
+                  >
+                    主对话
+                  </button>
+                  <button
+                    type="button"
+                    classList={{ "is-active": expertMode() === "all" }}
+                    onClick={() => setExpertMode("all")}
+                  >
+                    全部
+                  </button>
+                  <button
+                    type="button"
+                    classList={{ "is-active": expertMode() === "subagent" }}
+                    onClick={() => setExpertMode("subagent")}
+                  >
+                    子任务
+                  </button>
+                </div>
+              </div>
+              <label>
+                <span>角色说明</span>
+                <textarea
+                  rows={7}
+                  value={expertInstructions()}
+                  onInput={(event) => setExpertInstructions(event.currentTarget.value)}
+                />
+              </label>
+              <Show when={expertError().length > 0}>
+                <p class="cap-form__error">{expertError()}</p>
+              </Show>
+            </div>
+            <footer class="cap-form__foot">
+              <button type="button" onClick={() => setExpertFormOpen(false)}>取消</button>
+              <button
+                type="button"
+                class="cap-form__save"
+                disabled={expertSaving()}
+                onClick={() => void createExpert()}
+              >
+                {expertSaving() ? "保存中…" : "保存专家"}
+              </button>
+            </footer>
           </section>
         </div>
       </Show>

@@ -38,6 +38,15 @@
   font-size: 14px;
   font-weight: 650;
 }
+.session-history__scope {
+  flex: 0 0 auto;
+  margin: -2px 22px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-faint);
+  font-size: 10.5px;
+}
 .session-refresh {
   height: 26px;
   padding: 0 7px;
