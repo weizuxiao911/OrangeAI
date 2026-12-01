@@ -54,15 +54,24 @@ export const UpdateModal = (props: UpdateModalProps) => (
       </div>
 
       <footer class="update-modal__foot">
+        <Show when={props.info.downloadUrl}>
+          <button
+            type="button"
+            class="update-modal__later"
+            onClick={() => props.onDownload(props.info.url)}
+          >
+            查看发布页
+          </button>
+        </Show>
         <button type="button" class="update-modal__later" onClick={props.onClose}>
           稍后
         </button>
         <button
           type="button"
           class="update-modal__download"
-          onClick={() => props.onDownload(props.info.url)}
+          onClick={() => props.onDownload(props.info.downloadUrl ?? props.info.url)}
         >
-          前往下载
+          {props.info.downloadUrl ? "下载更新" : "前往下载"}
         </button>
       </footer>
     </section>

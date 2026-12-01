@@ -502,7 +502,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const [sessionsLoading, setSessionsLoading] = createSignal(false)
   const [taskPreset, setTaskPreset] = createSignal<TaskCenterPreset | null>(null)
   const [configPanelOpen, setConfigPanelOpen] = createSignal(false)
-  const [appVersion, setAppVersion] = createSignal("0.1.0")
+  const [appVersion, setAppVersion] = createSignal("…")
   const [updateInfo, setUpdateInfo] = createSignal<UpdateInfo | null>(null)
   const [updateOpen, setUpdateOpen] = createSignal(false)
 

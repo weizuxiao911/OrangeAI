@@ -21,6 +21,8 @@ export interface UpdateInfo {
   readonly name: string
   readonly notes: string
   readonly url: string
+  /** Direct URL to the platform/arch-matched dmg asset, if present. */
+  readonly downloadUrl: string | null
   readonly publishedAt: string
 }
 
@@ -47,6 +49,7 @@ interface ReleasePayload {
   readonly published_at?: unknown
   readonly draft?: unknown
   readonly prerelease?: unknown
+  readonly assets?: unknown
 }
 
 /** Accept both canonical (000.001.000) and display (v0.1.0) forms. */
@@ -146,6 +149,23 @@ const writeCache = (entry: CacheEntry): void => {
   }
 }
 
+/** Tauri dmg assets look like 橙子AI_0.1.0_aarch64.dmg / 橙子AI_0.1.0_x86_64.dmg. */
+const findDmgAsset = (release: ReleasePayload, runtime: RuntimeInfo): string | null => {
+  if (!Array.isArray(release.assets)) return null
+  // tag arch is arm64/amd64; Tauri arch is aarch64/x86_64.
+  const archTokens =
+    runtime.arch === "arm64" ? ["aarch64", "arm64"] : runtime.arch === "amd64" ? ["x86_64", "amd64", "x64"] : [runtime.arch]
+  for (const asset of release.assets) {
+    if (typeof asset !== "object" || asset === null) continue
+    const record = asset as { name?: unknown; browser_download_url?: unknown }
+    const name = typeof record.name === "string" ? record.name.toLowerCase() : ""
+    if (!name.endsWith(".dmg")) continue
+    if (!archTokens.some((token) => name.includes(token))) continue
+    if (typeof record.browser_download_url === "string") return record.browser_download_url
+  }
+  return null
+}
+
 const latestRelease = async (runtime: RuntimeInfo): Promise<UpdateInfo | null> => {
   const response = await fetch(API, {
     cache: "no-store",
@@ -185,6 +205,7 @@ const latestRelease = async (runtime: RuntimeInfo): Promise<UpdateInfo | null> =
       typeof release.html_url === "string"
         ? release.html_url
         : `https://github.com/${REPO}/releases`,
+    downloadUrl: findDmgAsset(release, runtime),
     publishedAt: typeof release.published_at === "string" ? release.published_at : "",
   }
 }
