@@ -26,6 +26,7 @@ import { Workbench } from "../Workbench"
 import { ConfigPanel } from "../ConfigCenter/ConfigPanel"
 import { ConfigWelcome } from "../ConfigCenter/ConfigWelcome"
 import { TaskWelcome } from "../TaskCenter/TaskWelcome"
+import { UpdateModal } from "../UpdateModal"
 import { Welcome } from "../Welcome"
 import { PanelHost } from "../PanelHost"
 import { ProjectCreateModal } from "../ProjectCreateModal"
@@ -34,6 +35,7 @@ import { applyStreamEvent } from "../../services/stream"
 import { notifyFilesChanged } from "../../services/fileEvents"
 import { loadRuntimeInfo } from "../../services/runtimeInfo"
 import { loadTaskCenterPreset, type TaskCenterPreset } from "../../services/taskCenter"
+import { checkForUpdate, fetchCurrentVersion, type UpdateInfo } from "../../services/update"
 import type { AutomationInfo } from "../../services/automation"
 import {
   clearSessionAsking,
@@ -485,6 +487,38 @@ export const Chatbot = (props: ChatbotProps) => {
   const [sessionsLoading, setSessionsLoading] = createSignal(false)
   const [taskPreset, setTaskPreset] = createSignal<TaskCenterPreset | null>(null)
   const [configPanelOpen, setConfigPanelOpen] = createSignal(false)
+  const [appVersion, setAppVersion] = createSignal("0.1.0")
+  const [updateInfo, setUpdateInfo] = createSignal<UpdateInfo | null>(null)
+  const [updateOpen, setUpdateOpen] = createSignal(false)
+
+  onMount(() => {
+    void fetchCurrentVersion().then((version) => setAppVersion(version)).catch(() => undefined)
+    void checkForUpdate()
+      .then((info) => {
+        if (!info) return
+        setAppVersion(info.current)
+        setUpdateInfo(info)
+      })
+      .catch(() => undefined)
+  })
+
+  const handleVersionClick = (): void => {
+    if (updateInfo()) {
+      setUpdateOpen(true)
+      return
+    }
+    void checkForUpdate({ force: true })
+      .then((info) => {
+        if (info) {
+          setAppVersion(info.current)
+          setUpdateInfo(info)
+          setUpdateOpen(true)
+          return
+        }
+        toast("当前已是最新版本")
+      })
+      .catch(() => toast("检查更新失败"))
+  }
   const [children, setChildren] = createSignal<readonly SessionInfo[]>([])
   const [statusTick, setStatusTick] = createSignal(0)
   // Run clocks are keyed by session id. A single global timestamp made a newly
@@ -3560,7 +3594,17 @@ export const Chatbot = (props: ChatbotProps) => {
                 <img class="brand-logo" src="/favicon.svg" alt="" aria-hidden="true" />
                 <span class="brand-name">橙子AI</span>
               </div>
-              <span class="brand-version">v0.1.0</span>
+              <button
+                type="button"
+                class="brand-version"
+                classList={{ "has-update": updateInfo() !== null }}
+                title={updateInfo() ? `发现新版本 v${updateInfo()!.version}` : "检查更新"}
+                onClick={handleVersionClick}
+              >
+                {updateInfo()
+                  ? `v${appVersion()} → v${updateInfo()!.version}`
+                  : `v${appVersion()}`}
+              </button>
             </header>
             <Sidebar
               projects={sidebarProjects()}
@@ -4218,6 +4262,14 @@ export const Chatbot = (props: ChatbotProps) => {
             fileRequest={fileRequest()}
           />
         </>
+      </Show>
+
+      <Show when={updateOpen() && updateInfo()}>
+        <UpdateModal
+          info={updateInfo()!}
+          onClose={() => setUpdateOpen(false)}
+          onDownload={(url) => window.open(url, "_blank", "noopener,noreferrer")}
+        />
       </Show>
 
       <Show when={projectsManagerOpen()}>

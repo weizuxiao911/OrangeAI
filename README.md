@@ -169,7 +169,7 @@ bash scripts/build-desktop.sh   # 产出 橙子AI.app 与 dmg
 用 `powershell -ExecutionPolicy Bypass -c "..."` 运行；公司电脑被策略限制时，可手动下载源码后执行 `bun install && bun run webapp:build && bun run start`。
 
 **怎么更新？**
-macOS 重新运行安装脚本或下载新 dmg 覆盖；Windows 重新运行 `install.ps1`。应用数据不会丢。
+应用启动时和每 6 小时检查 GitHub Releases：侧栏版本徽标出现 `v0.1.0 → v0.2.0` 时点开可看更新说明并前往下载。也可以手动重跑安装脚本或下载新 dmg 覆盖；应用数据不会丢。
 
 **怎么卸载？**
 删除应用与数据目录即可；项目文件独立存放，不会被动。

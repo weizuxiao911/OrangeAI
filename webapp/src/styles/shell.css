@@ -365,6 +365,19 @@
   padding: 2px 6px;
   border-radius: 999px;
   background: rgba(120, 80, 40, 0.06);
+  transition:
+    color 0.14s ease,
+    background 0.14s ease;
+}
+
+.brand-version:hover {
+  color: var(--fg);
+}
+
+.brand-version.has-update {
+  color: #b9560a;
+  background: rgba(240, 160, 60, 0.16);
+  font-weight: 650;
 }
 
 .topbar__actions {
