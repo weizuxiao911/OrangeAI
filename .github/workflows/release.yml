@@ -68,9 +68,9 @@ jobs:
       - name: Build app + dmg
         run: bash scripts/build-desktop.sh
 
-      - name: Rename artifacts to Tauri's default naming
-        # Tauri 默认产出 橙子AI_<version>_<arch>.dmg；build-desktop.sh 已复制为 橙子AI.dmg。
-        # 这里用 tauri.conf.json 的 version 与 runner 架构还原成默认名，供 Release 发布。
+      - name: Rename artifacts to ASCII release names
+        # 用纯 ASCII 名 OrangeAI_<version>_<arch>，与本地 gh 上传保持一致：
+        # gh CLI 会吞掉文件名里的中文，CI action 则保留，统一成 ASCII 可避免两边产物名不一致。
         run: |
           VERSION="$(python3 -c "import json;print(json.load(open('desktop/src-tauri/tauri.conf.json'))['version'])")"
           case "${{ runner.arch }}" in
@@ -78,8 +78,8 @@ jobs:
             X64) ARCH="x86_64" ;;
             *) ARCH="${{ runner.arch }}" ;;
           esac
-          mv 橙子AI.dmg "橙子AI_${VERSION}_${ARCH}.dmg"
-          ditto -c -k --sequesterRsrc --keepParent 橙子AI.app "橙子AI_${VERSION}_${ARCH}.app.zip"
+          mv 橙子AI.dmg "OrangeAI_${VERSION}_${ARCH}.dmg"
+          ditto -c -k --sequesterRsrc --keepParent 橙子AI.app "OrangeAI_${VERSION}_${ARCH}.app.zip"
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -89,5 +89,5 @@ jobs:
           draft: false
           generate_release_notes: true
           files: |
-            橙子AI_*-*.dmg
-            橙子AI_*-*.app.zip
+            OrangeAI_*-*.dmg
+            OrangeAI_*-*.app.zip

@@ -149,7 +149,7 @@ const writeCache = (entry: CacheEntry): void => {
   }
 }
 
-/** Tauri dmg assets look like 橙子AI_0.1.0_aarch64.dmg / 橙子AI_0.1.0_x86_64.dmg. */
+/** Release dmg assets look like OrangeAI_0.1.0_aarch64.dmg / OrangeAI_0.1.0_x86_64.dmg. */
 const findDmgAsset = (release: ReleasePayload, runtime: RuntimeInfo): string | null => {
   if (!Array.isArray(release.assets)) return null
   // tag arch is arm64/amd64; Tauri arch is aarch64/x86_64.

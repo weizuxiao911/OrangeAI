@@ -23,7 +23,7 @@
 
 ### 开源与分发
 
-- `install.sh` 改为按 `<platform>-<arch>-v*` tag 选最新版本（默认 auto，不再用 `/latest`），避免多平台发布后装错架构；产物按 Tauri 默认 `橙子AI_<semver>_<arch>.dmg` 命名。
+- `install.sh` 改为按 `<platform>-<arch>-v*` tag 选最新版本（默认 auto，不再用 `/latest`），避免多平台发布后装错架构；产物统一为 ASCII 名 `OrangeAI_<semver>_<arch>.dmg`（CI 与本地 gh 上传一致）。
 - 新增 `uninstall.sh`：只删应用本体与应用数据、保留用户项目，支持 `--dry-run` 预览与 `-y` 跳过确认。
 
 - README 重写为开源项目门面：定位、截图、macOS / Windows 一键安装、首次配置、使用指南、数据位置、常见问题与贡献入口。
@@ -65,8 +65,11 @@
 
 ### 更新提醒
 
+- 本地上传与 CI 发布统一为 ASCII 产物名 `OrangeAI_<version>_<arch>`，避免 gh CLI 吞掉中文导致两边资产名不一致。
+### 更新提醒
+
 - 版本升到 0.1.1（`000.001.001`）；package.json / tauri.conf.json 自动同步 SemVer。
-- 更新弹窗的「前往下载」改为直接下载当前平台+架构匹配的 dmg 资产（Tauri `橙子AI_<v>_<arch>.dmg`）；Windows 源码安装模型无 dmg 资产，保持跳 Release 页。
+- 更新弹窗的「前往下载」改为直接下载当前平台+架构匹配的 dmg 资产（`OrangeAI_<v>_<arch>.dmg`）；Windows 源码安装模型无 dmg 资产，保持跳 Release 页。
 - 侧栏顶部版本号不从代码硬编码，改由 `/health` 的 `serviceVersion` 派生，首屏用占位符避免显示过期版本。
 
 - 启动时与每 6 小时读取 GitHub 最新 Release，与 `/health` 的版本比较；有新版本时侧栏版本徽标显示 `v旧 → v新`，点开显示更新说明与「前往下载」。
