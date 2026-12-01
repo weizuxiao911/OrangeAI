@@ -11,6 +11,7 @@ import "./SessionHistory.css"
 
 interface SessionHistoryProps {
   readonly sessions: readonly SessionInfo[]
+  readonly scope?: string | undefined
   readonly current: string | null
   readonly loading: boolean
   readonly onOpen: (session: SessionInfo) => void
@@ -344,6 +345,12 @@ export const SessionHistory = (props: SessionHistoryProps) => {
             <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
         </header>
+
+        <Show when={props.scope}>
+          <div class="session-history__scope" title={props.scope}>
+            工作目录：{props.scope}
+          </div>
+        </Show>
 
         <label class="session-history__search">
           <svg viewBox="0 0 24 24" aria-hidden="true">

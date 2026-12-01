@@ -58,10 +58,13 @@
 }
 
 .side-section--projects {
-  flex: 0 0 220px;
-  height: 220px;
-  min-height: 220px;
-  max-height: 220px;
+  /* 高度固定为 3 条项目 + 标题/搜索；让「最近」位置稳定。 */
+  flex: 0 0 auto;
+}
+
+.side-section--projects .side-section__list {
+  flex: 0 0 auto;
+  height: 108px; /* 3 × 36px 行高，超出滚动 */
 }
 
 .side-section--recent {
