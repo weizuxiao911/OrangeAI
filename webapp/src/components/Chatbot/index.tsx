@@ -483,7 +483,9 @@ export const Chatbot = (props: ChatbotProps) => {
   const [toastClosing, setToastClosing] = createSignal(false)
   const [toastCopied, setToastCopied] = createSignal(false)
   const [commands, setCommands] = createSignal<readonly CommandInfo[]>([])
-  const [sessions, setSessions] = createSignal<readonly SessionInfo[]>([])
+  const [allSessions, setAllSessions] = createSignal<readonly SessionInfo[]>([])
+  // 归属规则：config 目录下的会话只在配置入口可见，不进「最近」。
+  const [configRoot, setConfigRoot] = createSignal<string | null>(null)
   const [sessionsLoading, setSessionsLoading] = createSignal(false)
   const [taskPreset, setTaskPreset] = createSignal<TaskCenterPreset | null>(null)
   const [configPanelOpen, setConfigPanelOpen] = createSignal(false)
@@ -1102,7 +1104,7 @@ export const Chatbot = (props: ChatbotProps) => {
       const list = all
         .filter((info) => info.parentID === undefined)
         .sort((left, right) => (right.time.updated ?? 0) - (left.time.updated ?? 0))
-      setSessions(list)
+      setAllSessions(list)
       reconcileSessionStatuses(all.map((item) => ({ id: item.id, time: item.time })))
       // Child sessions are not in the recent list; refresh them alongside the
       // parent so a newly spawned subagent shows up in the topbar switcher.
@@ -1337,6 +1339,18 @@ export const Chatbot = (props: ChatbotProps) => {
     return projects().find((project) => project.id === info.projectID)?.canonical
   }
 
+  /** 归属规则派生：最近列表排除配置目录会话。 */
+  const sessions = createMemo(() =>
+    allSessions().filter((info) => sessionDirectory(info) !== configRoot()),
+  )
+  /** 配置入口的历史数据源：只含配置目录会话。 */
+  const configSessions = createMemo(() =>
+    allSessions().filter((info) => {
+      const root = configRoot()
+      return root !== null && sessionDirectory(info) === root
+    }),
+  )
+
   const openSession = async (info: SessionInfo, options?: { readonly writeURL?: boolean }) => {
     const previousSessionID = session()?.id
     setConfigPanelOpen(false)
@@ -1413,7 +1427,7 @@ export const Chatbot = (props: ChatbotProps) => {
       setSending(busy)
     } catch (error) {
       if (isMissingSession(error)) {
-        setSessions((list) => list.filter((item) => item.id !== info.id))
+        setAllSessions((list) => list.filter((item) => item.id !== info.id))
         newSession()
         toast("这个会话已经不在了，可能已被删除。")
         void refreshSessions()
@@ -1542,8 +1556,9 @@ export const Chatbot = (props: ChatbotProps) => {
 
   const historySessions = createMemo(() => {
     const directory = historyDirectory()
-    if (!directory) return sessions()
-    return sessions().filter((info) => sessionDirectory(info) === directory)
+    const source = isConfigSection(activePanel()) ? configSessions() : sessions()
+    if (!directory) return source
+    return source.filter((info) => sessionDirectory(info) === directory)
   })
 
   const openHistory = (directory?: string) => {
@@ -1554,16 +1569,8 @@ export const Chatbot = (props: ChatbotProps) => {
 
   /** 配置入口的历史会话：按应用配置根目录筛选，只列出配置对话。 */
   const openConfigHistory = async (): Promise<void> => {
-    let directory = currentWorkDirectory()
-    if (!directory) {
-      try {
-        const runtime = await loadRuntimeInfo()
-        directory = runtime.configRoot ?? undefined
-      } catch {
-        // 拿不到就退回下面的当前会话目录（可能为空，历史面板显示全部）。
-      }
-    }
-    openHistory(directory)
+    const directory = configRoot() ?? currentWorkDirectory()
+    openHistory(directory ?? undefined)
   }
 
   /** 历史里打开配置会话时，保持 /config/* 路由，不跳到裸 session URL。 */
@@ -1747,6 +1754,7 @@ export const Chatbot = (props: ChatbotProps) => {
     void loadRuntimeInfo()
       .then((info) => {
         if (info.projectRoot !== null) setWorkspace(info.projectRoot)
+        setConfigRoot(info.configRoot)
       })
       .catch(() => undefined)
       .finally(() => void refreshProjects())
@@ -2754,7 +2762,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setApiDirectory(info.location?.directory)
     try {
       await api.renameSession(info.id, title)
-      setSessions((list) =>
+      setAllSessions((list) =>
         list.map((item) => (item.id === info.id ? { ...item, title } : item)),
       )
       setSession((current) => (current?.id === info.id ? { ...current, title } : current))
@@ -2778,7 +2786,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const deleteRecentSession = async (info: SessionInfo) => {
     try {
       await archiveSessionTree(info, true)
-      setSessions((list) => list.filter((item) => item.id !== info.id))
+      setAllSessions((list) => list.filter((item) => item.id !== info.id))
       // 移入回收站后回到“新对话”默认态：项目选择不能停留在已移除会话的工作目录。
       if (session()?.id === info.id) startNewChat()
     } catch (error) {
@@ -2802,7 +2810,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const purgeSession = async (info: SessionInfo): Promise<void> => {
     setApiDirectory(sessionDirectory(info))
     await api.deleteSession(info.id)
-    setSessions((list) => list.filter((item) => item.id !== info.id))
+    setAllSessions((list) => list.filter((item) => item.id !== info.id))
     setRecycleSessions((list) => list.filter((item) => item.id !== info.id))
     if (session()?.id === info.id) startNewChat()
   }
@@ -2814,7 +2822,7 @@ export const Chatbot = (props: ChatbotProps) => {
       await api.deleteSession(info.id)
     }
     setRecycleSessions([])
-    setSessions((list) => list.filter((item) => !archived.some((info) => info.id === item.id)))
+    setAllSessions((list) => list.filter((item) => !archived.some((info) => info.id === item.id)))
     if (session() && archived.some((info) => info.id === session()!.id)) startNewChat()
   }
 
@@ -4375,7 +4383,7 @@ export const Chatbot = (props: ChatbotProps) => {
           onRename={async (info, title) => {
             setApiDirectory(sessionDirectory(info))
             await api.renameSession(info.id, title)
-            setSessions((current) =>
+            setAllSessions((current) =>
               current.map((item) => (item.id === info.id ? { ...item, title } : item)),
             )
             if (session()?.id === info.id) setSession({ ...session()!, title })
