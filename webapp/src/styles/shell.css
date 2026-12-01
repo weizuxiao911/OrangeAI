@@ -390,6 +390,12 @@
   -webkit-user-drag: none;
 }
 
+.brand-name {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
 .brand-version {
   font: 10px var(--mono);
   color: var(--fg-faint);
@@ -692,6 +698,9 @@
   .brand-logo {
     width: 28px;
     height: 28px;
+  }
+  .brand-name {
+    font-size: 13px;
   }
   .chat-scroll {
     padding: 12px 8px 48px;
