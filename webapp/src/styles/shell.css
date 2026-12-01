@@ -387,6 +387,9 @@
   height: 22px;
   display: block;
   flex: none;
+  /* The SVG carries its weight low (fruit below centre, leaves above), so the
+     box is centred while the mascot looks ~2px low next to the wordmark. */
+  transform: translateY(-2px);
   user-select: none;
   -webkit-user-drag: none;
 }
