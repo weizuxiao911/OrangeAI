@@ -64,7 +64,7 @@ const scopeError = (directory: string): Error =>
   )
 
 export default Plugin.define({
-  id: "chengzi-ui",
+  id: "ui-commands",
   async setup(ctx) {
     let registration: Awaited<ReturnType<typeof ctx.rpc.register<typeof ChengziUI>>> | undefined
 

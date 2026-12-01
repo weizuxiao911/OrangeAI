@@ -5,6 +5,7 @@
 ```text
 config/
   opencode.json     全局配置（只使用 opencode.json，不使用 opencode.jsonc）
+  AGENTS.md         应用级公共指令，随配置分发，对所有专家生效
   apps/             应用级 MDX（dashboard.mdx 等）
   agents/           专家
   skills/           技能
@@ -54,6 +55,8 @@ agent: contract-review
 6. 默认专家由 `opencode.json` 的 `default_agent` 指定；当前默认是 `AI助手`。
 7. `build` 与 `plan` 已在 `opencode.json` 中禁用。
 8. 付费与防复制机制暂不实现；当前按 OpenCode 原生明文文件交付。
+9. 技能的目录名用短英文 ID；`SKILL.md` 的 `name` 是用户可见名称，必须用普通人能理解的中文，不暴露内部模块名或技术缩写。
+10. 按需能力（如语音播报）放在 `skills/`，由 `AGENTS.md` 约定何时调用；不要因为是常用能力就加进 server 默认接口。
 
 ## apps 目录
 

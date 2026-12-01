@@ -6,11 +6,11 @@ import { Rpc } from "@opencode/plugin/rpc"
  * boundary: no sockets, no custom HTTP endpoints.
  *
  * Flow:
- *   agent -> dispatch(command) -> emit `rpc.chengzi-ui.command` -> webapp SSE
- *   webapp -> report(capture|interaction) -> emit `rpc.chengzi-ui.*` -> agent SSE
+ *   agent -> dispatch(command) -> emit `rpc.ui-commands.command` -> webapp SSE
+ *   webapp -> report(capture|interaction) -> emit `rpc.ui-commands.*` -> agent SSE
  */
 export const ChengziUI = Rpc.define({
-  id: "chengzi-ui",
+  id: "ui-commands",
   methods: {
     /** Agent -> webapp: request a UI action. Returns the dispatched command id. */
     dispatch: {

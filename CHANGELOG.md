@@ -86,6 +86,7 @@
 
 ### 工程
 
+- 插件 `config/plugins/chengzi-ui` 改名为 `ui-commands`，插件 ID、RPC 命名空间、webapp 事件类型与回报地址同步更新。
 - 远程仓库：`https://github.com/weizuxiao911/OrangeAI`，默认分支 `main`。
 - 最新验证：`bun run typecheck` 通过；`bun run test` 14 pass / 0 fail（含真实 PTY WebSocket 用例）；`bun run contract:check` 178 operations 通过。
 
