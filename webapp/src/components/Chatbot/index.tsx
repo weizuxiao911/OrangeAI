@@ -69,7 +69,12 @@ import type { FileRequest } from "../Workbench/FileWorkbench"
 import "./Chatbot.css"
 
 const CONFIG_AGENT = "配置管理"
-const CONFIG_TITLE = "应用配置管理"
+const CONFIG_TITLE: Record<ConfigSection, string> = {
+  experts: "专家配置",
+  skills: "技能配置",
+  plugins: "插件配置",
+  connectors: "连接器配置",
+}
 
 const isConfigSection = (panel: string): panel is ConfigSection =>
   panel === "experts" || panel === "skills" || panel === "plugins" || panel === "connectors"
@@ -453,6 +458,8 @@ export const Chatbot = (props: ChatbotProps) => {
   const [sessionOpen, setSessionOpen] = createSignal(false)
   const [historyDirectory, setHistoryDirectory] = createSignal<string | undefined>(undefined)
   const [recycleOpen, setRecycleOpen] = createSignal(false)
+  // 回收站按打开它的历史面板的工作目录隔离；侧栏「最近」入口不带目录，保持全局。
+  const [recycleDirectory, setRecycleDirectory] = createSignal<string | undefined>(undefined)
   const [recycleSessions, setRecycleSessions] = createSignal<readonly SessionInfo[]>([])
   const [recycleLoading, setRecycleLoading] = createSignal(false)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
@@ -1131,10 +1138,12 @@ export const Chatbot = (props: ChatbotProps) => {
     setRecycleLoading(true)
     try {
       const all = await api.sessions({ order: "desc", limit: 100, archived: true })
+      const directory = recycleDirectory()
       setRecycleSessions(
         all
           .filter((info) => info.parentID === undefined)
-          .filter((info) => info.agent !== CONFIG_AGENT),
+          .filter((info) => (directory ? sessionDirectory(info) === directory : true))
+          .sort((left, right) => (right.time.updated ?? 0) - (left.time.updated ?? 0)),
       )
     } catch {
       setRecycleSessions([])
@@ -1143,7 +1152,8 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
-  const openRecycleBin = (): void => {
+  const openRecycleBin = (directory?: string): void => {
+    setRecycleDirectory(directory)
     setRecycleOpen(true)
     void refreshRecycleBin()
   }
@@ -1494,7 +1504,7 @@ export const Chatbot = (props: ChatbotProps) => {
       }
       setApiDirectory(configRoot)
       const target = await api.createSession({
-        title: CONFIG_TITLE,
+        title: CONFIG_TITLE[section],
         agent: CONFIG_AGENT,
         location: { directory: configRoot },
       })
@@ -4392,7 +4402,7 @@ export const Chatbot = (props: ChatbotProps) => {
           onRefresh={() => refreshSessions()}
           onOpenRecycleBin={() => {
             setSessionOpen(false)
-            openRecycleBin()
+            openRecycleBin(historyDirectory())
           }}
           onClose={() => setSessionOpen(false)}
         />
