@@ -457,8 +457,6 @@ export const Chatbot = (props: ChatbotProps) => {
   const [settingsTab, setSettingsTab] = createSignal<
     "mcp" | "skills" | "agents" | "permissions" | "plugins"
   >("mcp")
-  const [titleEditing, setTitleEditing] = createSignal(false)
-  const [titleDraft, setTitleDraft] = createSignal("")
   const [session, setSession] = createSignal<SessionInfo | null>(null)
   // 配置页专用会话的快照：进入配置页时保存日常会话，离开时恢复。
   let dailySessionSnapshot: SessionInfo | null = null
@@ -1320,7 +1318,6 @@ export const Chatbot = (props: ChatbotProps) => {
     setAgentOpen(false)
     setProjectOpen(false)
     setVariantOpen(false)
-    setTitleEditing(false)
     clearSessionUnread(info.id)
     if (options?.writeURL !== false) writeSessionURL(info.id)
     if (info.parentID !== undefined) rememberChildSession(info.parentID, info.id)
@@ -1523,13 +1520,6 @@ export const Chatbot = (props: ChatbotProps) => {
     void refreshSessions()
   }
 
-  const beginRename = () => {
-    const current = session()
-    if (!current) return
-    setTitleDraft(current.title ?? "")
-    setTitleEditing(true)
-  }
-
   /** 从「最近」会话列表分支：复制整个会话为一个新会话并打开。 */
   const forkSessionFromSidebar = async (info: SessionInfo) => {
     try {
@@ -1566,26 +1556,6 @@ export const Chatbot = (props: ChatbotProps) => {
       await refreshInbox(current.id)
     } catch (error) {
       toast(friendlyError(error, "回退失败"))
-    }
-  }
-
-  const commitRename = async () => {
-    const current = session()
-    if (!current) {
-      setTitleEditing(false)
-      return
-    }
-    const next = titleDraft().trim()
-    setTitleEditing(false)
-    if (next.length === 0 || next === current.title) return
-    try {
-      await api.renameSession(current.id, next)
-      setSession({ ...current, title: next })
-      setSessions((list) =>
-        list.map((item) => (item.id === current.id ? { ...item, title: next } : item)),
-      )
-    } catch (error) {
-      toast(friendlyError(error, "重命名失败"))
     }
   }
 
@@ -2419,7 +2389,6 @@ export const Chatbot = (props: ChatbotProps) => {
     setAgentOpen(false)
     setProjectOpen(false)
     setVariantOpen(false)
-    setTitleEditing(false)
   }
 
   /** 当前工作目录：优先当前会话目录，其次当前项目。 */
@@ -2484,7 +2453,6 @@ export const Chatbot = (props: ChatbotProps) => {
     })
     setAttachments([])
     setMentionOpen(false)
-    setTitleEditing(false)
 
     setSelectedAgent(null)
     savePreference(AGENT_STORAGE_KEY, null)
@@ -3650,72 +3618,36 @@ export const Chatbot = (props: ChatbotProps) => {
           </button>
           <div class="topbar__title-wrap">
             <Show
-              when={titleEditing()}
+              when={isConfigSection(activePanel())}
               fallback={
-                <>
-                  <Show
-                    when={isConfigSection(activePanel())}
-                    fallback={
-                      <strong class="topbar__title">
-                        {activePanel() === "tasks"
-                          ? "定时任务"
-                          : session()?.title || "开始对话"}
-                      </strong>
-                    }
-                  >
-                    <div
-                      class="topbar__config-tabs"
-                      role="tablist"
-                      style={`--tab-index:${configTabIndex()}`}
-                    >
-                      <span class="topbar__config-tab-pill" aria-hidden="true" />
-                      <For each={configTabs(activePanel() as ConfigSection)}>
-                        {(tab) => (
-                          <button
-                            type="button"
-                            role="tab"
-                            aria-selected={activePanel() === tab.section}
-                            class="topbar__config-tab"
-                            classList={{ "is-active": activePanel() === tab.section }}
-                            onClick={() => switchConfigSection(tab.section)}
-                          >
-                            {tab.label}
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                  <Show when={session() && activePanel() === "chat"}>
-                    <button
-                      class="topbar__edit"
-                      aria-label="重命名会话"
-                      title="重命名会话"
-                      onClick={beginRename}
-                    >
-                      <svg viewBox="0 0 24 24"><path d="m4 16.5-.7 4.2 4.2-.7L19 8.5 15.5 5 4 16.5Z" /><path d="m13.8 6.7 3.5 3.5" /></svg>
-                    </button>
-                  </Show>
-                </>
+                <strong class="topbar__title">
+                  {activePanel() === "tasks"
+                    ? "定时任务"
+                    : session()?.title || "开始对话"}
+                </strong>
               }
             >
-              <input
-                class="topbar__title-input"
-                value={titleDraft()}
-                autofocus
-                style={{ "--title-ch": Math.min(Math.max(titleDraft().length + 2, 6), 20) }}
-                onInput={(event) => setTitleDraft(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault()
-                    void commitRename()
-                  }
-                  if (event.key === "Escape") {
-                    event.preventDefault()
-                    setTitleEditing(false)
-                  }
-                }}
-                onBlur={() => void commitRename()}
-              />
+              <div
+                class="topbar__config-tabs"
+                role="tablist"
+                style={`--tab-index:${configTabIndex()}`}
+              >
+                <span class="topbar__config-tab-pill" aria-hidden="true" />
+                <For each={configTabs(activePanel() as ConfigSection)}>
+                  {(tab) => (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activePanel() === tab.section}
+                      class="topbar__config-tab"
+                      classList={{ "is-active": activePanel() === tab.section }}
+                      onClick={() => switchConfigSection(tab.section)}
+                    >
+                      {tab.label}
+                    </button>
+                  )}
+                </For>
+              </div>
             </Show>
             {renderSessionViewSwitcher()}
           </div>

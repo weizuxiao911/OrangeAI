@@ -278,7 +278,7 @@
   flex: 0 1 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -294,47 +294,6 @@
 
 .app--workbench .topbar__dot {
   display: block;
-}
-.topbar__edit {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  color: var(--fg-faint);
-  opacity: 0;
-  transition: opacity 0.14s ease, background 0.14s ease;
-}
-.topbar:hover .topbar__edit,
-.topbar__edit:focus-visible {
-  opacity: 1;
-}
-.topbar__edit:hover {
-  background: rgba(120, 80, 40, 0.06);
-  color: var(--fg);
-}
-.topbar__edit svg {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.topbar__title-input {
-  /* 宽度随文本长度自适应：文本+2 字宽，最多 20 字 */
-  width: calc(var(--title-ch, 12) * 1ch + 20px);
-  max-width: 55vw;
-  height: 30px;
-  border: 0;
-  outline: 0;
-  border-radius: 7px;
-  padding: 0 9px;
-  background: #fff;
-  box-shadow: 0 0 0 3px rgba(224, 119, 30, 0.12);
-  font-size: 14px;
-  font-weight: 600;
 }
 .topbar__link {
   height: 28px;
