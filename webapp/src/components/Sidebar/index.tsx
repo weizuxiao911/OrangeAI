@@ -54,7 +54,6 @@ interface SidebarProps {
   readonly onCreateProject: () => void
   readonly onSelectProject: (project: SidebarProject) => void
   readonly onRenameProject: (project: SidebarProject, name: string) => Promise<void>
-  readonly onPinProject: (project: SidebarProject) => Promise<void>
   readonly onUnpinProject: (project: SidebarProject) => Promise<void>
   readonly onManageProjects: () => void
   readonly onRefreshProjects: () => Promise<void>
@@ -156,12 +155,6 @@ const ForkIcon = () => (
   </svg>
 )
 
-const PlusIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M12 5v14M5 12h14" />
-  </svg>
-)
-
 const CloseIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="m6 6 12 12M18 6 6 18" />
@@ -214,16 +207,12 @@ const SidebarProjectRow = (props: {
   readonly onStartRename: () => void
   readonly onCancelRename: () => void
   readonly onRename: (name: string) => Promise<void>
-  readonly onPin: () => Promise<void>
   readonly onUnpin: () => Promise<void>
 }) => {
   const [draft, setDraft] = createSignal(props.project.label)
   const [saving, setSaving] = createSignal(false)
   const [unpinning, setUnpinning] = createSignal(false)
   let rowEl: HTMLDivElement | undefined
-  // 有名字 = 已收藏；本地占位项目（未注册到 OpenCode）不能收藏。
-  const pinned = () => props.project.named === true
-  const pinnable = () => !props.project.id.startsWith("local:")
 
   const commit = async (): Promise<void> => {
     const name = draft().trim()
@@ -234,16 +223,6 @@ const SidebarProjectRow = (props: {
       else props.onCancelRename()
     } catch {
       // Keep the editor open; the parent already surfaced the error.
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const pin = async (): Promise<void> => {
-    if (saving()) return
-    setSaving(true)
-    try {
-      await props.onPin()
     } finally {
       setSaving(false)
     }
@@ -333,48 +312,30 @@ const SidebarProjectRow = (props: {
             when={unpinning()}
             fallback={
               <>
-                <Show when={!pinned() && pinnable()}>
-                  <button
-                    type="button"
-                    class="side-icon"
-                    aria-label="加入项目"
-                    title="加入项目，常驻左侧栏"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      void pin()
-                    }}
-                  >
-                    <PlusIcon />
-                  </button>
-                </Show>
-                <Show when={pinnable()}>
-                  <button
-                    type="button"
-                    class="side-icon"
-                    aria-label={pinned() ? "重命名项目" : "命名并加入项目"}
-                    title={pinned() ? "重命名项目" : "命名并加入项目"}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      props.onStartRename()
-                    }}
-                  >
-                    <RenameIcon />
-                  </button>
-                </Show>
-                <Show when={pinned()}>
-                  <button
-                    type="button"
-                    class="side-icon"
-                    aria-label="取消收藏"
-                    title="取消收藏，不会删除磁盘文件"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      setUnpinning(true)
-                    }}
-                  >
-                    <TrashIcon />
-                  </button>
-                </Show>
+                <button
+                  type="button"
+                  class="side-icon"
+                  aria-label="重命名项目"
+                  title="重命名项目"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    props.onStartRename()
+                  }}
+                >
+                  <RenameIcon />
+                </button>
+                <button
+                  type="button"
+                  class="side-icon"
+                  aria-label="取消收藏"
+                  title="取消收藏，不会删除磁盘文件"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setUnpinning(true)
+                  }}
+                >
+                  <TrashIcon />
+                </button>
               </>
             }
           >
@@ -704,7 +665,7 @@ export const Sidebar = (props: SidebarProps) => {
           onClick={() => props.onSelectPanel("experts")}
         >
           <ExpertsIcon />
-          <span>专家团</span>
+          <span>专家</span>
         </button>
         <button
           type="button"
@@ -786,9 +747,6 @@ export const Sidebar = (props: SidebarProps) => {
                   onRename={async (name) => {
                     await props.onRenameProject(project, name)
                     setEditingID((current) => (current === project.id ? null : current))
-                  }}
-                  onPin={async () => {
-                    await props.onPinProject(project)
                   }}
                   onUnpin={async () => {
                     await props.onUnpinProject(project)

@@ -69,7 +69,7 @@ const isConfigSection = (panel: string): panel is ConfigSection =>
   panel === "experts" || panel === "skills" || panel === "connectors"
 
 const CONFIG_SECTION_LABEL: Record<ConfigSection, string> = {
-  experts: "专家团",
+  experts: "专家",
   skills: "技能",
   connectors: "连接器",
 }
@@ -423,27 +423,20 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     return projectLabel(directory)
   }
-  // 侧栏只展示“已收藏”的项目（有名字）和当前正在用的项目；OpenCode 自动注册
-  // 的空壳目录不进入列表，但仍可在「管理项目」里找回。
+  // 侧栏只展示“已收藏”的项目（有名字）。新对话、自动工作区、当前会话都不会
+  // 自动进入列表；需要用户显式「加入项目」。
   const [agents, setAgents] = createSignal<readonly AgentChoice[]>([])
   const [selectedProject, setSelectedProject] = createSignal<ProjectChoice | null>(null)
-  const sidebarProjects = createMemo(() => {
-    const current = selectedProject()
-    const list = projects().filter(
-      (project) => project.named === true || (current !== null && project.id === current.id),
-    )
-    // 当前会话目录可能还不是注册项目（local 占位），也要让它出现在侧栏。
-    if (current !== null && !list.some((project) => project.id === current.id)) {
-      return [...list, current]
-    }
-    return list
-  })
+  const sidebarProjects = createMemo(() =>
+    projects().filter((project) => project.named === true),
+  )
   const [selectedAgent, setSelectedAgent] = createSignal<AgentChoice | null>(null)
   const [jumpVisible, setJumpVisible] = createSignal(false)
   const [projectOpen, setProjectOpen] = createSignal(false)
   const [projectsManagerOpen, setProjectsManagerOpen] = createSignal(false)
   const [activePanel, setActivePanel] = createSignal<SidebarPanel>("chat")
   const [configChatOpen, setConfigChatOpen] = createSignal(false)
+  const [capabilityQuery, setCapabilityQuery] = createSignal("")
   const [agentOpen, setAgentOpen] = createSignal(false)
   const [variantOpen, setVariantOpen] = createSignal(false)
   const [sessionOpen, setSessionOpen] = createSignal(false)
@@ -1276,6 +1269,7 @@ export const Chatbot = (props: ChatbotProps) => {
     const current = session()
     if (current && current.agent !== CONFIG_AGENT) dailySessionSnapshot = current
     setConfigChatOpen(false)
+    setCapabilityQuery("")
     setActivePanel(section)
     // 进入配置页：清空上一段对话残留的草稿，重置为默认输入态。
     setDraft("")
@@ -2309,11 +2303,8 @@ export const Chatbot = (props: ChatbotProps) => {
    * name, so it survives browser switches and cache clears instead of living
    * in localStorage.
    */
-  const pinProjectChoice = async (
-    project: ProjectChoice,
-    name?: string,
-  ): Promise<ProjectChoice> => {
-    const next = (name ?? project.label).trim()
+  const pinProjectChoice = async (project: ProjectChoice): Promise<ProjectChoice> => {
+    const next = project.label.trim()
     if (next.length === 0) throw new Error("项目名称不能为空")
     const updated = await api.renameProject(project.id, next)
     const label = updated.name ?? next
@@ -2344,8 +2335,9 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   /**
-   * Agent-driven project creation (`ui.create_project`). The new project is
-   * pinned to the sidebar but the current conversation is left untouched.
+   * Agent-driven project creation (`ui.create_project`). The project is only
+   * registered; it is NOT pinned to the sidebar. Pinning stays an explicit
+   * user action ("加入项目"), so new chats and AI work never change the list.
    */
   const createProjectForAgent = async (
     args: CreateProjectArgs,
@@ -2363,15 +2355,14 @@ export const Chatbot = (props: ChatbotProps) => {
         created = true
       }
       const project = await registerProject(target)
-      const pinned = await pinProjectChoice(project, args.name?.trim() || project.label)
       // project.updated is not guaranteed for a freshly registered project;
-      // refresh explicitly so the sidebar list is authoritative.
+      // refresh explicitly so the manage list is authoritative.
       await refreshProjects()
       return {
         ok: true,
-        projectID: pinned.id,
-        directory: pinned.canonical,
-        name: pinned.label,
+        projectID: project.id,
+        directory: project.canonical,
+        name: project.label,
         created,
       }
     } catch (error) {
@@ -2388,14 +2379,16 @@ export const Chatbot = (props: ChatbotProps) => {
     setApiDirectory(target)
     const known = projects().find((project) => project.canonical === target)
     const project = await registerProject(target)
-    // 创建即收藏：用目录名作为项目名，固定到侧栏。
-    const pinned = await pinProjectChoice(project, project.label)
+    // 创建不等于收藏：只有用户在「项目 → 管理」里显式加入才进侧栏。
+    if (project.named !== true) {
+      toast("项目已创建；可在「项目 → 管理」中加入收藏")
+    }
     if (known) {
-      selectProject(pinned)
+      selectProject(project)
       return
     }
-    setSelectedProject(pinned)
-    savePreference(PROJECT_STORAGE_KEY, pinned.id)
+    setSelectedProject(project)
+    savePreference(PROJECT_STORAGE_KEY, project.id)
     setApiDirectory(target)
     await reloadProjectConfig(target, true)
     newSession()
@@ -3371,7 +3364,6 @@ export const Chatbot = (props: ChatbotProps) => {
               onCreateProject={() => openProjectPicker()}
               onSelectProject={selectProject}
               onRenameProject={renameProject}
-              onPinProject={pinProject}
               onUnpinProject={unpinProject}
               onManageProjects={() => setProjectsManagerOpen(true)}
               onRefreshProjects={refreshProjects}
@@ -3449,8 +3441,21 @@ export const Chatbot = (props: ChatbotProps) => {
             </Show>
             {renderSessionViewSwitcher()}
           </div>
-          <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
           <div class="topbar__right">
+          <Show when={isConfigSection(activePanel())}>
+            <label class="topbar__search">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="11" cy="11" r="6" />
+                <path d="m16 16 4 4" />
+              </svg>
+              <input
+                value={capabilityQuery()}
+                placeholder={`搜索${CONFIG_SECTION_LABEL[activePanel() as ConfigSection]}`}
+                onInput={(event) => setCapabilityQuery(event.currentTarget.value)}
+              />
+            </label>
+          </Show>
+          <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
             <Show when={activePanel() === "tasks"}>
               <button
                 type="button"
@@ -3479,8 +3484,8 @@ export const Chatbot = (props: ChatbotProps) => {
                 <path d="M7.5 9h4.5M7.5 12h4.5M7.5 15h3" />
               </svg>
             </button>
-          </div>
           </Show>
+          </div>
         </header>
 
         <main class="workspace">
@@ -3501,6 +3506,8 @@ export const Chatbot = (props: ChatbotProps) => {
             >
               <Capabilities
                 section={activePanel() as ConfigSection}
+                query={capabilityQuery()}
+                onQuery={setCapabilityQuery}
                 agents={agents()}
                 onCreateExpert={createExpert}
                 onSummon={summonAgent}

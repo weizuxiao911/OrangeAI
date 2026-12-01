@@ -44,6 +44,8 @@ interface CapabilitiesConf {
 
 export interface CapabilitiesProps {
   readonly section: "experts" | "skills" | "connectors"
+  readonly query: string
+  readonly onQuery: (value: string) => void
   readonly agents: readonly CapabilityAgent[]
   readonly onCreateExpert: () => void
   readonly onSummon: (agentID: string) => void
@@ -243,7 +245,6 @@ const waitForMcp = async (name: string): Promise<void> => {
 }
 
 export const Capabilities = (props: CapabilitiesProps) => {
-  const [query, setQuery] = createSignal("")
   const [conf, setConf] = createSignal<CapabilitiesConf | null>(null)
   const [skills, setSkills] = createSignal<readonly CapabilitySkill[]>([])
   const [skillsLoading, setSkillsLoading] = createSignal(true)
@@ -329,7 +330,7 @@ export const Capabilities = (props: CapabilitiesProps) => {
 
   const groups = createMemo(() => {
     const config = conf()?.groups ?? []
-    const needle = query().trim().toLowerCase()
+    const needle = props.query.trim().toLowerCase()
     const matches = (agent: CapabilityAgent): boolean =>
       needle.length === 0 ||
       `${agent.name} ${agent.description ?? ""}`.toLowerCase().includes(needle)
@@ -354,7 +355,7 @@ export const Capabilities = (props: CapabilitiesProps) => {
   })
 
   const visibleSkills = createMemo(() => {
-    const needle = query().trim().toLowerCase()
+    const needle = props.query.trim().toLowerCase()
     if (needle.length === 0) return skills()
     return skills().filter((skill) =>
       `${skill.name} ${skill.description}`.toLowerCase().includes(needle),
@@ -362,17 +363,11 @@ export const Capabilities = (props: CapabilitiesProps) => {
   })
 
   const visibleMcps = createMemo(() => {
-    const needle = query().trim().toLowerCase()
+    const needle = props.query.trim().toLowerCase()
     if (needle.length === 0) return mcps()
     return mcps().filter((server) =>
       `${server.name} ${server.title ?? ""} ${server.detail ?? ""}`.toLowerCase().includes(needle),
     )
-  })
-
-  const placeholder = createMemo(() => {
-    if (props.section === "experts") return "搜索专家"
-    if (props.section === "skills") return "搜索技能"
-    return "搜索连接器"
   })
 
   const createSkill = async (): Promise<void> => {
@@ -477,22 +472,6 @@ export const Capabilities = (props: CapabilitiesProps) => {
   return (
     <>
       <section class="capabilities">
-        <header class="capabilities__bar capabilities__bar--single">
-          <div class="capabilities__tools">
-            <label class="capabilities__search">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="11" cy="11" r="6" />
-                <path d="m16 16 4 4" />
-              </svg>
-              <input
-                value={query()}
-                placeholder={placeholder()}
-                onInput={(event) => setQuery(event.currentTarget.value)}
-              />
-            </label>
-          </div>
-        </header>
-
         <Show when={props.section === "experts"}>
           <div class="capabilities__body">
             <div class="cap-grid">
@@ -502,9 +481,9 @@ export const Capabilities = (props: CapabilitiesProps) => {
               when={groups().length > 0}
               fallback={
                 <div class="capabilities__empty">
-                  <strong>{query().trim().length > 0 ? "没有匹配的专家" : "还没有可用专家"}</strong>
+                  <strong>{props.query.trim().length > 0 ? "没有匹配的专家" : "还没有可用专家"}</strong>
                   <span>
-                    {query().trim().length > 0
+                    {props.query.trim().length > 0
                       ? "换个关键词试试。"
                       : "可以在下方让 AI 帮你创建专家。"}
                   </span>
