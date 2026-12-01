@@ -23,6 +23,9 @@
 
 ### 开源与分发
 
+- `install.sh` 改为按 `<platform>-<arch>-v*` tag 选最新版本（默认 auto，不再用 `/latest`），避免多平台发布后装错架构；产物按 Tauri 默认 `橙子AI_<semver>_<arch>.dmg` 命名。
+- 新增 `uninstall.sh`：只删应用本体与应用数据、保留用户项目，支持 `--dry-run` 预览与 `-y` 跳过确认。
+
 - README 重写为开源项目门面：定位、截图、macOS / Windows 一键安装、首次配置、使用指南、数据位置、常见问题与贡献入口。
 - 原 README 的架构、契约、存储、容错、测试内容迁到 `docs/DESIGN.md`，作为贡献者设计文档；补充定位与非目标、`ui-commands` 控制通道、Windows 源码安装说明。
 - 新增 MIT `LICENSE`。
