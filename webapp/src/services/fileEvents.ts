@@ -1,0 +1,22 @@
+/**
+ * Workbench file-change notifications.
+ *
+ * The chat event stream already carries `metadata.files` for every successful
+ * edit/write/apply_patch tool call. Forward those absolute paths to the
+ * workbench so it can refresh the open preview and directory listing without a
+ * manual click. Pure browser event, no server endpoint.
+ */
+export const FILES_CHANGED_EVENT = "chengzi:files-changed"
+
+export interface FilesChangedDetail {
+  readonly paths: readonly string[]
+}
+
+export const notifyFilesChanged = (paths: readonly string[]): void => {
+  if (paths.length === 0) return
+  window.dispatchEvent(
+    new CustomEvent<FilesChangedDetail>(FILES_CHANGED_EVENT, {
+      detail: { paths },
+    }),
+  )
+}

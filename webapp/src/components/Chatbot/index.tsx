@@ -28,6 +28,7 @@ import { Welcome } from "../Welcome"
 import { PanelHost } from "../PanelHost"
 import { ProjectCreateModal } from "../ProjectCreateModal"
 import { applyStreamEvent } from "../../services/stream"
+import { notifyFilesChanged } from "../../services/fileEvents"
 import { loadRuntimeInfo } from "../../services/runtimeInfo"
 import { loadTaskCenterPreset, type TaskCenterPreset } from "../../services/taskCenter"
 import type { AutomationInfo } from "../../services/automation"
@@ -1425,6 +1426,25 @@ export const Chatbot = (props: ChatbotProps) => {
     // Ignore session-scoped events when no session is active (for example after
     // clicking 新会话 while the previous run is still streaming).
     if (sessionID !== undefined && sessionID !== session()?.id) return
+
+    // AI 改完文件后通知工作区自动刷新预览/列表；只跟随当前会话，
+    // 避免其他项目的编辑打断当前阅读。
+    if (event.type === "session.tool.success") {
+      const metadata = (event.data as { metadata?: Record<string, unknown> } | undefined)?.metadata
+      const files = metadata?.["files"]
+      if (Array.isArray(files)) {
+        const current = session()
+        const base = current ? sessionDirectory(current) : undefined
+        const paths = files.flatMap((item) => {
+          if (item === null || typeof item !== "object") return []
+          const file = (item as Record<string, unknown>)["file"]
+          if (typeof file !== "string" || file.length === 0) return []
+          if (file.startsWith("/")) return [file]
+          return base === undefined ? [] : [`${base.replace(/\/+$/, "")}/${file}`]
+        })
+        if (paths.length > 0) notifyFilesChanged(paths)
+      }
+    }
 
     if (event.type === "session.status") {
       const status = (event.data as { status?: { type?: string } } | undefined)?.status

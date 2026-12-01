@@ -5,6 +5,7 @@ import { Mdx } from "../Chatbot/Mdx"
 import { MermaidBlock } from "./MermaidBlock"
 import type Spreadsheet from "x-data-spreadsheet"
 import type { SheetData, SpreadsheetData } from "x-data-spreadsheet"
+import { zip } from "fflate"
 import "highlight.js/styles/github.css"
 import "./FileWorkbench.css"
 
@@ -27,6 +28,9 @@ export interface FileWorkbenchProps {
   readonly onSelectChange?: ((path: string | undefined) => void) | undefined
   readonly navigateRequest?: { readonly path: string; readonly nonce: number; readonly file?: string } | undefined
   readonly refreshNonce?: number | undefined
+  /** Agent-changed absolute paths; a new nonce triggers a targeted refresh. */
+  readonly changedPaths?: readonly string[] | undefined
+  readonly changedNonce?: number | undefined
   /** Agent-driven file open request; a new nonce triggers a fresh open. */
   readonly request?: FileRequest | undefined
 }
@@ -88,6 +92,10 @@ const parentOf = (path: string): string => {
   parts.pop()
   return parts.join("/")
 }
+
+/** 纯前端目录打包的保护阈值，超过时提示用户先压缩。 */
+const DOWNLOAD_MAX_FILES = 500
+const DOWNLOAD_MAX_BYTES = 200 * 1024 * 1024
 
 const escapeHtml = (text: string): string =>
   text
@@ -255,6 +263,14 @@ const CopyIcon = () => (
   </svg>
 )
 
+const DownloadIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 4v10" />
+    <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+    <path d="M5 19h14" />
+  </svg>
+)
+
 const toSpreadsheetData = (workbook: import("xlsx").WorkBook): SpreadsheetData => {
   if (!cachedXLSX) throw new Error("xlsx 尚未加载")
   const XLSX = cachedXLSX
@@ -297,6 +313,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [mediaURL, setMediaURL] = createSignal("")
   const [previewError, setPreviewError] = createSignal("")
   const [saving, setSaving] = createSignal(false)
+  const [downloading, setDownloading] = createSignal("")
   const [sheetData, setSheetData] = createSignal<SpreadsheetData | undefined>(undefined)
   let objectURL: string | undefined
   let docxHost: HTMLDivElement | undefined
@@ -567,6 +584,48 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     })
   })
 
+  // AI 改完文件后：命中当前预览就重载内容，命中当前目录就刷新列表。
+  let lastChangedNonce = 0
+  createEffect(() => {
+    const nonce = props.changedNonce ?? 0
+    if (nonce === lastChangedNonce) return
+    lastChangedNonce = nonce
+    const root = props.directory
+    const paths = props.changedPaths ?? []
+    if (!root || paths.length === 0) return
+    const prefix = root.endsWith("/") ? root : `${root}/`
+    const locals = paths
+      .filter((file) => file === root || file.startsWith(prefix))
+      .map((file) => (file === root ? "" : file.slice(prefix.length)))
+      .filter((file) => file.length > 0)
+    if (locals.length === 0) return
+    const currentPath = path()
+    const current = selected()
+    if (current?.type === "file" && locals.includes(current.path)) {
+      const currentPrefix = currentPath.length > 0 ? `${currentPath}/` : ""
+      const name = current.path.startsWith(currentPrefix)
+        ? current.path.slice(currentPrefix.length)
+        : current.path
+      if (name.length > 0 && !name.includes("/")) {
+        void openEntry({ path: name, type: "file" })
+        return
+      }
+    }
+    const listChanged = locals.some((file) => {
+      const slash = file.lastIndexOf("/")
+      return (slash < 0 ? "" : file.slice(0, slash)) === currentPath
+    })
+    if (!listChanged) return
+    void load(currentPath).then(async () => {
+      if (current?.type !== "file") return
+      const currentPrefix = currentPath.length > 0 ? `${currentPath}/` : ""
+      if (!current.path.startsWith(currentPrefix)) return
+      const name = current.path.slice(currentPrefix.length)
+      if (name.length === 0 || name.includes("/")) return
+      await openEntry({ path: name, type: "file" })
+    })
+  })
+
   const revealPath = async (relative: string): Promise<void> => {    const directory = props.directory
     if (!directory) return
     const normalized = relative.replace(/^\/+/, "")
@@ -664,6 +723,87 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       props.onToast("已复制路径")
     } catch {
       props.onToast("复制失败：剪贴板不可用")
+    }
+  }
+
+  const saveBlob = (blob: Blob, name: string): void => {
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement("a")
+    anchor.href = url
+    anchor.download = name
+    anchor.style.display = "none"
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
+
+  const fetchFile = async (full: string): Promise<Blob> => {
+    const directory = props.directory
+    if (!directory) throw new Error("未选择工作目录")
+    const response = await fetch(`/api/fs/read/${encodePath(full)}`, {
+      headers: { "x-opencode-directory": encodeURIComponent(directory) },
+    })
+    if (!response.ok) throw new Error(`读取失败：${response.status}`)
+    return response.blob()
+  }
+
+  /** 目录下载：逐层列出、逐个读取，在浏览器里打成 zip。 */
+  const downloadDirectory = async (relative: string, name: string): Promise<void> => {
+    const directory = props.directory
+    if (!directory) throw new Error("未选择工作目录")
+    const files: Record<string, Uint8Array> = {}
+    let count = 0
+    let bytes = 0
+    const walk = async (rel: string): Promise<void> => {
+      const full = rel.length > 0 ? `${directory}/${rel}` : directory
+      const result = await api.listDirectory(full)
+      for (const entry of result.entries) {
+        const child = rel.length > 0 ? `${rel}/${entry.path}` : entry.path
+        if (entry.type === "directory") {
+          await walk(child)
+          continue
+        }
+        if (entry.type !== "file") continue
+        count += 1
+        if (count > DOWNLOAD_MAX_FILES) {
+          throw new Error(`文件超过 ${DOWNLOAD_MAX_FILES} 个，建议先压缩`)
+        }
+        const data = new Uint8Array(await (await fetchFile(`${directory}/${child}`)).arrayBuffer())
+        bytes += data.byteLength
+        if (bytes > DOWNLOAD_MAX_BYTES) {
+          throw new Error("目录超过 200MB，建议先压缩")
+        }
+        files[`${name}/${child}`] = data
+      }
+    }
+    await walk(relative)
+    if (count === 0) throw new Error("目录是空的")
+    const zipped = await new Promise<Uint8Array>((resolve, reject) => {
+      zip(files, { level: 6 }, (error, data) => (error ? reject(error) : resolve(data)))
+    })
+    saveBlob(new Blob([zipped.buffer as ArrayBuffer], { type: "application/zip" }), `${name}.zip`)
+  }
+
+  const downloadEntry = async (entry: FileEntry): Promise<void> => {
+    if (downloading().length > 0) return
+    const relative = fullPathOf(entry)
+    const name = baseName(entry.path)
+    setDownloading(relative)
+    try {
+      if (entry.type === "directory") {
+        props.onToast("正在打包目录…")
+        await downloadDirectory(relative, name)
+      } else {
+        const directory = props.directory
+        if (!directory) throw new Error("未选择工作目录")
+        saveBlob(await fetchFile(`${directory}/${relative}`), name)
+      }
+      props.onToast("已下载")
+    } catch (cause) {
+      props.onToast(cause instanceof Error ? cause.message : "下载失败")
+    } finally {
+      setDownloading("")
     }
   }
 
@@ -793,6 +933,20 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                           </span>
                         </button>
                         <div class="file-workbench__row-actions">
+                          <button
+                            type="button"
+                            class="file-workbench__row-action"
+                            classList={{ "is-busy": downloading() === fullPathOf(entry) }}
+                            title={entry.type === "directory" ? "下载为 zip" : "下载"}
+                            aria-label={entry.type === "directory" ? "下载为 zip" : "下载"}
+                            disabled={downloading().length > 0}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              void downloadEntry(entry)
+                            }}
+                          >
+                            <DownloadIcon />
+                          </button>
                           <button
                             type="button"
                             class="file-workbench__row-action"
