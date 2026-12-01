@@ -1,4 +1,4 @@
-# 橙子 AI 🍊
+# 橙子AI 🍊
 
 **本地优先的 AI 工作台。** 一个 Bun 进程内嵌 OpenCode，把对话、文件工作区、终端、专家、技能、连接器和定时任务装进同一个界面。
 
@@ -6,11 +6,11 @@
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-blue.svg)](#快速安装)
 [![OpenCode V2](https://img.shields.io/badge/OpenCode-V2%20%C2%B7%20178%20operations-orange.svg)](docs/DESIGN.md)
 
-![橙子 AI 工作台](docs/assets/screenshot-workbench.png)
+![橙子AI工作台](docs/assets/screenshot-workbench.png)
 
 ## 这是什么
 
-橙子 AI 不是一个聊天壳，而是一张**能干活的工作台**：
+橙子AI不是一个聊天壳，而是一张**能干活的工作台**：
 
 - AI 在右侧工作区里直接读写文件、跑终端、预览 Markdown / 图片 / docx / pptx / xlsx。
 - 每个会话绑定一个工作目录，项目、会话、产物互不串线。
@@ -60,7 +60,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 1. 检测并安装 [Bun](https://bun.sh)（缺失时）
 2. 下载最新源码包到 `%LOCALAPPDATA%\OrangeAI\app`
 3. `bun install` 并构建 webapp
-4. 生成开始菜单快捷方式「橙子 AI」
+4. 生成开始菜单快捷方式「橙子AI」
 5. 启动本地服务并打开 <http://127.0.0.1:34096>
 
 要求：Windows 10/11，PowerShell 5.1+。数据在 `%LOCALAPPDATA%\OrangeAI\data`，项目默认在 `文档\橙子AI`。

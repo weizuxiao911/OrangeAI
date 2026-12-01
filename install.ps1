@@ -1,4 +1,4 @@
-# 橙子 AI · Windows 一键安装（本地服务 + 浏览器）
+# 橙子AI · Windows 一键安装（本地服务 + 浏览器）
 #
 #   powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/weizuxiao911/OrangeAI/main/install.ps1 | iex"
 #
@@ -19,10 +19,10 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 function Say([string]$Message) {
-    Write-Host "[橙子 AI] $Message" -ForegroundColor Yellow
+    Write-Host "[橙子AI] $Message" -ForegroundColor Yellow
 }
 function Fail([string]$Message) {
-    Write-Host "[橙子 AI] $Message" -ForegroundColor Red
+    Write-Host "[橙子AI] $Message" -ForegroundColor Red
     exit 1
 }
 
@@ -107,7 +107,7 @@ try {
 # 4. 启动脚本 + 快捷方式
 $launcherBody = @"
 @echo off
-title 橙子 AI
+title 橙子AI
 set "CHENGZI_DATA_ROOT=$DataDir"
 set "CHENGZI_WORKSPACE=$Workspace"
 if not exist "%CHENGZI_WORKSPACE%" mkdir "%CHENGZI_WORKSPACE%"
@@ -115,21 +115,21 @@ cd /d "$AppDir"
 start "" "http://127.0.0.1:34096/"
 bun server\src\index.ts
 echo.
-echo 橙子 AI 已停止。按任意键关闭窗口。
+echo 橙子AI已停止。按任意键关闭窗口。
 pause >nul
 "@
 Set-Content -Path $Launcher -Value $launcherBody -Encoding OEM
 
 $shell = New-Object -ComObject WScript.Shell
 foreach ($dir in @(
-        (Join-Path ([Environment]::GetFolderPath("Programs")) "橙子 AI.lnk"),
-        (Join-Path ([Environment]::GetFolderPath("Desktop")) "橙子 AI.lnk")
+        (Join-Path ([Environment]::GetFolderPath("Programs")) "橙子AI.lnk"),
+        (Join-Path ([Environment]::GetFolderPath("Desktop")) "橙子AI.lnk")
     )) {
     $shortcut = $shell.CreateShortcut($dir)
     $shortcut.TargetPath = "cmd.exe"
     $shortcut.Arguments = "/c `"$Launcher`""
     $shortcut.WorkingDirectory = $Root
-    $shortcut.Description = "橙子 AI 工作台"
+    $shortcut.Description = "橙子AI工作台"
     $shortcut.Save()
 }
 

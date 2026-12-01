@@ -493,7 +493,7 @@ export const Chatbot = (props: ChatbotProps) => {
   // 浏览器标签页跟随当前项目工作区，不拼接产品后缀。
   createEffect(() => {
     const label = selectedProject()?.label?.trim() ?? ""
-    document.title = label.length > 0 ? label : "橙子 AI"
+    document.title = label.length > 0 ? label : "橙子AI"
   })
   // 输入框状态按会话隔离：草稿在 drafts，附件在 attachmentDrafts。
   const [attachmentDrafts, setAttachmentDrafts] = createSignal<
@@ -3484,7 +3484,7 @@ export const Chatbot = (props: ChatbotProps) => {
             <header class="sidebar__head">
               <div class="brand">
                 <img class="brand-logo" src="/favicon.svg" alt="" aria-hidden="true" />
-                <span class="brand-name">橙子</span>
+                <span class="brand-name">橙子AI</span>
               </div>
               <span class="brand-version">v0.1.0</span>
             </header>

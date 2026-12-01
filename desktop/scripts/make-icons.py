@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""程序化生成橙子 AI 图标：app icon (.icns) + 菜单栏托盘模板 PNG。
+"""程序化生成橙子AI图标：app icon (.icns) + 菜单栏托盘模板 PNG。
 
 不依赖图像生成模型，纯 Pillow 绘制，可重复执行、结果确定。
 """

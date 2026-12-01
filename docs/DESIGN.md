@@ -1,11 +1,11 @@
-# 橙子 AI · 设计文档
+# 橙子AI · 设计文档
 
 面向贡献者的技术设计说明：架构约束、契约实现、存储布局、容错与验证方式。
 只想安装和使用？看 [README](../README.md)。变更记录见 [CHANGELOG](../CHANGELOG.md)。
 
 ## 0. 定位与约束
 
-橙子 AI 是一个**本地优先的单用户 AI 工作台**：一个 Bun 进程内嵌 `@opencode/sdk`，对外暴露完整 OpenCode V2 HTTP/SSE 契约，同时托管 SolidJS webapp。
+橙子AI是一个**本地优先的单用户 AI 工作台**：一个 Bun 进程内嵌 `@opencode/sdk`，对外暴露完整 OpenCode V2 HTTP/SSE 契约，同时托管 SolidJS webapp。
 
 设计目标：
 

@@ -119,7 +119,7 @@ export default Plugin.define({
     await ctx.tool.transform((editor) => {
       editor.namespace({
         name: "ui",
-        description: "Control the 橙子 AI webapp: open workbench/files/sessions and capture the screen.",
+        description: "Control the 橙子AI webapp: open workbench/files/sessions and capture the screen.",
       })
 
       const emit = async (action: string, args: Record<string, unknown>): Promise<string> => {

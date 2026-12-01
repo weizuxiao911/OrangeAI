@@ -1,4 +1,4 @@
-# AGENTS.md — 橙子 AI 嵌入式服务协作规则
+# AGENTS.md — 橙子AI嵌入式服务协作规则
 
 本文件是项目级协作约束。与用户级 `~/.config/opencode/AGENTS.md` 冲突时，以用户级为准。
 

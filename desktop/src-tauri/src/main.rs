@@ -1,4 +1,4 @@
-//! 橙子 AI 桌面托盘壳（Tauri）。
+//! 橙子AI桌面托盘壳（Tauri）。
 //!
 //! 只做四件事，不渲染任何页面：
 //!   1. 常驻 macOS 菜单栏（托盘），右键菜单 5 项；
@@ -608,7 +608,7 @@ fn main() {
                 port: Mutex::new(PORT_START),
                 opened: Mutex::new(false),
             });
-            log("橙子 AI 托盘壳启动");
+            log("橙子AI托盘壳启动");
 
             start_tray_helper(app.handle());
             let h = app.handle().clone();
@@ -626,5 +626,5 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("橙子 AI 托盘壳运行失败");
+        .expect("橙子AI托盘壳运行失败");
 }

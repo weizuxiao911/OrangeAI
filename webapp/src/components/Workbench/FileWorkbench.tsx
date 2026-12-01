@@ -933,7 +933,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         fallback={
           <div class="file-workbench__empty">
             <strong>先选择一个工作目录</strong>
-            <p>橙子只会在你选择的文件夹里读取和修改文件。</p>
+            <p>橙子AI只会在你选择的文件夹里读取和修改文件。</p>
             <button type="button" class="file-workbench__choose" onClick={props.onSelectProject}>
               选择文件夹
             </button>

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 橙子 AI · macOS 一键安装
+# 橙子AI · macOS 一键安装
 #
 #   curl -fsSL https://raw.githubusercontent.com/weizuxiao911/OrangeAI/main/install.sh | bash
 #
@@ -12,8 +12,8 @@ set -euo pipefail
 REPO="${ORANGEAI_REPO:-weizuxiao911/OrangeAI}"
 VERSION="${ORANGEAI_VERSION:-latest}"
 
-say() { printf '\033[1;33m[橙子 AI]\033[0m %s\n' "$*"; }
-fail() { printf '\033[1;31m[橙子 AI]\033[0m %s\n' "$*" >&2; exit 1; }
+say() { printf '\033[1;33m[橙子AI]\033[0m %s\n' "$*"; }
+fail() { printf '\033[1;31m[橙子AI]\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ "$(uname -s)" == "Darwin" ]] || fail "这个脚本只支持 macOS。Windows 请使用 install.ps1。"
 
