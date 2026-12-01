@@ -5,6 +5,17 @@
 
 ## 2026-12-01
 
+### 开源与分发
+
+- README 重写为开源项目门面：定位、截图、macOS / Windows 一键安装、首次配置、使用指南、数据位置、常见问题与贡献入口。
+- 原 README 的架构、契约、存储、容错、测试内容迁到 `docs/DESIGN.md`，作为贡献者设计文档；补充定位与非目标、`ui-commands` 控制通道、Windows 源码安装说明。
+- 新增 MIT `LICENSE`。
+- 新增 `install.sh`：读取 GitHub Release，按架构选择 dmg，挂载安装到 `/Applications`，移除 quarantine 并启动；支持 `ORANGEAI_DMG` 本地包测试。
+- 新增 `install.ps1`：Windows 安装 Bun、下载源码包、`bun install` + 构建 webapp、生成开始菜单/桌面快捷方式，启动 `127.0.0.1:34096`；数据固定在 `%LOCALAPPDATA%\OrangeAI`。
+- 新增 `.github/workflows/ci.yml`：macOS 跑 typecheck / test / contract；Windows 跑 typecheck、webapp 构建与服务健康检查。
+- 新增 `.github/workflows/release.yml`：`v*` tag 触发 macOS 构建并上传 dmg / app.zip 到 GitHub Release。
+- 新增 `docs/assets/screenshot-workbench.png` 作为 README 截图。
+
 ### 项目
 
 - 侧栏「项目」改为收藏制：**有名字的项目才显示**，名字存在项目本身（`PATCH /api/project/{id}`），换浏览器或清缓存不会丢；自动注册的空壳目录默认不显示。

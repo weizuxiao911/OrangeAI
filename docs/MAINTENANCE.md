@@ -101,3 +101,21 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 - 旧会话如果已经创建在 `workspaces/ws-*`，会保留原目录；界面现在显示真实路径，不会自动搬家。
 - 打开过旧页面的浏览器可能仍引用旧构建 chunk；刷新一次即可。
 - 运行中回退会被拒绝，这是服务端的 `SessionBusyError`，界面已改为先提示停止。
+
+## 8. 发布流程
+
+对外分发走 GitHub Releases，安装入口固定为仓库根目录的 `install.sh`（macOS）与 `install.ps1`（Windows）。
+
+1. 确认 `main` 通过门禁（typecheck / test / contract:check）。
+2. 更新版本号与 `CHANGELOG.md`。
+3. 打 tag 并推送：`git tag v0.1.0 && git push origin v0.1.0`。
+4. `.github/workflows/release.yml` 在 macOS runner 上构建 `橙子AI.app` + dmg，重命名为 `OrangeAI-<tag>-macos-arm64.*` 后上传 Release。
+5. Windows 不产出桌面壳：`install.ps1` 拉取源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
+
+约束：
+
+- dmg 当前未签名、未公证；不要声称「已签名」。README 已说明手动放行方式。
+- 安装脚本依赖公开仓库；仓库保持 private 时 Releases 对其他人不可用。
+- `install.ps1` 的 Windows 验证依赖 `.github/workflows/ci.yml` 的 `windows-latest` 冒烟任务（typecheck + webapp build + server health），本地 macOS 无法替代。
+- 发布资产命名变化时，同步更新 `install.sh` / `install.ps1` / README。
+

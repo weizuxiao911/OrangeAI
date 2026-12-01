@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+jobs:
+  test:
+    name: typecheck / test / contract
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run contract:check
+
+  windows:
+    name: windows build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run webapp:build
+
+      - name: server smoke test
+        shell: pwsh
+        run: |
+          $env:CHENGZI_DATA_ROOT = Join-Path $env:RUNNER_TEMP "orangeai-data"
+          $process = Start-Process bun -ArgumentList "server/src/index.ts" -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP "server.log") `
+            -RedirectStandardError (Join-Path $env:RUNNER_TEMP "server.err.log")
+          $deadline = (Get-Date).AddSeconds(90)
+          $ready = $false
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 3
+            try {
+              $health = Invoke-RestMethod -Uri "http://127.0.0.1:34096/health" -TimeoutSec 3
+              if ($health.status -eq "ok") { $ready = $true; break }
+            } catch { }
+          }
+          if (-not $ready) {
+            Get-Content (Join-Path $env:RUNNER_TEMP "server.log") -ErrorAction SilentlyContinue
+            Get-Content (Join-Path $env:RUNNER_TEMP "server.err.log") -ErrorAction SilentlyContinue
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            throw "server did not become healthy on Windows"
+          }
+          Write-Host "health ok: $($health.operationCount) operations"
+          Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
