@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { mkdir } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import type {
@@ -14,6 +15,12 @@ const ROOT = resolve(import.meta.dir, "..")
 const SPEC_PATH = join(ROOT, "src/contract/openapi.json")
 const OUTPUT_PATH = join(ROOT, "src/contract/operations.generated.ts")
 const SPEC_URL = "https://opencode.ai/docs/openapi.json"
+
+const SDK_VERSION = (() => {
+  const text = readFileSync(join(ROOT, "package.json"), "utf8")
+  const parsed = JSON.parse(text) as { dependencies?: Record<string, string> }
+  return parsed.dependencies?.["@opencode/sdk"] ?? "unknown"
+})()
 
 /**
  * Operation ids mostly equal the SDK host method path. These are the known
@@ -40,6 +47,16 @@ const SDK_METHOD_OVERRIDES: Readonly<Record<string, string>> = {
  * explicitly unavailable until the UI adds a WebSocket-capable edge.
  */
 const UNSUPPORTED: Readonly<Record<string, string>> = {
+  "experimental.blob.list":
+    "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; list is not implemented by the embedded host.",
+  "experimental.blob.create":
+    "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; create is not implemented by the embedded host.",
+  "experimental.blob.update":
+    "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; update is not implemented by the embedded host.",
+  "experimental.blob.remove":
+    "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; remove is not implemented by the embedded host.",
+  "experimental.blob.content":
+    "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; content is not implemented by the embedded host.",
   "pty.connect":
     "WebSocket upgrade is not exposed by the in-memory @opencode/sdk host. Use pty.connect.token with a WebSocket-capable edge.",
   "experimental.persistentPty.connect":
@@ -366,7 +383,7 @@ const generate = (document: OpenApiDocument): string => {
   lines.push(`  operationCount: ${operations.length},`)
   lines.push(`  supportedCount: ${operations.filter((operation) => operation.sdk !== null).length},`)
   lines.push(`  unsupportedCount: ${operations.filter((operation) => operation.sdk === null).length},`)
-  lines.push(`  sdkVersion: "2.4.1",`)
+  lines.push(`  sdkVersion: ${JSON.stringify(SDK_VERSION)},`)
   lines.push(`  apiVersion: "v2",`)
   lines.push("} as const")
   lines.push("")

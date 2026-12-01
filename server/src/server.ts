@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import { extname, resolve, sep } from "node:path"
+import { fileURLToPath } from "node:url"
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify"
 import cors from "@fastify/cors"
 import { contract, operations } from "./contract/operations.generated.ts"
@@ -19,7 +21,29 @@ import { sendSse } from "./api/sse.ts"
 import { registerPtyWebSocket } from "./api/terminal.ts"
 import { deleteGlobalCredential, syncGlobalCredentials } from "./global-credentials.ts"
 
-const SERVICE_VERSION = "0.1.0"
+const PLATFORM =
+  process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : process.platform
+const ARCH = process.arch === "x64" ? "amd64" : process.arch
+
+/** Canonical version from versions/<platform>.json (single source of truth). */
+const readAppVersion = (): string => {
+  try {
+    const file = resolve(fileURLToPath(new URL("../..", import.meta.url)), "versions", `${PLATFORM}.json`)
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as { version?: unknown }
+    if (typeof parsed.version === "string" && /^\d{3}\.\d{3}\.\d{3}$/.test(parsed.version)) {
+      return parsed.version
+    }
+  } catch {
+    // A packaged runtime may omit versions/; fall back to the baseline below.
+  }
+  return "000.001.000"
+}
+
+const APP_VERSION = readAppVersion()
+/** npm-style display version without leading zeros, e.g. 0.1.0. */
+const SERVICE_VERSION = APP_VERSION.split(".")
+  .map((part) => String(Number.parseInt(part, 10)))
+  .join(".")
 
 /**
  * Operations the embedded SDK cannot serve over HTTP, but the Fastify edge
@@ -502,6 +526,9 @@ const fastifyPath = (path: string): string => path.replace(/\{([^}]+)\}/g, ":$1"
 const healthPayload = (config: AppConfig) => ({
   status: "ok",
   serviceVersion: SERVICE_VERSION,
+  version: APP_VERSION,
+  platform: PLATFORM,
+  arch: ARCH,
   apiVersion: contract.apiVersion,
   sdkVersion: contract.sdkVersion,
   operationCount: operations.length,
@@ -513,6 +540,7 @@ const healthPayload = (config: AppConfig) => ({
   workspace: config.workspace,
   projectRoot: config.workspace,
   configDir: config.configDir,
+  tasksDir: config.tasksDir,
   host: "embedded",
 })
 

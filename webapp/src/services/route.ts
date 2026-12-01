@@ -3,12 +3,13 @@
  *
  * The server's SPA fallback already serves index.html for any extensionless
  * path (server/src/server.ts setNotFoundHandler), so `/ses_xxx` works without
- * touching the 178-operation contract. This module owns the small surface that
+ * touching the 200-operation contract. This module owns the small surface that
  * maps a session id to the browser URL and back.
  */
 
 const SESSION_PATH = /^\/(ses_[^/]+)\/?$/
-const CONFIG_PATH = /^\/config(?:\/(experts|skills|connectors))?\/?$/
+const CONFIG_PATH = /^\/config(?:\/(experts|skills|plugins|connectors))?\/?$/
+const TASKS_PATH = /^\/tasks\/?$/
 const WORKBENCH_HASH = "#workbench"
 
 export interface WorkbenchLocation {
@@ -64,7 +65,7 @@ export const writeWorkbenchHash = (open: boolean): void => {
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${hash}`)
 }
 
-export type ConfigSection = "experts" | "skills" | "connectors"
+export type ConfigSection = "experts" | "skills" | "plugins" | "connectors"
 
 /** Config workspace section encoded in the URL; `/config` defaults to experts. */
 export const configSectionFromLocation = (): ConfigSection | undefined => {
@@ -75,6 +76,17 @@ export const configSectionFromLocation = (): ConfigSection | undefined => {
 
 /** Whether the current URL is the config workspace route. */
 export const isConfigRoute = (): boolean => configSectionFromLocation() !== undefined
+
+/** Whether the current URL is the scheduled-tasks route. */
+export const isTasksRoute = (): boolean => TASKS_PATH.test(window.location.pathname)
+
+/** Navigate to the scheduled-tasks page. */
+export const writeTasksURL = (mode: "push" | "replace" = "push"): void => {
+  if (window.location.pathname === "/tasks") return
+  const state = { chengziTasks: true }
+  if (mode === "replace") window.history.replaceState(state, "", "/tasks")
+  else window.history.pushState(state, "", "/tasks")
+}
 
 /** Read the session id encoded in the current pathname, if any. */
 export const sessionFromLocation = (): string | undefined => {

@@ -24,6 +24,7 @@ test("close() resolves promptly while an SSE stream is held open", async () => {
     port: 0,
     dataRoot: workspace,
     configDir: join(workspace, "config"),
+    tasksDir: join(workspace, "tasks"),
     workspace,
     databasePath: ":memory:",
     credentialStatePath: join(workspace, "credentials.json"),

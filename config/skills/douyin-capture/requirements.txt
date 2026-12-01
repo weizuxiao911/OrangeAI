@@ -1,0 +1,2 @@
+# 主路径所需（bootstrap 会自动安装，用户无需手动执行）
+playwright>=1.40

@@ -27,7 +27,12 @@ const failure = async (response: Response): Promise<Error> => {
   return new Error(message)
 }
 
-export const listConfigFiles = async (directory: string): Promise<readonly string[]> => {
+export interface ConfigEntry {
+  readonly path: string
+  readonly type: string
+}
+
+export const listConfigEntries = async (directory: string): Promise<readonly ConfigEntry[]> => {
   const root = await configRoot()
   const response = await fetch(`/api/fs/browse?path=${encodeURIComponent(directory)}`, {
     cache: "no-store",
@@ -40,12 +45,19 @@ export const listConfigFiles = async (directory: string): Promise<readonly strin
   const entries = (payload as { entries?: unknown }).entries
   if (!Array.isArray(entries)) return []
   return entries
-    .map((entry) => {
+    .map((entry): ConfigEntry | null => {
       if (typeof entry !== "object" || entry === null) return null
       const record = entry as Record<string, unknown>
-      return record.type === "file" && typeof record.path === "string" ? record.path : null
+      const path = typeof record.path === "string" ? record.path : null
+      const type = typeof record.type === "string" ? record.type : null
+      return path !== null && type !== null ? { path, type } : null
     })
-    .filter((name): name is string => name !== null)
+    .filter((entry): entry is ConfigEntry => entry !== null)
+}
+
+export const listConfigFiles = async (directory: string): Promise<readonly string[]> => {
+  const entries = await listConfigEntries(directory)
+  return entries.filter((entry) => entry.type === "file").map((entry) => entry.path)
 }
 
 export const writeConfigFile = async (path: string, content: string): Promise<void> => {

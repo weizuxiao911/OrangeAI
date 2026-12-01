@@ -16,9 +16,9 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.301",
     "@fastify/cors": "^11.4.3",
-    "@opencode/client": "2.4.1",
-    "@opencode/core": "2.4.1",
-    "@opencode/sdk": "2.4.1",
+    "@opencode/client": "2.4.3",
+    "@opencode/core": "2.4.3",
+    "@opencode/sdk": "2.4.3",
     "effect": "4.1.0",
     "fastify": "^5.12.8",
     "ws": "^8.23.1"

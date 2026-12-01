@@ -1,5 +1,5 @@
 import type { JSX } from "solid-js"
-import { For, createEffect, createSignal, onCleanup } from "solid-js"
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js"
 import { renderToString } from "katex"
 import "katex/dist/katex.min.css"
 import "./Markdown.css"
@@ -22,6 +22,12 @@ interface MarkdownProps {
   readonly instant?: boolean
   /** Extensible fenced blocks, e.g. ```a2ui. Lets the app mount custom components. */
   readonly renderers?: Readonly<Record<string, MarkdownRenderer>>
+  /** Directory of the markdown file, used to resolve relative links and images. */
+  readonly baseDirectory?: string | undefined
+  /** Open a local file referenced by a link (absolute path). */
+  readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+  /** Treat single newlines as spaces (CommonMark / GitHub). Default true for chat. */
+  readonly softBreaks?: boolean
 }
 
 const CURSOR = "\uE000"
@@ -37,15 +43,137 @@ const pushText = (nodes: JSX.Element[], text: string): void => {
 }
 
 const INLINE =
-  /(!\[[^\]\n]*\]\([^)\n]+\)|\[[^\]\n]+\]\([^)\n]+\)|`[^`\n]+`|\$\$[^$\n]+\$\$|\$[^$\n]+\$|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_)/g
+  /(\[!\[[^\]\n]*\]\([^)\n]+\)\]\([^)\n]+\)|!\[[^\]\n]*\]\([^)\n]+\)|<https?:\/\/[^>\s]+>|\[[^\]\n]+\]\([^)\n]+\)|`[^`\n]+`|\$\$[^$\n]+\$\$|\$[^$\n]+\$|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_)/g
 
-const safeHref = (href: string): string =>
-  /^(https?:\/\/|mailto:|\/|#)/i.test(href.trim()) ? href.trim() : ""
+interface LinkContext {
+  readonly base?: string | undefined
+  readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+}
 
-const safeImage = (src: string): string => {
-  const value = src.trim()
-  if (/^(https?:\/\/|data:image\/|blob:|\/)/i.test(value)) return value
-  return ""
+const encodePath = (path: string): string =>
+  path.split("/").map((part) => encodeURIComponent(part)).join("/")
+
+/** Resolve a relative markdown target against the file's own directory. */
+const resolveLocalPath = (base: string | undefined, href: string): string | undefined => {
+  if (!base) return undefined
+  const clean = href.split("#")[0]?.split("?")[0] ?? ""
+  if (clean.length === 0 || clean.startsWith("/")) return undefined
+  let decoded = clean
+  try {
+    decoded = decodeURIComponent(clean)
+  } catch {
+    // Keep the raw value when it is not valid percent-encoding.
+  }
+  const stack = base.split("/").filter(Boolean)
+  for (const part of decoded.split("/")) {
+    if (part.length === 0 || part === ".") continue
+    if (part === "..") {
+      stack.pop()
+      continue
+    }
+    stack.push(part)
+  }
+  return `/${stack.join("/")}`
+}
+
+/** Drop an optional `"title"` / `'title'` suffix from a markdown target. */
+const stripTitle = (value: string): string =>
+  value.trim().replace(/\s+(?:"[^"]*"|'[^']*')$/, "")
+
+/** Local images go through the official fs read API, which needs a location header. */
+const LocalImage = (props: {
+  readonly path: string
+  readonly base?: string | undefined
+  readonly alt: string
+}) => {
+  const [url, setUrl] = createSignal("")
+  const [failed, setFailed] = createSignal(false)
+
+  createEffect(() => {
+    const path = props.path
+    const base = props.base
+    setUrl("")
+    setFailed(false)
+    let cancelled = false
+    let objectURL: string | undefined
+    const controller = new AbortController()
+    const headers: Record<string, string> = {}
+    if (base) headers["x-opencode-directory"] = encodeURIComponent(base)
+    fetch(`/api/fs/read/${encodePath(path)}`, { headers, signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return response.blob()
+      })
+      .then((blob) => {
+        if (cancelled) return
+        objectURL = URL.createObjectURL(blob)
+        setUrl(objectURL)
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true)
+      })
+    onCleanup(() => {
+      cancelled = true
+      controller.abort()
+      if (objectURL) URL.revokeObjectURL(objectURL)
+    })
+  })
+
+  return (
+    <span class="md-image">
+      <Show
+        when={url().length > 0}
+        fallback={
+          <span class="md-image-fallback">
+            {failed() ? props.alt || "图片加载失败" : "正在加载图片…"}
+          </span>
+        }
+      >
+        <img src={url()} alt={props.alt} loading="lazy" />
+      </Show>
+    </span>
+  )
+}
+
+const imageNode = (rawSrc: string, alt: string, ctx?: LinkContext): JSX.Element | null => {
+  const value = stripTitle(rawSrc)
+  if (value.length === 0) return null
+  if (/^(https?:\/\/|data:image\/|blob:|\/)/i.test(value)) {
+    return (
+      <a class="md-image" href={value} target="_blank" rel="noreferrer">
+        <img src={value} alt={alt} loading="lazy" />
+      </a>
+    )
+  }
+  const absolute = resolveLocalPath(ctx?.base, value)
+  if (!absolute) return null
+  return <LocalImage path={absolute} base={ctx?.base} alt={alt} />
+}
+
+const linkNode = (label: string, rawTarget: string, ctx?: LinkContext): JSX.Element | null => {
+  const target = stripTitle(rawTarget)
+  if (target.length === 0) return null
+  if (/^(https?:\/\/|mailto:|\/|#)/i.test(target)) {
+    return (
+      <a href={target} target="_blank" rel="noreferrer">
+        {label}
+      </a>
+    )
+  }
+  const absolute = resolveLocalPath(ctx?.base, target)
+  if (!absolute) return null
+  return (
+    <a
+      href={`/api/fs/read/${encodePath(absolute)}`}
+      onClick={(event) => {
+        if (!ctx?.onOpenFile) return
+        event.preventDefault()
+        ctx.onOpenFile(absolute)
+      }}
+    >
+      {label}
+    </a>
+  )
 }
 
 const mathHtml = (expression: string, displayMode: boolean): string => {
@@ -61,7 +189,7 @@ const mathHtml = (expression: string, displayMode: boolean): string => {
   }
 }
 
-const inline = (text: string): JSX.Element[] => {
+const inline = (text: string, ctx?: LinkContext): JSX.Element[] => {
   const nodes: JSX.Element[] = []
   let last = 0
   INLINE.lastIndex = 0
@@ -70,26 +198,31 @@ const inline = (text: string): JSX.Element[] => {
     const index = match.index ?? 0
     if (index > last) pushText(nodes, text.slice(last, index))
 
-    if (token.startsWith("![")) {
+    if (token.startsWith("[![")) {
+      const nested = /^\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\)$/.exec(token)
+      const node = nested ? imageNode(nested[2] ?? "", nested[1] ?? "", ctx) : null
+      if (node) nodes.push(node)
+      else pushText(nodes, token)
+    } else if (token.startsWith("![")) {
       const image = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token)
-      const src = image ? safeImage(image[2] ?? "") : ""
-      if (image && src.length > 0) {
-        nodes.push(
-          <a class="md-image" href={src} target="_blank" rel="noreferrer">
-            <img src={src} alt={image[1] ?? ""} loading="lazy" />
-          </a>,
-        )
-      } else {
-        pushText(nodes, token)
-      }
+      const node = image ? imageNode(image[2] ?? "", image[1] ?? "", ctx) : null
+      if (node) nodes.push(node)
+      else pushText(nodes, token)
+    } else if (token.startsWith("<http")) {
+      const url = token.slice(1, -1)
+      nodes.push(
+        <a href={url} target="_blank" rel="noreferrer">
+          {url}
+        </a>,
+      )
     } else if (token.startsWith("**")) {
-      nodes.push(<strong>{token.slice(2, -2)}</strong>)
+      nodes.push(<strong>{inline(token.slice(2, -2), ctx)}</strong>)
     } else if (token.startsWith("__")) {
-      nodes.push(<strong>{token.slice(2, -2)}</strong>)
+      nodes.push(<strong>{inline(token.slice(2, -2), ctx)}</strong>)
     } else if (token.startsWith("`")) {
       nodes.push(<code>{token.slice(1, -1)}</code>)
     } else if (token.startsWith("~~")) {
-      nodes.push(<del>{token.slice(2, -2)}</del>)
+      nodes.push(<del>{inline(token.slice(2, -2), ctx)}</del>)
     } else if (token.startsWith("$$")) {
       nodes.push(
         <span class="md-math" innerHTML={mathHtml(token.slice(2, -2), false)} />,
@@ -100,20 +233,13 @@ const inline = (text: string): JSX.Element[] => {
       )
     } else if (token.startsWith("[")) {
       const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)
-      const href = link ? safeHref(link[2] ?? "") : ""
-      if (link && href.length > 0) {
-        nodes.push(
-          <a href={href} target="_blank" rel="noreferrer">
-            {link[1]}
-          </a>,
-        )
-      } else {
-        pushText(nodes, token)
-      }
+      const node = link ? linkNode(link[1] ?? "", link[2] ?? "", ctx) : null
+      if (node) nodes.push(node)
+      else pushText(nodes, token)
     } else if (token.startsWith("*")) {
-      nodes.push(<em>{token.slice(1, -1)}</em>)
+      nodes.push(<em>{inline(token.slice(1, -1), ctx)}</em>)
     } else {
-      nodes.push(<em>{token.slice(1, -1)}</em>)
+      nodes.push(<em>{inline(token.slice(1, -1), ctx)}</em>)
     }
     last = index + token.length
   }
@@ -153,6 +279,8 @@ const blocks = (
   text: string,
   renderers: Readonly<Record<string, MarkdownRenderer>> | undefined,
   streaming: boolean,
+  ctx?: LinkContext,
+  softBreaks = true,
 ): JSX.Element[] => {
   const lines = text.replace(/\r\n/g, "\n").split("\n")
   const nodes: JSX.Element[] = []
@@ -237,7 +365,7 @@ const blocks = (
                 <For each={headers}>
                   {(cell, cellIndex) => (
                     <th style={{ "text-align": align[cellIndex()] ?? "left" }}>
-                      {inline(cell)}
+                      {inline(cell, ctx)}
                     </th>
                   )}
                 </For>
@@ -250,7 +378,7 @@ const blocks = (
                     <For each={headers}>
                       {(_, cellIndex) => (
                         <td style={{ "text-align": align[cellIndex()] ?? "left" }}>
-                          {inline(row[cellIndex()] ?? "")}
+                          {inline(row[cellIndex()] ?? "", ctx)}
                         </td>
                       )}
                     </For>
@@ -267,7 +395,7 @@ const blocks = (
     const heading = /^(#{1,6})\s+(.*)$/.exec(line)
     if (heading) {
       const level = heading[1]?.length ?? 1
-      const content = inline(heading[2] ?? "")
+      const content = inline(heading[2] ?? "", ctx)
       if (level === 1) nodes.push(<h1>{content}</h1>)
       else if (level === 2) nodes.push(<h2>{content}</h2>)
       else if (level === 3) nodes.push(<h3>{content}</h3>)
@@ -304,10 +432,10 @@ const blocks = (
                 {item.task ? (
                   <>
                     <input type="checkbox" checked={item.checked} disabled />
-                    <span>{inline(item.text)}</span>
+                    <span>{inline(item.text, ctx)}</span>
                   </>
                 ) : (
-                  inline(item.text)
+                  inline(item.text, ctx)
                 )}
               </li>
             )}
@@ -358,10 +486,10 @@ const blocks = (
           <For each={items}>
             {(item) => (
               <li>
-                {inline(item.text)}
+                {inline(item.text, ctx)}
                 {item.children.length > 0 ? (
                   <ul>
-                    <For each={item.children}>{(child) => <li>{inline(child)}</li>}</For>
+                    <For each={item.children}>{(child) => <li>{inline(child, ctx)}</li>}</For>
                   </ul>
                 ) : null}
               </li>
@@ -378,7 +506,7 @@ const blocks = (
         quote.push((lines[index] ?? "").replace(/^>\s?/, ""))
         index += 1
       }
-      nodes.push(<blockquote>{inline(quote.join(" "))}</blockquote>)
+      nodes.push(<blockquote>{inline(quote.join(" "), ctx)}</blockquote>)
       continue
     }
 
@@ -391,14 +519,18 @@ const blocks = (
     }
     nodes.push(
       <p>
-        <For each={paragraph}>
-          {(part, partIndex) => (
-            <>
-              {partIndex() > 0 ? <br /> : null}
-              {inline(part)}
-            </>
-          )}
-        </For>
+        {softBreaks ? (
+          <For each={paragraph}>
+            {(part, partIndex) => (
+              <>
+                {partIndex() > 0 ? <br /> : null}
+                {inline(part, ctx)}
+              </>
+            )}
+          </For>
+        ) : (
+          inline(paragraph.join("\n"), ctx)
+        )}
       </p>,
     )
   }
@@ -458,6 +590,11 @@ export const Markdown = (props: MarkdownProps) => {
         cursor() ? shown().replace(/\n+$/, "") + CURSOR : shown(),
         props.renderers,
         props.streaming === true,
+        {
+          ...(props.baseDirectory ? { base: props.baseDirectory } : {}),
+          ...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {}),
+        },
+        props.softBreaks !== false,
       )}
     </div>
   )

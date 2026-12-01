@@ -1,6 +1,6 @@
 # 项目维护手册
 
-本文件是橙子 AI 的日常维护约定。目标是让每次改动都能被追溯、验证和接手。
+本文件是橙子AI的日常维护约定。目标是让每次改动都能被追溯、验证和接手。
 
 ## 1. 变更登记
 
@@ -32,7 +32,7 @@ bun run webapp:build   # 涉及 webapp 时
 
 - `typecheck` 通过；
 - server tests 全部通过；
-- 178 个 operation 契约检查通过；
+- 200 个 operation 契约检查通过；
 - UI 改动用实际页面或截图确认，不只看编译通过。
 
 ## 3. 分支与推送
@@ -43,7 +43,6 @@ bun run webapp:build   # 涉及 webapp 时
 - `dev`：日常业务开发的集成分支，当前维护工作在这里。
 - `feature/*`：从 `dev` 切出，完成并验证后合回 `dev`。
 - 紧急修复可以从 `main` 切 `hotfix/*`，修复后同时合回 `main` 和 `dev`。
-- 实验性能力（当前为 `config/skills/voice` 语音播报）暂不进 `main`。发布时从 `dev` 挑选提交到 `release/*`，不要把 `dev` 整包合并，否则实验能力会被带回 `main`。
 
 远程：`origin` `https://github.com/weizuxiao911/OrangeAI.git`
 
@@ -88,10 +87,10 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 - 打包前先完成构建与门禁，并确认当前代码就是用户要的版本。
 - 打包产物不提交到仓库。
 
-## 6. 当前基线（2026-11-30）
+## 6. 当前基线（2026-12-01）
 
-- 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.1。
-- OpenCode V2 契约：178 operations，175 supported；`pty.connect` 由 Fastify 边缘 WebSocket 桥接，其余 3 个 raw WebSocket operation 显式 501。
+- 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.3。
+- OpenCode V2 契约：200 operations，192 supported；`pty.connect` 由 Fastify 边缘 WebSocket 桥接，其余 3 个 raw WebSocket operation 与 5 个 SDK 尚未实现的 `experimental.blob.*` 写操作显式 501。
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
 - 默认专家：AI助手。
@@ -102,3 +101,21 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 - 旧会话如果已经创建在 `workspaces/ws-*`，会保留原目录；界面现在显示真实路径，不会自动搬家。
 - 打开过旧页面的浏览器可能仍引用旧构建 chunk；刷新一次即可。
 - 运行中回退会被拒绝，这是服务端的 `SessionBusyError`，界面已改为先提示停止。
+
+## 8. 发布流程
+
+对外分发走 GitHub Releases，安装入口固定为仓库根目录的 `install.sh`（macOS）与 `install.ps1`（Windows）。
+
+1. 确认 `main` 通过门禁（typecheck / test / contract:check）。
+2. 更新版本号与 `CHANGELOG.md`。
+3. 打 tag 并推送：`git tag v0.1.0 && git push origin v0.1.0`。
+4. `.github/workflows/release.yml` 在 macOS runner 上构建 `橙子AI.app` + dmg，重命名为 `OrangeAI-<tag>-macos-arm64.*` 后上传 Release。
+5. Windows 不产出桌面壳：`install.ps1` 拉取源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
+
+约束：
+
+- dmg 当前未签名、未公证；不要声称「已签名」。README 已说明手动放行方式。
+- 安装脚本依赖公开仓库；仓库保持 private 时 Releases 对其他人不可用。
+- `install.ps1` 的 Windows 验证依赖 `.github/workflows/ci.yml` 的 `windows-latest` 冒烟任务（typecheck + webapp build + server health），本地 macOS 无法替代。
+- 发布资产命名变化时，同步更新 `install.sh` / `install.ps1` / README。
+

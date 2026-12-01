@@ -1,0 +1,99 @@
+.config-welcome {
+  width: 100%;
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: 12px 0 8px;
+}
+
+.config-welcome__head {
+  margin-bottom: 18px;
+}
+
+.config-welcome__eyebrow {
+  display: inline-block;
+  margin-bottom: 7px;
+  color: var(--accent-active);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.config-welcome__head h2 {
+  margin: 0;
+  color: var(--fg);
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.config-welcome__head p {
+  margin: 7px 0 0;
+  color: var(--fg-muted);
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.config-welcome__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.config-welcome__card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 16px 17px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.54);
+  box-shadow:
+    0 1px 2px rgba(90, 55, 20, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.86);
+  text-align: left;
+  transition:
+    background 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+
+.config-welcome__card:hover {
+  background: rgba(255, 255, 255, 0.8);
+  box-shadow:
+    0 10px 24px -14px rgba(90, 55, 20, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+  transform: translateY(-1px);
+}
+
+.config-welcome__tag {
+  color: var(--accent-active);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.config-welcome__card strong {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--fg);
+  font-size: 14.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.config-welcome__desc {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--fg-faint);
+  font-size: 12px;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (max-width: 520px) {
+  .config-welcome__grid {
+    grid-template-columns: 1fr;
+  }
+}

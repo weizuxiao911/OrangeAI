@@ -424,3 +424,74 @@
     animation: none;
   }
 }
+
+.workbench-panel__search {
+  display: flex;
+  flex: 0 1 210px;
+  align-items: center;
+  gap: 6px;
+  min-width: 110px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid rgba(120, 80, 40, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--fg-faint);
+}
+
+.workbench-panel__search:focus-within {
+  border-color: rgba(120, 80, 40, 0.3);
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.workbench-panel__search svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.workbench-panel__search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font-size: 12.5px;
+}
+
+.workbench-panel__search input::placeholder {
+  color: var(--fg-faint);
+}
+
+.workbench-panel__search-toggle {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--fg-faint);
+  transition:
+    color 0.14s ease,
+    background 0.14s ease;
+}
+
+.workbench-panel__search-toggle:hover,
+.workbench-panel__search-toggle.is-active {
+  background: rgba(120, 80, 40, 0.07);
+  color: var(--fg);
+}
+
+.workbench-panel__search-toggle svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}

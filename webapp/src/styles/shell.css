@@ -278,7 +278,7 @@
   flex: 0 1 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -294,47 +294,6 @@
 
 .app--workbench .topbar__dot {
   display: block;
-}
-.topbar__edit {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  color: var(--fg-faint);
-  opacity: 0;
-  transition: opacity 0.14s ease, background 0.14s ease;
-}
-.topbar:hover .topbar__edit,
-.topbar__edit:focus-visible {
-  opacity: 1;
-}
-.topbar__edit:hover {
-  background: rgba(120, 80, 40, 0.06);
-  color: var(--fg);
-}
-.topbar__edit svg {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.topbar__title-input {
-  /* 宽度随文本长度自适应：文本+2 字宽，最多 20 字 */
-  width: calc(var(--title-ch, 12) * 1ch + 20px);
-  max-width: 55vw;
-  height: 30px;
-  border: 0;
-  outline: 0;
-  border-radius: 7px;
-  padding: 0 9px;
-  background: #fff;
-  box-shadow: 0 0 0 3px rgba(224, 119, 30, 0.12);
-  font-size: 14px;
-  font-weight: 600;
 }
 .topbar__link {
   height: 28px;
@@ -378,20 +337,20 @@
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
+  height: 22px;
 }
 
-.brand-mark {
-  width: 27px;
-  height: 27px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  background: linear-gradient(135deg, #f0a03c, #d9690e);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 4px 12px rgba(224, 119, 30, 0.2);
+.brand-logo {
+  width: 22px;
+  height: 22px;
+  display: block;
+  flex: none;
+  /* The SVG carries its weight low (fruit below centre, leaves above), so the
+     box is centred while the mascot looks ~2px low next to the wordmark. */
+  transform: translateY(-2px);
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .brand-name {
@@ -406,6 +365,19 @@
   padding: 2px 6px;
   border-radius: 999px;
   background: rgba(120, 80, 40, 0.06);
+  transition:
+    color 0.14s ease,
+    background 0.14s ease;
+}
+
+.brand-version:hover {
+  color: var(--fg);
+}
+
+.brand-version.has-update {
+  color: #b9560a;
+  background: rgba(240, 160, 60, 0.16);
+  font-weight: 650;
 }
 
 .topbar__actions {
@@ -688,9 +660,6 @@
   .topbar .new-session {
     padding: 0 9px;
   }
-  .brand-name {
-    font-size: 13px;
-  }
   .chat-scroll {
     padding: 16px 12px 52px;
   }
@@ -702,11 +671,12 @@
 }
 
 @media (max-width: 480px) {
-  .brand-mark {
-    width: 24px;
-    height: 24px;
-    border-radius: 8px;
-    font-size: 12px;
+  .brand-logo {
+    width: 20px;
+    height: 20px;
+  }
+  .brand-name {
+    font-size: 13px;
   }
   .chat-scroll {
     padding: 12px 8px 48px;
@@ -887,4 +857,59 @@
     animation: none !important;
   }
   .boot { transition-duration: 220ms; }
+}
+
+/* 配置入口：顶栏 tab（滑动 pill + 加宽点击区） */
+.topbar__config-tabs {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  flex: none;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(120, 80, 40, 0.06);
+}
+
+.topbar__config-tab-pill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 1px 3px rgba(90, 55, 20, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transform: translateX(calc(var(--tab-index, 0) * 100%));
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.topbar__config-tab {
+  position: relative;
+  z-index: 1;
+  width: 92px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 550;
+  letter-spacing: 0.01em;
+  transition: color 0.18s ease;
+}
+
+.topbar__config-tab:hover {
+  color: var(--fg);
+}
+
+.topbar__config-tab.is-active {
+  color: var(--fg);
+  font-weight: 650;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar__config-tab-pill {
+    transition: none;
+  }
 }

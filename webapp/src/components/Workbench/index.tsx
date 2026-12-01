@@ -39,6 +39,13 @@ const RefreshIcon = () => (
   </svg>
 )
 
+const SearchIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="11" cy="11" r="6.4" />
+    <path d="m16 16 4.2 4.2" />
+  </svg>
+)
+
 export const Workbench = (props: WorkbenchProps) => {
   const initial = workbenchLocationFromURL()
   const initialFile = initial.file
@@ -53,13 +60,17 @@ export const Workbench = (props: WorkbenchProps) => {
   const [currentFile, setCurrentFile] = createSignal(initialFile)
   const [refreshNonce, setRefreshNonce] = createSignal(0)
   const [changedPaths, setChangedPaths] = createSignal<readonly string[]>([])
+  const [changedOpen, setChangedOpen] = createSignal<string | undefined>(undefined)
   const [changedNonce, setChangedNonce] = createSignal(0)
+  const [searchOpen, setSearchOpen] = createSignal(false)
+  const [searchQuery, setSearchQuery] = createSignal("")
 
   onMount(() => {
     const onFilesChanged = (event: Event): void => {
       const detail = (event as CustomEvent<FilesChangedDetail>).detail
       if (!detail || detail.paths.length === 0) return
       setChangedPaths(detail.paths)
+      setChangedOpen(detail.open)
       setChangedNonce((value) => value + 1)
     }
     window.addEventListener(FILES_CHANGED_EVENT, onFilesChanged)
@@ -92,6 +103,7 @@ export const Workbench = (props: WorkbenchProps) => {
   }
 
   const navigate = (path: string, file?: string) => {
+    setSearchQuery("")
     setCurrentPath(path)
     setCurrentFile(file)
     syncURL(path, file)
@@ -99,6 +111,7 @@ export const Workbench = (props: WorkbenchProps) => {
   }
 
   const handlePathChange = (path: string): void => {
+    if (path !== currentPath()) setSearchQuery("")
     setCurrentPath(path)
     const file = currentFile()
     if (!file) {
@@ -172,6 +185,42 @@ export const Workbench = (props: WorkbenchProps) => {
             </nav>
           </Show>
         </div>
+        <Show when={props.mode !== "tasks" && searchOpen()}>
+          <label class="workbench-panel__search">
+            <SearchIcon />
+            <input
+              ref={(element) => queueMicrotask(() => element.focus())}
+              value={searchQuery()}
+              placeholder="过滤文件或目录"
+              aria-label="过滤当前目录的文件或目录"
+              onInput={(event) => setSearchQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return
+                setSearchQuery("")
+                setSearchOpen(false)
+              }}
+            />
+          </label>
+        </Show>
+        <Show when={props.mode !== "tasks"}>
+          <button
+            type="button"
+            class="workbench-panel__search-toggle"
+            classList={{ "is-active": searchOpen() }}
+            aria-label="搜索当前目录"
+            title="搜索当前目录"
+            onClick={() => {
+              if (searchOpen()) {
+                setSearchOpen(false)
+                setSearchQuery("")
+                return
+              }
+              setSearchOpen(true)
+            }}
+          >
+            <SearchIcon />
+          </button>
+        </Show>
         <Show when={props.mode !== "tasks"}>
           <button
             type="button"
@@ -203,11 +252,13 @@ export const Workbench = (props: WorkbenchProps) => {
           fallback={
             <FileWorkbench
               directory={props.directory}
+              filter={searchQuery()}
               onPathChange={handlePathChange}
               onSelectChange={handleSelectChange}
               navigateRequest={navigateRequest()}
               refreshNonce={refreshNonce()}
               changedPaths={changedPaths()}
+              changedOpen={changedOpen()}
               changedNonce={changedNonce()}
               onSelectProject={props.onSelectProject}
               onToast={props.onToast}

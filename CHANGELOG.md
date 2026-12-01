@@ -5,6 +5,105 @@
 
 ## 2026-12-01
 
+### 依赖升级
+
+- `@opencode/sdk` / `@opencode/client` / `@opencode/core` / `@opencode/plugin` 由 `2.4.1` 升级到 `2.4.3`。
+- 重新拉取官方 OpenAPI 并生成契约：operation 从 178 增加到 200，新增 22 个 `experimental.*`（blob、push、space、skill.file、flag.get、browser.tunnel）。
+- `@opencode/sdk` 2.4.3 只实现 `experimental.blob.get`，`blob.list/create/update/remove/content` 显式返回 `501`；可用 operation 192（200 - 8）。
+- 生成脚本的 `sdkVersion` 改为从 `server/package.json` 读取，避免基线版本漂移。
+- 验证：`bun run typecheck` 通过；`bun run test` 14 pass / 0 fail；`bun run contract:check` 200 operations 通过。
+
+### 版本契约
+
+- 版本格式定为 `MAJOR.MINOR.PATCH` 每段固定 3 位左补零（`000.001.000`），逐段整数比较，同一平台只升不降；左补零是规则，显示与 tag 去前导零（`v0.1.0`）。
+- `versions/macos.json` / `versions/windows.json` 为唯一事实源；新增 `scripts/version.ts`（校验/比较/递增/解析、tag 单调性校验）与 `scripts/sync-version.ts`（生成 npm / Tauri SemVer）。
+- `/health` 增加 `platform`、`arch`、契约格式 `version`；更新检查改为按 `<platform>-<arch>-v*` 精确匹配 releases 并取最大版本，不跨架构推送。
+- Release workflow 改为平台+架构 tag 触发，发布前校验 tag 与事实源一致且版本单调；打包链路包含 `versions/`。
+- 配置会话标题按入口区分；历史面板回收站按工作目录隔离。
+
+### 开源与分发
+
+- Release notes 改为仓库内 `docs/release-notes/<tag>.md`，本地 `gh` 上传与 CI `body_path` 读同一份，避免 CI 用 generate-notes 退化成裸 commits；validate job 增加 notes 文件存在性校验。
+
+- `install.sh` 改为按 `<platform>-<arch>-v*` tag 选最新版本（默认 auto，不再用 `/latest`），避免多平台发布后装错架构；产物统一为 ASCII 名 `OrangeAI_<semver>_<arch>.dmg`（CI 与本地 gh 上传一致）。
+- 新增 `uninstall.sh`：只删应用本体与应用数据、保留用户项目，支持 `--dry-run` 预览与 `-y` 跳过确认。
+
+- README 重写为开源项目门面：定位、截图、macOS / Windows 一键安装、首次配置、使用指南、数据位置、常见问题与贡献入口。
+- 原 README 的架构、契约、存储、容错、测试内容迁到 `docs/DESIGN.md`，作为贡献者设计文档；补充定位与非目标、`ui-commands` 控制通道、Windows 源码安装说明。
+- 新增 MIT `LICENSE`。
+- 新增 `install.sh`：读取 GitHub Release，按架构选择 dmg，挂载安装到 `/Applications`，移除 quarantine 并启动；支持 `ORANGEAI_DMG` 本地包测试。
+- 新增 `install.ps1`：Windows 安装 Bun、下载源码包、`bun install` + 构建 webapp、生成开始菜单/桌面快捷方式，启动 `127.0.0.1:34096`；数据固定在 `%LOCALAPPDATA%\OrangeAI`。
+- 新增 `.github/workflows/ci.yml`：macOS 跑 typecheck / test / contract；Windows 跑 typecheck、webapp 构建与服务健康检查。
+- 新增 `.github/workflows/release.yml`：`v*` tag 触发 macOS 构建并上传 dmg / app.zip 到 GitHub Release。
+- 新增 `docs/assets/screenshot-workbench.png` 作为 README 截图。
+
+### 运行时指令
+
+- `config/AGENTS.md` 对齐用户级 `~/.config/opencode/AGENTS.md` 的交互协议：需要拍板一律用 `question`，禁止纯文本抛决策；补充「直接做 / 必须先问」清单、question 自包含与不超过 100 字、一次一问、选项写后果、推荐首位、不重复问、先问后做等规则与反模式。
+- 根 `AGENTS.md` 增加一条：提问与交互以用户级规则为准。
+
+### 入口与配置
+
+- 定时任务改为产品预设入口：预设「任务管理」专家 + `tasks/` 固定工作目录（与 `config/` 同级，由 server 创建并通过 `/health` 下发），与「新对话」共用同一套重置逻辑，不建会话、不加载旧会话。
+- 预设面板（专家·技能 / 插件·连接器 / 定时任务）统一隐藏项目目录与专家切换；`config/` 与 `tasks/` 目录会话都不进「最近」，只在各自入口的顶栏「历史会话」查看，历史与回收站严格按当前工作目录隔离。
+
+- 新对话 / 配置入口 / 定时任务统一走同一套「新对话」重置逻辑：只清空会话回到空白态、设置预设（工作目录 / 专家 / 面板），不替用户选会话——既不创建，也不自动加载最近一条。会话由落地路径或用户显式操作（历史面板、发消息）决定；配置会话首次发消息时固定在 config 目录创建（不再生成 ws-* 子目录）。
+
+- 配置会话标题按入口区分：「专家配置」「技能配置」「插件配置」「连接器配置」，不再统一叫「应用配置管理」。
+- 历史会话面板里的「回收站」按该面板的工作目录隔离，只显示同目录下的已归档会话；侧栏「最近」的回收站保持全局。
+
+- 会话归属改为按目录规则：config 目录下的会话从「最近」移出，只在配置入口的「历史会话」中可见；规则集中在会话列表派生处，严格按路径判断，不看 agent 名称。
+
+- 配置类入口（专家·技能 / 插件·连接器）顶栏补「新会话」「历史会话」：新会话沿用配置管理专家与配置根目录；历史只列配置目录会话，打开后保持 `/config/*` 路由，可持久接续配置对话。
+- 「最近」列表不再过滤配置会话，配置对话与普通对话一样出现在最近列表。
+
+- 顶栏配置 tab 加宽到 92px，切换改为滑动 pill 动画（`transform` 240ms），并支持 `prefers-reduced-motion`；专家/技能与插件/连接器共用同一套样式。
+
+- 侧栏收敛为四个入口：新对话、定时任务、专家·技能、插件·连接器；两个配置入口各带 tab，URL 固定为 `/config/experts|skills|plugins|connectors`。
+- 配置入口改为会话形态：进入即新建配置对话（配置管理 agent），默认显示欢迎模板与输入框；管理列表移到右侧面板，由顶栏按钮按需展开，不再占主区。
+- 配置对话隐藏项目选择，固定在应用配置根目录；创建统一走对话，移除专家/技能/连接器表单。
+- 新增插件面板：读取 `config/plugins` 与 `opencode.json` 的 `plugins` 数组，支持搜索、启用/停用、在工作区打开；插件代码不在 UI 生成。
+- 专家排序固定为 AI助手、任务管理、配置管理、任务执行，其余按名称排序。
+
+### 更新提醒
+
+- 本地上传与 CI 发布统一为 ASCII 产物名 `OrangeAI_<version>_<arch>`，避免 gh CLI 吞掉中文导致两边资产名不一致。
+### 更新提醒
+
+- 版本升到 0.1.1（`000.001.001`）；package.json / tauri.conf.json 自动同步 SemVer。
+- 更新弹窗的「前往下载」改为直接下载当前平台+架构匹配的 dmg 资产（`OrangeAI_<v>_<arch>.dmg`）；Windows 源码安装模型无 dmg 资产，保持跳 Release 页。
+- 侧栏顶部版本号不从代码硬编码，改由 `/health` 的 `serviceVersion` 派生，首屏用占位符避免显示过期版本。
+
+- 启动时与每 6 小时读取 GitHub 最新 Release，与 `/health` 的版本比较；有新版本时侧栏版本徽标显示 `v旧 → v新`，点开显示更新说明与「前往下载」。
+- 手动点击徽标可强制检查：已是最新提示，新版本直接弹窗；查询结果本地缓存 6 小时，失败静默不打扰。
+- 当前只做提醒，不在应用内替换安装包。
+
+### 界面
+
+- 模型变体补上官方的「default」选项（走模型默认配置，不指定变体）：两个变体选择器都把 default 排在首位并作为选中模型后的默认档位；选具体档位后可切回 default。
+- 去掉表单提交成功、选文件入对话、配置重载、更新检查成功等纯确认类 toast；toast 只保留重要与异常信息，避免打断用户注意力。
+
+- 修复「最近」徽标与列表不一致：进行中 / 待确认会话现在置顶显示，徽标只统计可见列表，数字与列表标记始终一致。
+
+- 顶栏移除 hover 重命名入口（重命名保留在「最近」列表），标题与会话/运行状态间距收到 6px。
+
+- 产品名统一为「橙子AI」：侧栏品牌文字、浏览器标题、空态文案，以及 README、设计文档、配置专家提示词、安装脚本中的「橙子 AI」全部统一（变更记录保留原文）。
+
+- 侧栏顶部 Logo 改为「橙子形象 `favicon.svg` + 橙子文字 + 版本号」：图像与标签页、应用图标同源；图像、文字与顶栏标题统一为 22px 行高。橙子 SVG 主体偏低，额外上移 2px 做光学校正（盒模型对齐 ≠ 视觉对齐）。
+
+### 会话与专家
+
+- 专家选择器不再隐藏 `config/agents` 下的内置用途专家：AI助手、任务管理、任务执行、配置管理都可见、可召唤。
+- 默认专家恢复为「AI助手」：任务管理/配置管理只属于各自入口，开始新对话或打开普通会话时不再残留；打开会话按会话记录的 agent 恢复。
+
+- 点击「定时任务」时项目选择重置为默认状态（选择项目），不再继承当前会话的项目；用户在 composer 里显式选择后才创建任务会话。
+
+- `/tasks` 固定路由直接进入「新任务」对话，不再先显示列表页；刷新后仍是同一个入口。
+- 顶栏「新任务」右侧提供任务面板按钮，按需展开「已有任务」，不再自动撑开右侧工作区。
+- 任务对话的项目选择沿用「新对话」逻辑：composer 里选项目，发送后在该目录创建会话与任务。
+- 任务对话对应的「任务管理」会话不再从「最近」里过滤掉，当前会话始终可见。
+- 任务欢迎区宽度对齐输入框（820px），字号与留白整体上调。
+
 ### 项目
 
 - 侧栏「项目」改为收藏制：**有名字的项目才显示**，名字存在项目本身（`PATCH /api/project/{id}`），换浏览器或清缓存不会丢；自动注册的空壳目录默认不显示。
@@ -14,11 +113,31 @@
 - 侧栏「项目」「最近」不再提供手动「刷新」按钮；改为服务端驱动的 `ui.refresh` 工具（`projects` / `sessions` / `all`），由 AI 或服务端主动触发并等待 webapp 回执。
 - 侧栏「项目」固定为 3 条记录的高度（超出滚动）；「最近」位置上移，两区间保留 16px 间隔。
 - 取消“删除=隐藏”：不再写 localStorage，`chengzi.projects.hidden.v1` 会在启动时清理。
+- 会话删除改为软删除：最近列表的「删除」= 移入回收站（`archived`），不再直接硬删除；回收站支持恢复、彻底删除、清空，子会话跟随；工作目录和文件不删。
+- 侧栏「最近」提供「回收站」入口；历史会话与回收站拆成两个独立弹窗，不再在同一个弹窗里切换；原「归档箱」更名为「回收站」。
+- 历史会话弹窗头部也提供「回收站」入口，点击后关闭历史并打开独立的回收站弹窗。
 - AI 可通过 `ui.create_project` 创建项目：不指定目录时在项目根目录下新建独立工作区；指定目录时用该目录作为项目目录。AI 创建**不会自动收藏**，也不切换当前对话。
 - 修复目录只有 `git init`、没有提交时 OpenCode 把项目解析成 `global`、侧栏不显示的问题：创建项目时确保目标是独立 git 仓库且至少有一个提交，项目 id 由根提交稳定生成；目录若在已有仓库内则初始化为独立仓库。
 - 项目创建后显式刷新 `/api/project`，不再只依赖 `project.updated` 事件触发侧栏更新。
 - 点击侧栏「项目」总是进入该项目目录下的新对话，不再自动加载最近会话。
 - 顶栏工作区按钮左侧新增「新会话」「历史会话」：新会话保留当前工作目录、专家和模型；历史会话按当前工作目录筛选并加载。
+
+### 工作区
+
+- Markdown 预览改为 GitHub 式软换行：段落内单个换行显示为空格，徽章不再被逐行拆开；预览内图片改为行内排布，README 三枚徽章同排显示。
+- 工作区顶栏新增目录过滤：点击放大镜展开输入框，实时筛选当前目录的文件与目录，无匹配时给出提示，Esc 关闭；切换目录自动清空。
+
+- Markdown 预览支持相对路径图片与链接：按当前文件所在目录解析，图片经官方 `fs/read` 带 location 头转 blob 预览，链接点击直接在工作区打开目标文件。
+- 支持角括号自动链接 `<https://…>`、加粗/斜体/删除线内嵌链接，以及 `[![badge](img)](href)` 这类嵌套图片；README 的徽章与截图可正常显示。
+
+- 修复 `ui.open_file` / 文件打开请求触发工作区无限重载：监听 `request` 的 effect 缺少 nonce 去重，`revealPath → load → setPath` 又反向触发自身，形成每秒数百次 `/api/fs/browse` + `/api/fs/read` 的循环，表现为标签页卡死、目录频闪、CPU 空耗。实测同一操作请求数从 1571 降到 3。
+- 目录点击、二次 `open_file` 均验证为个位数请求，稳定。
+- 工作区与会话目录强绑定：会话存在时，来自其他目录的 `ui.open_file` / `ui.open_workbench` 直接拒绝并提示，不再切换工作区目录，避免 chat 会话和文件面板串项目。
+
+### 运行时指令
+
+- `config/AGENTS.md` 新增「运行时契约」：UI 动作是否等待回执、文件/配置写入的副作用、删除与回收站生命周期、配置工作区每次新对话、权限阻塞、写入边界；功能地图同步为当前结构。
+- 语音播报策略从 `AGENTS.md` 移到 `skills/voice/RUNTIME.md`，`AGENTS.md` 末尾只保留按需引用。
 
 ## 2026-11-30
 
@@ -42,12 +161,13 @@
 - 文件 / 目录 hover 显示复制路径、发送给 AI；名称溢出跑马灯；按类型显示图标；「上一级」固定不随列表滚动。
 - 文件 / 目录 hover 新增下载：文件直接下载，目录在浏览器内打包为 zip（上限 200MB / 500 个文件）。
 - AI 修改文件后，工作区自动刷新当前预览与所在目录，不再需要手动点刷新。
+- AI 新建文件后，工作区自动打开该文件；修改已有文件仍只刷新，不抢当前预览。
 - 修复 Markdown 有序列表被嵌套项目打断后全部显示「1.」的问题；编号与缩进按源文档恢复。
 - 「专家 · 技能 · 连接器」拆分为侧栏三个入口「专家 / 技能 / 连接器」；每次进入都新建配置对话，不复用上一次会话；在任一入口发送消息后切到配置对话，顶部可返回对应列表。
 - 「专家」新增常驻「新建专家」卡片；点击打开表单（名称、描述、模式、角色说明），保存后写入 `config/agents/<id>.md` 并刷新列表，与技能/连接器创建方式一致。
 - 配置页搜索框保留在内容区顶部，随入口显示「搜索专家 / 搜索技能 / 搜索连接器」。
 - 配置页内容宽度改为与 chatbot 一致（`--content`），三个入口的列表与输入框左右对齐；侧栏文案「专家团」改为「专家」。
-- 删除当前会话后，工作目录选择重置为「选择项目」，不再保留已删除会话的工作目录。
+- 当前会话移入回收站后，工作目录选择重置为「选择项目」，不再保留已移除会话的工作目录。
 
 ### 修复
 
@@ -98,13 +218,24 @@
 - 实测 VITS-zh-hf-fanchen-C：187 个音色（F0 138–271Hz 确有差异）、16kHz、RTF 0.10–0.14；英文整词丢弃（纯英文≈0.14s 静音），且模型目录无 LICENSE，确认不作为产品选项。
 - 新增 `CHANGELOG.md` 与 `docs/MAINTENANCE.md`：变更登记、提交门禁、推送与打包约定。
 
+### 技能
+
+- 新增 `config/skills/voice`（用户可见名「语音播报」）：本地中文 TTS（CosyVoice2-0.5B），支持 `neutral / gentle / playful / stern / scold / boss` 语气与自定义情感指令。
+- 默认女性温柔音色（gentle）、语速 1.0；中性不再作为默认。
+- 提供 `setup.sh`（幂等安装，权重默认落 `<数据根>/tts`）、`say.sh`（生成并可选播放）、`remind.sh`（通知＋提示音＋播放）、`bench.sh`（RTF 与内存自检）。
+- 支持双档位：`full`（CosyVoice2-0.5B，默认）与 `small`（CosyVoice-300M-Instruct）；`setup.sh --profile full|small|both` 选择安装，下载时跳过 TensorRT 的 `*.zip` 与 `*.estimator*.onnx`。
+- 实测对比：full 5.3G / 6.15G 内存 / RTF 1.5–1.8；small 2.4G / 5.22G / RTF 2.2–2.6。small 主要省磁盘，内存仅省 0.9G。
+- 能力差异：克隆音色与情感指令的叠加（`inference_instruct2`）只有 full 档支持，small 档只能二选一。
+- 资产根从仓库临时目录迁到 `.data/tts`，不设环境变量即可直接使用。
+- 封装过程中固化的兼容处理：Python 3.12 缺 distutils 需 `setuptools<81` + `--no-build-isolation`；GitHub 子模块不可达时改用 PyPI `matcha-tts`。
+
 ### 配置
 
 - `compaction.buffer` 设为 `30%`（原默认 15%），上下文用到 70% 即自动压缩，并开启后台预摘要。
 
 ### 工程
 
-- 插件 `config/plugins/chengzi-ui` 改名为 `ui-commands`，插件 ID、RPC 命名空间、webapp 事件类型与回报地址同步更新。
+- 插件 `config/plugins/chengzi-ui` 改名为 `ui-commands`，插件 ID、RPC 命名空间、webapp 事件类型与回报地址同步更新；需重启 server 生效。
 - 远程仓库：`https://github.com/weizuxiao911/OrangeAI`，默认分支 `main`。
 - 最新验证：`bun run typecheck` 通过；`bun run test` 14 pass / 0 fail（含真实 PTY WebSocket 用例）；`bun run contract:check` 178 operations 通过。
 

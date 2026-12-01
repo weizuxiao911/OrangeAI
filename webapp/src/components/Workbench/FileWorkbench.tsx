@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, type JSX } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { api } from "../../services/api"
 import { Markdown, type MarkdownRendererProps } from "../Markdown"
 import { Mdx } from "../Chatbot/Mdx"
@@ -21,6 +21,8 @@ export interface FileRequest {
 
 export interface FileWorkbenchProps {
   readonly directory?: string | undefined
+  /** Case-insensitive filter for the current directory listing. */
+  readonly filter?: string | undefined
   readonly onSelectProject: () => void
   readonly onToast: (message: string) => void
   readonly onSendToChat?: ((path: string, directory?: string) => void) | undefined
@@ -30,6 +32,8 @@ export interface FileWorkbenchProps {
   readonly refreshNonce?: number | undefined
   /** Agent-changed absolute paths; a new nonce triggers a targeted refresh. */
   readonly changedPaths?: readonly string[] | undefined
+  /** Newly created file (absolute) to reveal after an agent write. */
+  readonly changedOpen?: string | undefined
   readonly changedNonce?: number | undefined
   /** Agent-driven file open request; a new nonce triggers a fresh open. */
   readonly request?: FileRequest | undefined
@@ -302,6 +306,12 @@ let cachedXLSX: typeof import("xlsx") | undefined
 export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [path, setPath] = createSignal("")
   const [entries, setEntries] = createSignal<readonly FileEntry[]>([])
+
+  const visibleEntries = createMemo(() => {
+    const needle = (props.filter ?? "").trim().toLowerCase()
+    if (needle.length === 0) return entries()
+    return entries().filter((entry) => entry.path.toLowerCase().includes(needle))
+  })
   const [loading, setLoading] = createSignal(false)
   const [error, setError] = createSignal("")
   const [selected, setSelected] = createSignal<FileEntry | null>(null)
@@ -599,6 +609,30 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       .map((file) => (file === root ? "" : file.slice(prefix.length)))
       .filter((file) => file.length > 0)
     if (locals.length === 0) return
+    const openTarget = props.changedOpen
+    if (openTarget !== undefined && mode() !== "edit") {
+      const local =
+        openTarget === root
+          ? ""
+          : openTarget.startsWith(prefix)
+            ? openTarget.slice(prefix.length)
+            : undefined
+      const parts = local?.split("/") ?? []
+      if (
+        local !== undefined &&
+        local.length > 0 &&
+        local !== selected()?.path &&
+        !parts.includes(".tmp") &&
+        !parts.includes("node_modules")
+      ) {
+        const parent = local.includes("/") ? local.slice(0, local.lastIndexOf("/")) : ""
+        const name = local.slice(parent.length > 0 ? parent.length + 1 : 0)
+        if (name.length > 0 && !name.includes("/")) {
+          void load(parent).then(() => openEntry({ path: name, type: "file" }))
+          return
+        }
+      }
+    }
     const currentPath = path()
     const current = selected()
     if (current?.type === "file" && locals.includes(current.path)) {
@@ -637,9 +671,35 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     await openEntry({ path: name, type: "file" })
   }
 
+  /** Directory of the markdown file being previewed, for relative links/images. */
+  const markdownBase = (): string | undefined => {
+    const directory = props.directory
+    if (!directory) return undefined
+    const relative = path()
+    return relative.length > 0 ? `${directory}/${relative}` : directory
+  }
+
+  /** Open a local markdown link target inside the workbench. */
+  const openMarkdownLink = (absolute: string): void => {
+    const directory = props.directory
+    if (!directory) return
+    const root = directory.endsWith("/") ? directory : `${directory}/`
+    if (!absolute.startsWith(root)) return
+    const relative = absolute.slice(root.length)
+    if (relative.length === 0) return
+    void revealPath(relative).catch((cause: unknown) =>
+      setPreviewError(cause instanceof Error ? cause.message : "打开链接失败"),
+    )
+  }
+
+  // `revealPath` mutates path/selected, which this effect also tracks. Without
+  // the nonce guard that round trip re-triggers the effect forever (frozen tab).
+  let lastFileRequestNonce = -1
   createEffect(() => {
     const request = props.request
     if (!request || request.nonce <= 0 || request.path.length === 0) return
+    if (request.nonce === lastFileRequestNonce) return
+    lastFileRequestNonce = request.nonce
     void revealPath(request.path).catch((cause: unknown) =>
       setPreviewError(cause instanceof Error ? cause.message : "打开文件失败"),
     )
@@ -873,7 +933,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         fallback={
           <div class="file-workbench__empty">
             <strong>先选择一个工作目录</strong>
-            <p>橙子只会在你选择的文件夹里读取和修改文件。</p>
+            <p>橙子AI只会在你选择的文件夹里读取和修改文件。</p>
             <button type="button" class="file-workbench__choose" onClick={props.onSelectProject}>
               选择文件夹
             </button>
@@ -901,7 +961,11 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                   when={entries().length > 0}
                   fallback={<div class="file-workbench__state">这个目录是空的</div>}
                 >
-                  <For each={entries()}>
+                  <Show
+                    when={visibleEntries().length > 0}
+                    fallback={<div class="file-workbench__state">没有匹配的文件或目录</div>}
+                  >
+                    <For each={visibleEntries()}>
                     {(entry) => (
                       <div class="file-workbench__row-shell">
                         <button
@@ -976,7 +1040,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                         </div>
                       </div>
                     )}
-                  </For>
+                    </For>
+                  </Show>
                 </Show>
               </Show>
             </Show>
@@ -1100,7 +1165,14 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                       </Show>
                       <Show when={kind() === "markdown"}>
                         <div class="file-workbench__markdown">
-                          <Markdown text={preview()} renderers={markdownRenderers} instant />
+                          <Markdown
+                            text={preview()}
+                            renderers={markdownRenderers}
+                            instant
+                            softBreaks={false}
+                            baseDirectory={markdownBase()}
+                            onOpenFile={openMarkdownLink}
+                          />
                         </div>
                       </Show>
                       <Show when={kind() === "mdx"}>

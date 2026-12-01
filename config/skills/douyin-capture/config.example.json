@@ -1,0 +1,15 @@
+{
+  "_comment": "可选。仅在用户走第三方 API / 口播 ASR 分支时复制为 config.json 并填写。敏感信息只存本地，不进日志。",
+  "api": {
+    "api_base": "https://your-parse-service.example.com",
+    "endpoint": "/api/parse",
+    "api_key": "",
+    "download_referer": "https://www.douyin.com/"
+  },
+  "asr": {
+    "api_base": "https://api.siliconflow.cn/v1/audio/transcriptions",
+    "endpoint": "",
+    "api_key": "",
+    "model": "SenseVoiceSmall"
+  }
+}

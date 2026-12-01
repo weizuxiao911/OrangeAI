@@ -1,4 +1,4 @@
-# desktop — 橙子 AI 桌面托盘壳
+# desktop — 橙子AI桌面托盘壳
 
 Tauri 托盘应用：常驻 macOS 菜单栏，拉起并守护内置 bun server（`:34096`），用系统浏览器打开工作台。
 
@@ -75,4 +75,4 @@ bash scripts/build-desktop.sh
 ## 相关
 
 - 主服务实现见 `../server/`，webapp 见 `../webapp/`。
-- 未改动任何 server 业务代码与 178 个 operation；通信边界仍是 HTTP/SSE + 官方插件 RPC。
+- 未改动任何 server 业务代码与 200 个 operation；通信边界仍是 HTTP/SSE + 官方插件 RPC。

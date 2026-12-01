@@ -144,3 +144,8 @@ export const modelRef = (
   providerID: model.providerID,
   ...(variant ? { variant } : {}),
 })
+
+/** Sentinel for the official "default" variant: no variant, model default settings. */
+export const DEFAULT_VARIANT = ""
+export const normalizeVariant = (variant: string | undefined): string | undefined =>
+  variant === DEFAULT_VARIANT || (variant?.length ?? 0) === 0 ? undefined : variant

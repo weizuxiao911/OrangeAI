@@ -183,6 +183,10 @@
   stroke-linecap: round;
 }
 
+.side-section__recycle {
+  margin-left: auto;
+}
+
 .side-section__refresh {
   height: 20px;
   padding: 0 2px;

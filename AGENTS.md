@@ -1,4 +1,4 @@
-# AGENTS.md — 橙子 AI 嵌入式服务协作规则
+# AGENTS.md — 橙子AI嵌入式服务协作规则
 
 本文件是项目级协作约束。与用户级 `~/.config/opencode/AGENTS.md` 冲突时，以用户级为准。
 
@@ -114,6 +114,7 @@ bun run contract:check
 4. 不把能从代码/文档/命令查到的事实拿去问用户。
 5. 对外输出先给结论，再给证据路径与命令输出。
 6. 每次用户可见改动更新 `CHANGELOG.md`；提交前跑门禁，维护约定见 `docs/MAINTENANCE.md`。
+7. 提问与交互以用户级 `~/.config/opencode/AGENTS.md` 为准：需要拍板时用 `question`，一次一问、正文不超过 100 字、选项写清后果。
 
 ## 9. 存储边界
 

@@ -17,9 +17,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>橙子 AI</string>
+  <string>橙子AI</string>
   <key>CFBundleDisplayName</key>
-  <string>橙子 AI</string>
+  <string>橙子AI</string>
   <key>CFBundleIdentifier</key>
   <string>ai.chengzi.desktop</string>
   <key>CFBundleVersion</key>
@@ -52,6 +52,7 @@ rsync -a \
   --exclude 'scripts' \
   "$ROOT/server" \
   "$ROOT/config" \
+  "$ROOT/versions" \
   "$ROOT/node_modules" \
   "$ROOT/package.json" \
   "$ROOT/bun.lock" \
@@ -98,7 +99,7 @@ if ! healthy; then
     BUN="$(command -v bun || true)"
   fi
   if [ -z "$BUN" ]; then
-    osascript -e 'display alert "橙子 AI 缺少运行环境" message "请重新安装橙子 AI。"' >/dev/null 2>&1 || true
+    osascript -e 'display alert "橙子AI缺少运行环境" message "请重新安装橙子AI。"' >/dev/null 2>&1 || true
     exit 1
   fi
   nohup "$BUN" "$RES/app/server/src/index.ts" >>"$LOG" 2>&1 &
@@ -109,7 +110,7 @@ if ! healthy; then
 fi
 
 if ! healthy; then
-  osascript -e "display alert \"橙子 AI 启动失败\" message \"请查看日志：$LOG\"" >/dev/null 2>&1 || true
+  osascript -e "display alert \"橙子AI启动失败\" message \"请查看日志：$LOG\"" >/dev/null 2>&1 || true
   exit 1
 fi
 

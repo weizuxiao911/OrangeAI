@@ -10,13 +10,15 @@ export const FILES_CHANGED_EVENT = "chengzi:files-changed"
 
 export interface FilesChangedDetail {
   readonly paths: readonly string[]
+  /** Newly created file to reveal in the workbench, when available. */
+  readonly open?: string
 }
 
-export const notifyFilesChanged = (paths: readonly string[]): void => {
+export const notifyFilesChanged = (paths: readonly string[], open?: string): void => {
   if (paths.length === 0) return
   window.dispatchEvent(
     new CustomEvent<FilesChangedDetail>(FILES_CHANGED_EVENT, {
-      detail: { paths },
+      detail: { paths, ...(open === undefined ? {} : { open }) },
     }),
   )
 }

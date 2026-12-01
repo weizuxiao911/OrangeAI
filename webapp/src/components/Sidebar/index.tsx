@@ -9,7 +9,7 @@ import {
 import { isSessionUnread, subscribeSessionUnread } from "../../services/sessionUnread"
 import "./Sidebar.css"
 
-export type SidebarPanel = "chat" | "tasks" | "experts" | "skills" | "connectors"
+export type SidebarPanel = "chat" | "tasks" | "experts" | "skills" | "plugins" | "connectors"
 
 const startHoverMarquee = (label: HTMLSpanElement): void => {
   const text = label.querySelector<HTMLElement>(".hover-marquee-text")
@@ -56,6 +56,7 @@ interface SidebarProps {
   readonly onRenameProject: (project: SidebarProject, name: string) => Promise<void>
   readonly onUnpinProject: (project: SidebarProject) => Promise<void>
   readonly onManageProjects: () => void
+  readonly onOpenRecycleBin: () => void
   readonly onOpenSession: (session: SessionInfo) => void
   readonly onRenameSession: (session: SessionInfo, title: string) => Promise<void>
   readonly onDeleteSession: (session: SessionInfo) => Promise<void>
@@ -108,18 +109,20 @@ const NewChatIcon = () => (
   </svg>
 )
 
+const TasksIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12.5" r="7.6" />
+    <path d="M12 8.4v4.3l2.9 1.7" />
+    <path d="M9.4 3.2h5.2" />
+  </svg>
+)
+
 const ExpertsIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <circle cx="9" cy="8.5" r="3" />
     <path d="M3.5 19c.4-3 2.4-4.7 5.5-4.7s5.1 1.7 5.5 4.7" />
     <circle cx="17.2" cy="9.4" r="2.2" />
     <path d="M15.9 14.3c2.5.2 4 1.6 4.4 4" />
-  </svg>
-)
-
-const SkillsIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M12 3.5 14 9l5.5 2-5.5 2-2 5.5-2-5.5L4.5 11 10 9Z" />
   </svg>
 )
 
@@ -518,8 +521,8 @@ const SidebarSessionRow = (props: {
                 <button
                   type="button"
                   class="side-icon"
-                  aria-label="删除会话"
-                  title="删除会话"
+                  aria-label="移入回收站"
+                  title="移入回收站"
                   onClick={() => setDeleting(true)}
                 >
                   <TrashIcon />
@@ -533,7 +536,7 @@ const SidebarSessionRow = (props: {
               disabled={saving()}
               onClick={() => void confirmDelete()}
             >
-              删除
+              移入回收站
             </button>
             <button
               type="button"
@@ -588,23 +591,28 @@ export const Sidebar = (props: SidebarProps) => {
 
   const sessions = createMemo(() => {
     const needle = recentQuery().trim().toLowerCase()
+    metaTick()
     return [...props.sessions]
       .filter((session) => session.parentID === undefined)
-      // The task center owns a dedicated manager session; it is reached from
-      // the 定时任务 entry, not from the recent conversation list.
-      .filter((session) => session.agent !== "任务管理")
       .filter((session) => {
         if (needle.length === 0) return true
         return `${session.title ?? ""} ${session.agent ?? ""}`.toLowerCase().includes(needle)
       })
-      .sort((left, right) => (right.time.updated ?? 0) - (left.time.updated ?? 0))
+      .sort((left, right) => {
+        // 进行中 / 待确认的会话始终置顶，避免被 30 条上限截掉后徽标与列表对不上。
+        const a = sessionStatusOf(left.id) === null ? 0 : 1
+        const b = sessionStatusOf(right.id) === null ? 0 : 1
+        if (a !== b) return b - a
+        return (right.time.updated ?? 0) - (left.time.updated ?? 0)
+      })
       .slice(0, 30)
   })
 
   /** Sessions the user needs to know about right now, even when not open. */
   const runningSessions = createMemo(() => {
     metaTick()
-    return props.sessions.filter((session) => {
+    // 只统计可见列表里的会话，保证徽标数字与列表标记一致。
+    return sessions().filter((session) => {
       const status = sessionStatusOf(session.id)
       return status === "working" || status === "asking"
     })
@@ -637,29 +645,33 @@ export const Sidebar = (props: SidebarProps) => {
         <button
           type="button"
           class="side-nav__item"
-          classList={{ "is-active": panelActive("experts") }}
+          classList={{ "is-active": panelActive("tasks") }}
+          onClick={() => props.onSelectPanel("tasks")}
+        >
+          <TasksIcon />
+          <span>定时任务</span>
+        </button>
+        <button
+          type="button"
+          class="side-nav__item"
+          classList={{
+            "is-active": panelActive("experts") || panelActive("skills"),
+          }}
           onClick={() => props.onSelectPanel("experts")}
         >
           <ExpertsIcon />
-          <span>专家</span>
+          <span>专家·技能</span>
         </button>
         <button
           type="button"
           class="side-nav__item"
-          classList={{ "is-active": panelActive("skills") }}
-          onClick={() => props.onSelectPanel("skills")}
-        >
-          <SkillsIcon />
-          <span>技能</span>
-        </button>
-        <button
-          type="button"
-          class="side-nav__item"
-          classList={{ "is-active": panelActive("connectors") }}
-          onClick={() => props.onSelectPanel("connectors")}
+          classList={{
+            "is-active": panelActive("plugins") || panelActive("connectors"),
+          }}
+          onClick={() => props.onSelectPanel("plugins")}
         >
           <ConnectorsIcon />
-          <span>连接器</span>
+          <span>插件·连接器</span>
         </button>
       </nav>
 
@@ -740,6 +752,15 @@ export const Sidebar = (props: SidebarProps) => {
               {runningLabel()}
             </span>
           </Show>
+          <button
+            type="button"
+            class="side-section__refresh side-section__recycle"
+            aria-label="打开回收站"
+            title="回收站"
+            onClick={props.onOpenRecycleBin}
+          >
+            回收站
+          </button>
         </header>
         <SideSearch
           value={recentQuery()}
