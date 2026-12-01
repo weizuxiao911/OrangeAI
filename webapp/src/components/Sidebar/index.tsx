@@ -599,9 +599,6 @@ export const Sidebar = (props: SidebarProps) => {
     const needle = recentQuery().trim().toLowerCase()
     return [...props.sessions]
       .filter((session) => session.parentID === undefined)
-      // The task center owns a dedicated manager session; it is reached from
-      // the 定时任务 entry, not from the recent conversation list.
-      .filter((session) => session.agent !== "任务管理")
       .filter((session) => {
         if (needle.length === 0) return true
         return `${session.title ?? ""} ${session.agent ?? ""}`.toLowerCase().includes(needle)
