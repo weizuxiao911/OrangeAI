@@ -16,6 +16,11 @@
 - 新增 `.github/workflows/release.yml`：`v*` tag 触发 macOS 构建并上传 dmg / app.zip 到 GitHub Release。
 - 新增 `docs/assets/screenshot-workbench.png` 作为 README 截图。
 
+### 运行时指令
+
+- `config/AGENTS.md` 对齐用户级 `~/.config/opencode/AGENTS.md` 的交互协议：需要拍板一律用 `question`，禁止纯文本抛决策；补充「直接做 / 必须先问」清单、question 自包含与不超过 100 字、一次一问、选项写后果、推荐首位、不重复问、先问后做等规则与反模式。
+- 根 `AGENTS.md` 增加一条：提问与交互以用户级规则为准。
+
 ### 界面
 
 - 产品名统一为「橙子AI」：侧栏品牌文字、浏览器标题、空态文案，以及 README、设计文档、配置专家提示词、安装脚本中的「橙子 AI」全部统一（变更记录保留原文）。
