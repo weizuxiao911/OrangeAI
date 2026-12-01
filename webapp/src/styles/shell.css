@@ -81,6 +81,43 @@
   gap: 4px;
   flex: none;
 }
+.topbar__search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: min(260px, 26vw);
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.58);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86);
+  color: var(--fg-faint);
+}
+.topbar__search svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+.topbar__search input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 12px;
+  outline: none;
+}
+.topbar__search input::placeholder {
+  color: var(--fg-faint);
+}
+@media (max-width: 720px) {
+  .topbar__search {
+    display: none;
+  }
+}
 .topbar__task-new {
   display: inline-flex;
   align-items: center;

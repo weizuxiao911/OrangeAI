@@ -14,7 +14,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  width: min(100%, 1200px);
+  width: min(100%, var(--content));
   margin: 0 auto;
   padding: 4px 0 16px;
 }
@@ -148,7 +148,7 @@
 }
 
 .capabilities__body {
-  width: min(100%, 1200px);
+  width: min(100%, var(--content));
   margin: 0 auto;
   animation: cap-body-in 0.22s ease-out;
 }

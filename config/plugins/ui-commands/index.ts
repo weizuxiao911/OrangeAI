@@ -188,7 +188,7 @@ export default Plugin.define({
       editor.add({
         name: "create_project",
         description:
-          "创建项目并加入左侧栏「项目」列表。directory 省略时在项目根目录下自动建一个新项目目录；指定时用该目录作为项目目录。成功返回项目 id 与路径。",
+          "创建项目（不会自动加入左侧栏收藏）。directory 省略时在项目根目录下自动建一个新项目目录；指定时用该目录作为项目目录。成功返回项目 id 与路径。",
         input: {
           type: "object",
           properties: {
@@ -233,8 +233,9 @@ export default Plugin.define({
           }
           return {
             content:
-              `已创建项目「${String(result.name ?? result.directory ?? "")}」` +
-              `并加入左侧栏：${String(result.directory ?? "")}（id: ${String(result.projectID ?? "")}）`,
+              `已创建项目「${String(result.name ?? result.directory ?? "")}」：` +
+              `${String(result.directory ?? "")}（id: ${String(result.projectID ?? "")}）。` +
+              `项目默认不收藏，用户可在左侧「项目 → 管理」中加入。`,
           }
         },
       })
