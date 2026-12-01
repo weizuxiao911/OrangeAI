@@ -12,6 +12,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::fs::{self, OpenOptions};
+use fs2::FileExt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -152,12 +153,14 @@ fn ensure_runtime_extracted() -> Option<PathBuf> {
     let _ = fs::create_dir_all(&target);
     if ready {
         log("runtime 指纹变化，重新解压");
-        // 先清掉旧 runtime 再解压，避免残留文件
-        let _ = fs::remove_dir_all(target.join("app"));
-        let _ = fs::remove_dir_all(target.join("runtime"));
     } else {
         log(&format!("首次启动：解压 runtime 到 {}", target.display()));
     }
+    // 无论是否曾经 ready，解压前都清空目标，避免上次解压失败留下的残缺文件
+    // 让 ready 判断误判为就绪（这会导致缺 @opencode/client 等依赖）。
+    let _ = fs::remove_dir_all(target.join("app"));
+    let _ = fs::remove_dir_all(target.join("runtime"));
+    let _ = fs::remove_file(&marker);
     let status = Command::new("tar")
         .arg("-xf")
         .arg(&archive)
@@ -171,10 +174,16 @@ fn ensure_runtime_extracted() -> Option<PathBuf> {
         }
         Ok(s) => {
             log(&format!("runtime 解压失败（退出码 {s})"));
+            let _ = fs::remove_dir_all(target.join("app"));
+            let _ = fs::remove_dir_all(target.join("runtime"));
+            let _ = fs::remove_file(&marker);
             None
         }
         Err(error) => {
             log(&format!("runtime 解压失败：{error}"));
+            let _ = fs::remove_dir_all(target.join("app"));
+            let _ = fs::remove_dir_all(target.join("runtime"));
+            let _ = fs::remove_file(&marker);
             None
         }
     }
@@ -588,12 +597,31 @@ fn run_tray_helper() {
         .expect("托盘 helper 运行失败");
 }
 
+/// 单实例锁：持有数据目录下的 shell.lock 独占锁，已有实例在时新实例直接退出。
+/// 避免多个壳并发解压 runtime.tar（会互相冲突导致解压失败、依赖不全）和推送冲突的托盘状态。
+fn acquire_single_instance_lock() -> std::io::Result<std::fs::File> {
+    let dir = data_dir().unwrap_or_else(|| PathBuf::from("/tmp/chengzi-ai"));
+    fs::create_dir_all(&dir)?;
+    let file = OpenOptions::new().create(true).write(true).open(dir.join("shell.lock"))?;
+    file.try_lock_exclusive()?;
+    Ok(file)
+}
+
 fn main() {
     // 托盘 helper 模式：只画托盘
     if std::env::args().any(|arg| arg == "--tray-helper") {
         run_tray_helper();
         return;
     }
+
+    // 已有实例在运行则直接退出（_lock 随进程生命周期持有）
+    let _lock = match acquire_single_instance_lock() {
+        Ok(lock) => lock,
+        Err(_) => {
+            eprintln!("[chengzi-shell] 另一个实例已在运行，本次启动退出");
+            return;
+        }
+    };
 
     tauri::Builder::default()
         .setup(|app| {
