@@ -1485,36 +1485,47 @@ export const Chatbot = (props: ChatbotProps) => {
     setConfigPanelOpen(true)
   }
 
-  /** 进入配置页：新建配置会话，默认显示对话，列表按需展开。 */
+  /** 配置页空白态：只保留预设（目录/专家/面板），不建会话，发消息时才建。 */
+  const resetToConfigPreset = (section: ConfigSection, root: string | null): void => {
+    newSession()
+    setActivePanel(section)
+    setSelectedAgent(agents().find((item) => item.id === CONFIG_AGENT) ?? CONFIG_AGENT_CHOICE)
+    setApiDirectory(root ?? undefined)
+    writeConfigURL(section)
+  }
+
+  /** 进入配置入口：只设置预设，会话按落地目录恢复；不主动建会话。 */
   const enterConfig = async (section: ConfigSection = "experts"): Promise<void> => {
     const current = session()
     if (current && current.agent !== CONFIG_AGENT) dailySessionSnapshot = current
     setConfigPanelOpen(false)
     closeWorkbench()
     setCapabilityQuery("")
-    setActivePanel(section)
-    setDraft("")
     setSelectedProject(null)
     setSelectedAgent(agents().find((item) => item.id === CONFIG_AGENT) ?? CONFIG_AGENT_CHOICE)
-    try {
-      const { configRoot } = await loadRuntimeInfo()
-      if (!configRoot) {
-        toast("没有拿到应用配置根目录，请重启应用")
-        return
+    let root = configRoot()
+    if (!root) {
+      try {
+        root = (await loadRuntimeInfo()).configRoot
+      } catch {
+        root = null
       }
-      setApiDirectory(configRoot)
-      const target = await api.createSession({
-        title: CONFIG_TITLE[section],
-        agent: CONFIG_AGENT,
-        location: { directory: configRoot },
-      })
-      await openSession(target, { writeURL: false })
-      setDraft("")
-      setActivePanel(section)
-      writeConfigURL(section)
-    } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "配置会话初始化失败")
     }
+    if (!root) {
+      toast("没有拿到应用配置根目录，请重启应用")
+      return
+    }
+    setApiDirectory(root)
+    setActivePanel(section)
+    // 落地路径下的会话：恢复该目录最近一条；没有则留空白，发消息时再建。
+    const existing = configSessions().find((info) => sessionDirectory(info) === root)
+    if (existing) {
+      await openSession(existing, { writeURL: false })
+      setActivePanel(section)
+    } else {
+      resetToConfigPreset(section, root)
+    }
+    writeConfigURL(section)
   }
 
   /** 离开配置页：恢复进入前的日常会话。 */
@@ -2081,9 +2092,20 @@ export const Chatbot = (props: ChatbotProps) => {
     if (!existing) {
       let workspaceChoice = selectedProject()
       if (!workspaceChoice) {
-        // 未显式选项目时，沿用既有规则：在项目根目录下自动建一个 ws-* 子目录，
-        // 让每次「新对话」有独立工作目录，而不是把文件直接写进根目录。
-        workspaceChoice = await createAutoWorkspace()
+        const configDir = isConfigSection(activePanel()) ? configRoot() : null
+        if (configDir) {
+          // 配置入口的落地目录固定为配置根，不建 ws-* 子目录。
+          workspaceChoice = {
+            id: `local:${configDir}`,
+            canonical: configDir,
+            label: "应用配置",
+            created: Date.now(),
+            updated: Date.now(),
+          }
+        } else {
+          // 未显式选项目时，沿用既有规则：在项目根目录下自动建一个 ws-* 子目录。
+          workspaceChoice = await createAutoWorkspace()
+        }
         setSelectedProject(workspaceChoice)
       }
       setApiDirectory(workspaceChoice.canonical)
@@ -3795,7 +3817,9 @@ export const Chatbot = (props: ChatbotProps) => {
                 class="topbar__workbench-toggle"
                 aria-label="新会话"
                 title="新的配置会话（沿用配置管理专家与配置目录）"
-                onClick={() => void enterConfig(activePanel() as ConfigSection)}
+                onClick={() =>
+                  resetToConfigPreset(activePanel() as ConfigSection, configRoot())
+                }
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 4.2a7.8 7.8 0 1 1-4.2 14.37L4.2 19.8l1.2-3.62A7.8 7.8 0 0 1 12 4.2Z" />
