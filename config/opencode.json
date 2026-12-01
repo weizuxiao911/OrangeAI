@@ -3,6 +3,12 @@
   "model": "opencode-go/deepseek-v4.1-flash",
   "default_agent": "AI助手",
   "plugins": ["./plugins/ui-commands"],
+  "compaction": {
+    "auto": true,
+    "buffer": "30%",
+    "keep": 15000,
+    "background": true
+  },
   "agents": {
     "build": {
       "disabled": true
