@@ -8,7 +8,7 @@
  */
 
 const SESSION_PATH = /^\/(ses_[^/]+)\/?$/
-const CONFIG_PATH = /^\/config(?:\/(experts|skills|connectors))?\/?$/
+const CONFIG_PATH = /^\/config(?:\/(experts|skills|plugins|connectors))?\/?$/
 const TASKS_PATH = /^\/tasks\/?$/
 const WORKBENCH_HASH = "#workbench"
 
@@ -65,7 +65,7 @@ export const writeWorkbenchHash = (open: boolean): void => {
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${hash}`)
 }
 
-export type ConfigSection = "experts" | "skills" | "connectors"
+export type ConfigSection = "experts" | "skills" | "plugins" | "connectors"
 
 /** Config workspace section encoded in the URL; `/config` defaults to experts. */
 export const configSectionFromLocation = (): ConfigSection | undefined => {

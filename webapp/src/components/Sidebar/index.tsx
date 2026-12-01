@@ -9,7 +9,7 @@ import {
 import { isSessionUnread, subscribeSessionUnread } from "../../services/sessionUnread"
 import "./Sidebar.css"
 
-export type SidebarPanel = "chat" | "tasks" | "experts" | "skills" | "connectors"
+export type SidebarPanel = "chat" | "tasks" | "experts" | "skills" | "plugins" | "connectors"
 
 const startHoverMarquee = (label: HTMLSpanElement): void => {
   const text = label.querySelector<HTMLElement>(".hover-marquee-text")
@@ -123,12 +123,6 @@ const ExpertsIcon = () => (
     <path d="M3.5 19c.4-3 2.4-4.7 5.5-4.7s5.1 1.7 5.5 4.7" />
     <circle cx="17.2" cy="9.4" r="2.2" />
     <path d="M15.9 14.3c2.5.2 4 1.6 4.4 4" />
-  </svg>
-)
-
-const SkillsIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M12 3.5 14 9l5.5 2-5.5 2-2 5.5-2-5.5L4.5 11 10 9Z" />
   </svg>
 )
 
@@ -652,29 +646,24 @@ export const Sidebar = (props: SidebarProps) => {
         <button
           type="button"
           class="side-nav__item"
-          classList={{ "is-active": panelActive("experts") }}
+          classList={{
+            "is-active": panelActive("experts") || panelActive("skills"),
+          }}
           onClick={() => props.onSelectPanel("experts")}
         >
           <ExpertsIcon />
-          <span>专家</span>
+          <span>专家·技能</span>
         </button>
         <button
           type="button"
           class="side-nav__item"
-          classList={{ "is-active": panelActive("skills") }}
-          onClick={() => props.onSelectPanel("skills")}
-        >
-          <SkillsIcon />
-          <span>技能</span>
-        </button>
-        <button
-          type="button"
-          class="side-nav__item"
-          classList={{ "is-active": panelActive("connectors") }}
-          onClick={() => props.onSelectPanel("connectors")}
+          classList={{
+            "is-active": panelActive("plugins") || panelActive("connectors"),
+          }}
+          onClick={() => props.onSelectPanel("plugins")}
         >
           <ConnectorsIcon />
-          <span>连接器</span>
+          <span>插件·连接器</span>
         </button>
       </nav>
 

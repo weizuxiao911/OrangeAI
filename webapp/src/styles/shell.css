@@ -886,3 +886,36 @@
   }
   .boot { transition-duration: 220ms; }
 }
+
+/* 配置入口：顶栏 tab */
+.topbar__config-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(120, 80, 40, 0.05);
+}
+
+.topbar__config-tab {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 550;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
+}
+
+.topbar__config-tab:hover {
+  color: var(--fg);
+}
+
+.topbar__config-tab.is-active {
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--fg);
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgba(90, 55, 20, 0.08);
+}

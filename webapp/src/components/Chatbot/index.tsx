@@ -15,7 +15,6 @@ import { Chat, openImagePreview } from "./Chat"
 import { Mdx } from "./Mdx"
 import { ChoiceModal, type ChoiceItem } from "./ChoiceModal"
 import { AgentModal } from "./AgentModal"
-import { Capabilities } from "../Capabilities"
 import { DynamicRequests } from "./DynamicRequests"
 import { ModelPicker, ProviderLogo } from "./ModelPicker"
 import { SessionHistory } from "../SessionHistory"
@@ -24,6 +23,8 @@ import { SettingsModal } from "../SettingsModal"
 import { Sidebar, type SidebarPanel, type SidebarProject } from "../Sidebar"
 import { SessionViewSwitcher } from "../SessionViewSwitcher"
 import { Workbench } from "../Workbench"
+import { ConfigPanel } from "../ConfigCenter/ConfigPanel"
+import { ConfigWelcome } from "../ConfigCenter/ConfigWelcome"
 import { TaskWelcome } from "../TaskCenter/TaskWelcome"
 import { Welcome } from "../Welcome"
 import { PanelHost } from "../PanelHost"
@@ -69,11 +70,12 @@ const CONFIG_AGENT = "配置管理"
 const CONFIG_TITLE = "应用配置管理"
 
 const isConfigSection = (panel: string): panel is ConfigSection =>
-  panel === "experts" || panel === "skills" || panel === "connectors"
+  panel === "experts" || panel === "skills" || panel === "plugins" || panel === "connectors"
 
 const CONFIG_SECTION_LABEL: Record<ConfigSection, string> = {
   experts: "专家",
   skills: "技能",
+  plugins: "插件",
   connectors: "连接器",
 }
 /** 内置用途的 agent（SDK 自带 + 应用预置），不给用户在「召唤专家」里选择：
@@ -83,6 +85,12 @@ const CONFIG_SECTION_LABEL: Record<ConfigSection, string> = {
 const SDK_BUILTIN_AGENTS = new Set([
   "general", "explore", "compaction", "title", "summary", "build", "plan",
 ])
+
+const AGENT_ORDER = ["AI助手", "任务管理", "配置管理", "任务执行"]
+const agentRank = (id: string): number => {
+  const index = AGENT_ORDER.indexOf(id)
+  return index === -1 ? AGENT_ORDER.length : index
+}
 import {
   loadCatalog,
   modelName,
@@ -437,7 +445,6 @@ export const Chatbot = (props: ChatbotProps) => {
   const [projectOpen, setProjectOpen] = createSignal(false)
   const [projectsManagerOpen, setProjectsManagerOpen] = createSignal(false)
   const [activePanel, setActivePanel] = createSignal<SidebarPanel>("chat")
-  const [configChatOpen, setConfigChatOpen] = createSignal(false)
   const [capabilityQuery, setCapabilityQuery] = createSignal("")
   const [agentOpen, setAgentOpen] = createSignal(false)
   const [variantOpen, setVariantOpen] = createSignal(false)
@@ -479,6 +486,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const [sessions, setSessions] = createSignal<readonly SessionInfo[]>([])
   const [sessionsLoading, setSessionsLoading] = createSignal(false)
   const [taskPreset, setTaskPreset] = createSignal<TaskCenterPreset | null>(null)
+  const [configPanelOpen, setConfigPanelOpen] = createSignal(false)
   const [children, setChildren] = createSignal<readonly SessionInfo[]>([])
   const [statusTick, setStatusTick] = createSignal(0)
   // Run clocks are keyed by session id. A single global timestamp made a newly
@@ -680,6 +688,34 @@ export const Chatbot = (props: ChatbotProps) => {
     setWorkbenchOpen(false)
     writeWorkbenchHash(false)
     setSidebarOpen(sidebarBeforeWorkbench)
+  }
+
+  /** 在右侧工作区打开配置文件或目录。 */
+  const openConfigPath = (relative: string): void => {
+    void (async () => {
+      const { configRoot } = await loadRuntimeInfo()
+      if (!configRoot) {
+        toast("没有拿到应用配置根目录，请重启应用")
+        return
+      }
+      setWorkbenchDirectory(configRoot)
+      setConfigPanelOpen(false)
+      showWorkbench()
+      if (relative.length > 0) setFileRequest({ path: relative, nonce: Date.now() })
+    })()
+  }
+
+  const openConfigPlugin = (pluginID: string): void => {
+    void (async () => {
+      const { configRoot } = await loadRuntimeInfo()
+      if (!configRoot) {
+        toast("没有拿到应用配置根目录，请重启应用")
+        return
+      }
+      setWorkbenchDirectory(`${configRoot}/plugins/${pluginID}`)
+      setConfigPanelOpen(false)
+      showWorkbench()
+    })()
   }
 
   // Agent-driven UI actions, dispatched from official `rpc.ui-commands.command`
@@ -953,7 +989,6 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     setSelectedAgent(agent)
     savePreference(AGENT_STORAGE_KEY, agent.id)
-    setConfigChatOpen(false)
     setActivePanel("chat")
     newSession()
   }
@@ -1099,12 +1134,18 @@ export const Chatbot = (props: ChatbotProps) => {
       const visible = list.filter(
         (agent) => !agent.hidden && !SDK_BUILTIN_AGENTS.has(agent.id),
       )
-      const mapped = visible.map((agent) => ({
-        id: agent.id,
-        name: agent.name,
-        ...(agent.description ? { description: agent.description } : {}),
-        mode: agent.mode,
-      }))
+      const mapped = visible
+        .map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          ...(agent.description ? { description: agent.description } : {}),
+          mode: agent.mode,
+        }))
+        .sort(
+          (left, right) =>
+            agentRank(left.id) - agentRank(right.id) ||
+            left.name.localeCompare(right.name, "zh-CN"),
+        )
       setAgents(mapped)
       const primary = mapped.filter(
         (agent) => agent.mode === "primary" || agent.mode === "all",
@@ -1268,7 +1309,7 @@ export const Chatbot = (props: ChatbotProps) => {
 
   const openSession = async (info: SessionInfo, options?: { readonly writeURL?: boolean }) => {
     const previousSessionID = session()?.id
-    setConfigChatOpen(false)
+    setConfigPanelOpen(false)
     // URL/session switch must not carry a previously open picker into the next chat.
     setMentionOpen(false)
     setMentionQuery("")
@@ -1353,30 +1394,56 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
-  /** 进入配置页：保存日常会话，切到配置专用会话（配置管理 agent + configRoot 目录）。 */
+  const CONFIG_AGENT_CHOICE: AgentChoice = { id: CONFIG_AGENT, name: CONFIG_AGENT, mode: "primary" }
+
+  const configTabs = (
+    section: ConfigSection,
+  ): readonly { readonly section: ConfigSection; readonly label: string }[] =>
+    section === "experts" || section === "skills"
+      ? [
+          { section: "experts", label: "专家" },
+          { section: "skills", label: "技能" },
+        ]
+      : [
+          { section: "plugins", label: "插件" },
+          { section: "connectors", label: "连接器" },
+        ]
+
+  /** 同组 tab 切换：只换管理面板与 URL，不新建会话。 */
+  const switchConfigSection = (section: ConfigSection): void => {
+    if (activePanel() === section) return
+    setCapabilityQuery("")
+    setActivePanel(section)
+    writeConfigURL(section)
+  }
+
+  const toggleConfigPanel = (): void => {
+    if (configPanelOpen()) {
+      setConfigPanelOpen(false)
+      return
+    }
+    closeWorkbench()
+    setConfigPanelOpen(true)
+  }
+
+  /** 进入配置页：新建配置会话，默认显示对话，列表按需展开。 */
   const enterConfig = async (section: ConfigSection = "experts"): Promise<void> => {
     const current = session()
     if (current && current.agent !== CONFIG_AGENT) dailySessionSnapshot = current
-    // 已经在该 section：只收起对话，回到列表，不新建会话。
-    if (current?.agent === CONFIG_AGENT && activePanel() === section) {
-      setConfigChatOpen(false)
-      setCapabilityQuery("")
-      writeConfigURL(section)
-      return
-    }
-    setConfigChatOpen(false)
+    setConfigPanelOpen(false)
+    closeWorkbench()
     setCapabilityQuery("")
     setActivePanel(section)
-    // 每次从其他入口进入配置工作区都开一段新对话，不复用上一次的配置会话。
     setDraft("")
-    const configAgent = agents().find((item) => item.id === CONFIG_AGENT)
-    if (configAgent) setSelectedAgent(configAgent)
+    setSelectedProject(null)
+    setSelectedAgent(agents().find((item) => item.id === CONFIG_AGENT) ?? CONFIG_AGENT_CHOICE)
     try {
       const { configRoot } = await loadRuntimeInfo()
       if (!configRoot) {
         toast("没有拿到应用配置根目录，请重启应用")
         return
       }
+      setApiDirectory(configRoot)
       const target = await api.createSession({
         title: CONFIG_TITLE,
         agent: CONFIG_AGENT,
@@ -1395,7 +1462,6 @@ export const Chatbot = (props: ChatbotProps) => {
   const leaveConfig = (): void => {
     const daily = dailySessionSnapshot
     dailySessionSnapshot = null
-    setConfigChatOpen(false)
     setDraft("")
     if (daily) void openSession(daily)
     else newSession()
@@ -2205,7 +2271,6 @@ export const Chatbot = (props: ChatbotProps) => {
       return null
     })
     if (!current) return
-    if (isConfigSection(activePanel())) setConfigChatOpen(true)
 
     const attached = attachments()
     const files = attached.map((file) => ({
@@ -2313,6 +2378,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const newSession = () => {
+    setConfigPanelOpen(false)
     const agent = selectedAgent()
     if (
       agent &&
@@ -2399,7 +2465,6 @@ export const Chatbot = (props: ChatbotProps) => {
     // 发送时若仍未选项目，ensureSession 会在项目根目录下自动新建 ws-* 子目录。
     setSelectedProject(null)
     savePreference(PROJECT_STORAGE_KEY, null)
-    setConfigChatOpen(false)
     setActivePanel("chat")
     newSession()
     void reloadProjectConfig(undefined, true)
@@ -3535,7 +3600,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   openTaskCenter()
                   return
                 }
-                if (panel === "experts" || panel === "skills" || panel === "connectors") {
+                if (panel === "experts" || panel === "skills" || panel === "plugins" || panel === "connectors") {
                   void enterConfig(panel)
                   return
                 }
@@ -3582,15 +3647,33 @@ export const Chatbot = (props: ChatbotProps) => {
               when={titleEditing()}
               fallback={
                 <>
-                  <strong class="topbar__title">
-                    {activePanel() === "tasks"
-                      ? "定时任务"
-                      : isConfigSection(activePanel())
-                        ? configChatOpen()
-                          ? `${CONFIG_SECTION_LABEL[activePanel() as ConfigSection]} · 对话`
-                          : CONFIG_SECTION_LABEL[activePanel() as ConfigSection]
-                        : session()?.title || "开始对话"}
-                  </strong>
+                  <Show
+                    when={isConfigSection(activePanel())}
+                    fallback={
+                      <strong class="topbar__title">
+                        {activePanel() === "tasks"
+                          ? "定时任务"
+                          : session()?.title || "开始对话"}
+                      </strong>
+                    }
+                  >
+                    <div class="topbar__config-tabs" role="tablist">
+                      <For each={configTabs(activePanel() as ConfigSection)}>
+                        {(tab) => (
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activePanel() === tab.section}
+                            class="topbar__config-tab"
+                            classList={{ "is-active": activePanel() === tab.section }}
+                            onClick={() => switchConfigSection(tab.section)}
+                          >
+                            {tab.label}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
                   <Show when={session() && activePanel() === "chat"}>
                     <button
                       class="topbar__edit"
@@ -3626,7 +3709,13 @@ export const Chatbot = (props: ChatbotProps) => {
             {renderSessionViewSwitcher()}
           </div>
           <div class="topbar__right">
-          <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
+          <Show
+            when={
+              activePanel() === "chat" ||
+              activePanel() === "tasks" ||
+              isConfigSection(activePanel())
+            }
+          >
             <Show when={activePanel() === "tasks"}>
               <button
                 type="button"
@@ -3667,6 +3756,25 @@ export const Chatbot = (props: ChatbotProps) => {
                 </svg>
               </button>
             </Show>
+            <Show when={isConfigSection(activePanel())}>
+              <button
+                type="button"
+                class="topbar__workbench-toggle"
+                classList={{ "is-active": configPanelOpen() }}
+                aria-label={configPanelOpen() ? "收起管理面板" : "打开管理面板"}
+                aria-pressed={configPanelOpen()}
+                title={configPanelOpen() ? "收起管理面板" : "打开管理面板"}
+                onClick={toggleConfigPanel}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 6h11M9 12h11M9 18h11" />
+                  <circle cx="4.6" cy="6" r="1.3" />
+                  <circle cx="4.6" cy="12" r="1.3" />
+                  <circle cx="4.6" cy="18" r="1.3" />
+                </svg>
+              </button>
+            </Show>
+            <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
             <button
               type="button"
               class="topbar__workbench-toggle"
@@ -3682,6 +3790,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 <path d="M7.5 9h4.5M7.5 12h4.5M7.5 15h3" />
               </svg>
             </button>
+            </Show>
           </Show>
           </div>
         </header>
@@ -3691,45 +3800,15 @@ export const Chatbot = (props: ChatbotProps) => {
           when={
             activePanel() === "chat" ||
             activePanel() === "tasks" ||
-            (isConfigSection(activePanel()) && configChatOpen())
+            isConfigSection(activePanel())
           }
           fallback={
-            <Show
-              when={isConfigSection(activePanel())}
-              fallback={
-                <div class="chat-scroll">
-                  <PanelHost panel={activePanel() as Exclude<SidebarPanel, "chat">} />
-                </div>
-              }
-            >
-              <Capabilities
-                section={activePanel() as ConfigSection}
-                query={capabilityQuery()}
-                onQuery={setCapabilityQuery}
-                agents={agents()}
-                onRefreshAgents={refreshAgents}
-                onSummon={summonAgent}
-                onToast={toast}
-              />
-            </Show>
+            <div class="chat-scroll">
+              <PanelHost panel={activePanel() as Exclude<SidebarPanel, "chat">} />
+            </div>
           }
         >
           <div class="chat-pane">
-          <Show when={isConfigSection(activePanel())}>
-            <div class="config-chat__bar">
-              <button
-                type="button"
-                class="config-chat__back"
-                onClick={() => setConfigChatOpen(false)}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m14 6-6 6 6 6" />
-                </svg>
-                返回{CONFIG_SECTION_LABEL[activePanel() as ConfigSection]}
-              </button>
-              <span class="config-chat__hint">配置对话</span>
-            </div>
-          </Show>
           <div
             class="chat-scroll"
             ref={scrollEl}
@@ -3743,6 +3822,11 @@ export const Chatbot = (props: ChatbotProps) => {
                 activePanel() === "tasks" && messages().length === 0 ? (
                   <TaskWelcome
                     prompts={taskPreset()?.prompts ?? []}
+                    onPick={applyTaskPrompt}
+                  />
+                ) : isConfigSection(activePanel()) && messages().length === 0 ? (
+                  <ConfigWelcome
+                    section={activePanel() as ConfigSection}
                     onPick={applyTaskPrompt}
                   />
                 ) : activePanel() === "chat" && messages().length === 0 ? (
@@ -3913,7 +3997,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   : forms().length > 0
                     ? "直接输入你的回答…"
                     : isConfigSection(activePanel())
-                      ? "让 AI 创建或调整专家、技能、连接器…"
+                      ? "让 AI 创建或调整专家、技能、插件、连接器…"
                       : (props.placeholder ?? "直接告诉 AI，你想做什么…  / 指令  ! Shell")
               }
               onPaste={(event) => {
@@ -4053,6 +4137,7 @@ export const Chatbot = (props: ChatbotProps) => {
             />
             <div class="composer__bar">
               <div class="composer__tools">
+                <Show when={!isConfigSection(activePanel())}>
                 <button
                   class="context-button context-button--project"
                   title={selectedProject()?.label ?? "选择项目"}
@@ -4065,6 +4150,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   <span>{selectedProject()?.label ?? "选择项目"}</span>
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
+                </Show>
                 <button class="context-button" title={selectedAgent()?.name ?? "召唤专家"} onClick={openAgentPicker} aria-haspopup="dialog">
                   <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <circle cx="12" cy="8.4" r="3.1" />
@@ -4146,6 +4232,18 @@ export const Chatbot = (props: ChatbotProps) => {
         </div>
       </Show>
       </div>
+
+      <Show when={configPanelOpen() && isConfigSection(activePanel())}>
+        <ConfigPanel
+          section={activePanel() as ConfigSection}
+          agents={agents()}
+          skills={skills()}
+          onClose={() => setConfigPanelOpen(false)}
+          onToast={toast}
+          onOpenFile={openConfigPath}
+          onOpenPlugin={openConfigPlugin}
+        />
+      </Show>
 
       <Show when={workbenchOpen()}>
         <>
