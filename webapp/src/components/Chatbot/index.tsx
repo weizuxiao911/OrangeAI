@@ -1382,8 +1382,9 @@ export const Chatbot = (props: ChatbotProps) => {
     return sessions().filter((info) => sessionDirectory(info) === directory)
   })
 
-  const openHistory = (directory?: string) => {
+  const openHistory = (directory?: string, archived = false) => {
     setHistoryDirectory(directory)
+    setShowArchived(archived)
     setSessionOpen(true)
     void refreshSessions()
   }
@@ -2588,17 +2589,55 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
+  /** 回收站：归档/恢复父会话时，子会话一起跟随。 */
+  const archiveSessionTree = async (info: SessionInfo, archived: boolean): Promise<void> => {
+    setApiDirectory(sessionDirectory(info))
+    await api.archiveSession(info.id, archived)
+    const children = await api
+      .sessions({ parentID: info.id, limit: 100, archived: !archived })
+      .catch(() => [])
+    for (const child of children) await archiveSessionTree(child, archived)
+  }
+
+  /** 最近列表的「删除」= 移入回收站，可从回收站恢复。 */
   const deleteRecentSession = async (info: SessionInfo) => {
-    setApiDirectory(info.location?.directory)
     try {
-      await api.deleteSession(info.id)
+      await archiveSessionTree(info, true)
       setSessions((list) => list.filter((item) => item.id !== info.id))
-      // 删除当前会话后回到“新对话”默认态：项目选择不能停留在已删除会话的工作目录。
+      // 移入回收站后回到“新对话”默认态：项目选择不能停留在已移除会话的工作目录。
       if (session()?.id === info.id) startNewChat()
     } catch (error) {
-      toast(friendlyError(error, "删除失败"))
+      toast(friendlyError(error, "移入回收站失败"))
       throw error
     }
+  }
+
+  const restoreSession = async (info: SessionInfo): Promise<void> => {
+    try {
+      await archiveSessionTree(info, false)
+      setSessions((list) => list.filter((item) => item.id !== info.id))
+    } catch (error) {
+      toast(friendlyError(error, "恢复失败"))
+      throw error
+    }
+  }
+
+  /** 回收站里的「彻底删除」才是硬删除。 */
+  const purgeSession = async (info: SessionInfo): Promise<void> => {
+    setApiDirectory(sessionDirectory(info))
+    await api.deleteSession(info.id)
+    setSessions((list) => list.filter((item) => item.id !== info.id))
+    if (session()?.id === info.id) startNewChat()
+  }
+
+  const emptyRecycleBin = async (): Promise<void> => {
+    const archived = [...sessions()]
+    for (const info of archived) {
+      setApiDirectory(sessionDirectory(info))
+      await api.deleteSession(info.id)
+    }
+    setSessions([])
+    if (session() && archived.some((info) => info.id === session()!.id)) startNewChat()
   }
 
   const lastUserMessage = () =>
@@ -3429,6 +3468,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 setProjectsManagerOpen(true)
                 void refreshProjects()
               }}
+              onOpenRecycleBin={() => openHistory(undefined, true)}
               onOpenSession={openRecentSession}
               onRenameSession={renameRecentSession}
               onDeleteSession={deleteRecentSession}
@@ -4117,30 +4157,20 @@ export const Chatbot = (props: ChatbotProps) => {
             )
             if (session()?.id === info.id) setSession({ ...session()!, title })
           }}
-          onDelete={async (info) => {
-            setApiDirectory(sessionDirectory(info))
-            await api.deleteSession(info.id)
-            setSessions((current) => current.filter((item) => item.id !== info.id))
-            if (session()?.id === info.id) newSession()
-          }}
-          onArchive={async (info) => {
-            setApiDirectory(sessionDirectory(info))
-            await api.archiveSession(info.id, true)
-            setSessions((current) => current.filter((item) => item.id !== info.id))
-            if (session()?.id === info.id) newSession()
-          }}
-          onRestore={async (info) => {
-            setApiDirectory(sessionDirectory(info))
-            await api.archiveSession(info.id, false)
-            setSessions((current) => current.filter((item) => item.id !== info.id))
-          }}
+          onDelete={purgeSession}
+          onArchive={deleteRecentSession}
+          onRestore={restoreSession}
+          onEmptyTrash={emptyRecycleBin}
           archived={showArchived()}
           onToggleArchived={() => {
             setShowArchived((current) => !current)
             void refreshSessions()
           }}
           onRefresh={() => refreshSessions()}
-          onClose={() => setSessionOpen(false)}
+          onClose={() => {
+            setSessionOpen(false)
+            setShowArchived(false)
+          }}
         />
       </Show>
 

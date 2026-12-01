@@ -19,6 +19,7 @@ interface SessionHistoryProps {
   readonly onDelete: (session: SessionInfo) => Promise<void>
   readonly onArchive: (session: SessionInfo) => Promise<void>
   readonly onRestore: (session: SessionInfo) => Promise<void>
+  readonly onEmptyTrash: () => Promise<void>
   readonly archived: boolean
   readonly onToggleArchived: () => void
   readonly onRefresh: () => Promise<void>
@@ -164,15 +165,15 @@ const SessionRow = (props: {
                 fallback={
                   <button
                     class="session-icon"
-                    aria-label="归档"
-                    title="归档"
+                    aria-label="移入回收站"
+                    title="移入回收站"
                     disabled={props.busy}
                     onClick={(event) => {
                       event.stopPropagation()
                       props.onArchive()
                     }}
                   >
-                    <svg viewBox="0 0 24 24"><path d="M4 7h16v13H4zM3 4h18v3H3zM9 11h6" /></svg>
+                    <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M8 7l.8 12h6.4L16 7" /></svg>
                   </button>
                 }
               >
@@ -188,19 +189,19 @@ const SessionRow = (props: {
                 >
                   <svg viewBox="0 0 24 24"><path d="M4 7h16v13H4zM3 4h18v3H3zM9 11h6" /></svg>
                 </button>
+                <button
+                  class="session-icon"
+                  aria-label="彻底删除"
+                  title="彻底删除"
+                  disabled={props.busy}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    props.onStartDelete()
+                  }}
+                >
+                  <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M8 7l.8 12h6.4L16 7" /></svg>
+                </button>
               </Show>
-              <button
-                class="session-icon"
-                aria-label="删除"
-                title="删除"
-                disabled={props.busy}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  props.onStartDelete()
-                }}
-              >
-                <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M8 7l.8 12h6.4L16 7" /></svg>
-              </button>
             </>
           }
         >
@@ -212,7 +213,7 @@ const SessionRow = (props: {
               props.onDelete()
             }}
           >
-            删除
+            彻底删除
           </button>
           <button
             class="session-icon"
@@ -238,7 +239,10 @@ export const SessionHistory = (props: SessionHistoryProps) => {
   const [busyID, setBusyID] = createSignal<string | null>(null)
   const [closing, setClosing] = createSignal(false)
   const [metaTick, setMetaTick] = createSignal(0)
+  const [emptyArmed, setEmptyArmed] = createSignal(false)
+  const [emptying, setEmptying] = createSignal(false)
   let closeTimer: number | undefined
+  let emptyTimer: number | undefined
 
   onMount(() => {
     const stopStatus = subscribeSessionStatus(() => setMetaTick((value) => value + 1))
@@ -259,13 +263,33 @@ export const SessionHistory = (props: SessionHistoryProps) => {
     return isSessionUnread(sessionID)
   }
 
+  const emptyTrash = async (): Promise<void> => {
+    if (props.loading || emptying()) return
+    if (!emptyArmed()) {
+      setEmptyArmed(true)
+      window.clearTimeout(emptyTimer)
+      emptyTimer = window.setTimeout(() => setEmptyArmed(false), 3000)
+      return
+    }
+    setEmptying(true)
+    try {
+      await props.onEmptyTrash()
+      setEmptyArmed(false)
+    } finally {
+      setEmptying(false)
+    }
+  }
+
   const close = () => {
     if (closing()) return
     setClosing(true)
     closeTimer = window.setTimeout(props.onClose, 160)
   }
 
-  onCleanup(() => window.clearTimeout(closeTimer))
+  onCleanup(() => {
+    window.clearTimeout(closeTimer)
+    window.clearTimeout(emptyTimer)
+  })
 
   onMount(() => {
     const dismiss = (event: PointerEvent): void => {
@@ -332,8 +356,17 @@ export const SessionHistory = (props: SessionHistoryProps) => {
           <strong>历史会话</strong>
           <span class="grow" />
           <button class="session-refresh" onClick={props.onToggleArchived}>
-            {props.archived ? "返回" : "归档箱"}
+            {props.archived ? "返回" : "回收站"}
           </button>
+          <Show when={props.archived}>
+            <button
+              class="session-refresh"
+              disabled={props.loading || emptying()}
+              onClick={() => void emptyTrash()}
+            >
+              {emptying() ? "清空中…" : emptyArmed() ? "确认清空" : "清空回收站"}
+            </button>
+          </Show>
           <button
             class="session-refresh"
             disabled={props.loading}

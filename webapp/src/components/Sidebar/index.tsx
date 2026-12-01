@@ -56,6 +56,7 @@ interface SidebarProps {
   readonly onRenameProject: (project: SidebarProject, name: string) => Promise<void>
   readonly onUnpinProject: (project: SidebarProject) => Promise<void>
   readonly onManageProjects: () => void
+  readonly onOpenRecycleBin: () => void
   readonly onOpenSession: (session: SessionInfo) => void
   readonly onRenameSession: (session: SessionInfo, title: string) => Promise<void>
   readonly onDeleteSession: (session: SessionInfo) => Promise<void>
@@ -518,8 +519,8 @@ const SidebarSessionRow = (props: {
                 <button
                   type="button"
                   class="side-icon"
-                  aria-label="删除会话"
-                  title="删除会话"
+                  aria-label="移入回收站"
+                  title="移入回收站"
                   onClick={() => setDeleting(true)}
                 >
                   <TrashIcon />
@@ -533,7 +534,7 @@ const SidebarSessionRow = (props: {
               disabled={saving()}
               onClick={() => void confirmDelete()}
             >
-              删除
+              移入回收站
             </button>
             <button
               type="button"
@@ -740,6 +741,15 @@ export const Sidebar = (props: SidebarProps) => {
               {runningLabel()}
             </span>
           </Show>
+          <button
+            type="button"
+            class="side-section__refresh side-section__recycle"
+            aria-label="打开回收站"
+            title="回收站"
+            onClick={props.onOpenRecycleBin}
+          >
+            回收站
+          </button>
         </header>
         <SideSearch
           value={recentQuery()}
