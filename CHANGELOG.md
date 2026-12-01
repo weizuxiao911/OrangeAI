@@ -41,6 +41,7 @@
 
 - 修复 `ui.open_file` / 文件打开请求触发工作区无限重载：监听 `request` 的 effect 缺少 nonce 去重，`revealPath → load → setPath` 又反向触发自身，形成每秒数百次 `/api/fs/browse` + `/api/fs/read` 的循环，表现为标签页卡死、目录频闪、CPU 空耗。实测同一操作请求数从 1571 降到 3。
 - 目录点击、二次 `open_file` 均验证为个位数请求，稳定。
+- 工作区与会话目录强绑定：会话存在时，来自其他目录的 `ui.open_file` / `ui.open_workbench` 直接拒绝并提示，不再切换工作区目录，避免 chat 会话和文件面板串项目。
 
 ### 运行时指令
 

@@ -675,29 +675,49 @@ export const Chatbot = (props: ChatbotProps) => {
 
   // Agent-driven UI actions, dispatched from official `rpc.ui-commands.command`
   // SSE events. All calls run through the official RPC/SSE boundary only.
+  /** 当前会话/项目的工作目录；工作区必须与它保持一致。 */
+  const workspaceDirectory = (): string | undefined =>
+    session() ? sessionDirectory(session()!) : selectedProject()?.canonical
+
+  const normalizeWorkspace = (value: string): string => {
+    const trimmed = value.replace(/[\\/]+$/, "")
+    return trimmed.length > 0 ? trimmed : value
+  }
+
+  /** 会话已存在时，禁止把工作区切到别的目录，否则 chat 与工作区会串。 */
+  const outsideSession = (directory: string | undefined): boolean => {
+    if (!directory || !session()) return false
+    const current = workspaceDirectory()
+    return current !== undefined && normalizeWorkspace(directory) !== normalizeWorkspace(current)
+  }
+
   const uiActions: UIActions = {
     openWorkbench: (_mode, directory) => {
       // 只打开右侧工作区；左侧主区保持当前 chatbot（与侧栏「工作台」按钮一致）。
-      if (directory) {
+      if (outsideSession(directory)) {
+        toast("该目录不属于当前会话，已取消打开工作区")
+        return
+      }
+      if (directory && !session()) {
         setApiDirectory(directory)
-        setWorkbenchDirectory(directory)
         const project = projects().find((item) => item.canonical === directory)
         if (project) setSelectedProject(project)
-      } else {
-        setWorkbenchDirectory(session() ? sessionDirectory(session()!) : selectedProject()?.canonical)
       }
+      setWorkbenchDirectory(workspaceDirectory())
       showWorkbench()
     },
     openFile: (path, directory) => {
       // 只打开右侧工作区并预览文件；左侧保持 chatbot。
-      if (directory) {
+      if (outsideSession(directory)) {
+        toast("该文件不在当前会话的工作目录里，已取消打开")
+        return
+      }
+      if (directory && !session()) {
         setApiDirectory(directory)
-        setWorkbenchDirectory(directory)
         const project = projects().find((item) => item.canonical === directory)
         if (project) setSelectedProject(project)
-      } else {
-        setWorkbenchDirectory(session() ? sessionDirectory(session()!) : selectedProject()?.canonical)
       }
+      setWorkbenchDirectory(workspaceDirectory())
       showWorkbench()
       setFileRequest({ path, nonce: Date.now() })
     },
