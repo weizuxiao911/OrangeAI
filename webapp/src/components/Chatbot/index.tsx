@@ -484,8 +484,6 @@ export const Chatbot = (props: ChatbotProps) => {
   const [toastCopied, setToastCopied] = createSignal(false)
   const [commands, setCommands] = createSignal<readonly CommandInfo[]>([])
   const [sessions, setSessions] = createSignal<readonly SessionInfo[]>([])
-  // 原始会话列表（含配置会话）：「最近」列表排除配置会话，但配置入口的历史需要它们。
-  const [allSessions, setAllSessions] = createSignal<readonly SessionInfo[]>([])
   const [sessionsLoading, setSessionsLoading] = createSignal(false)
   const [taskPreset, setTaskPreset] = createSignal<TaskCenterPreset | null>(null)
   const [configPanelOpen, setConfigPanelOpen] = createSignal(false)
@@ -1101,11 +1099,8 @@ export const Chatbot = (props: ChatbotProps) => {
       for (const info of all) {
         if (info.parentID !== undefined) rememberChildSession(info.parentID, info.id)
       }
-      const roots = all.filter((info) => info.parentID === undefined)
-      setAllSessions(roots)
-      const list = roots
-        // 配置会话由配置页专属管理，不出现在「最近」列表。
-        .filter((info) => info.agent !== CONFIG_AGENT)
+      const list = all
+        .filter((info) => info.parentID === undefined)
         .sort((left, right) => (right.time.updated ?? 0) - (left.time.updated ?? 0))
       setSessions(list)
       reconcileSessionStatuses(all.map((item) => ({ id: item.id, time: item.time })))
@@ -1547,9 +1542,8 @@ export const Chatbot = (props: ChatbotProps) => {
 
   const historySessions = createMemo(() => {
     const directory = historyDirectory()
-    const source = isConfigSection(activePanel()) ? allSessions() : sessions()
-    if (!directory) return source
-    return source.filter((info) => sessionDirectory(info) === directory)
+    if (!directory) return sessions()
+    return sessions().filter((info) => sessionDirectory(info) === directory)
   })
 
   const openHistory = (directory?: string) => {
