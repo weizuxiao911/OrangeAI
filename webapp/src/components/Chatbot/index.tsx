@@ -1417,6 +1417,12 @@ export const Chatbot = (props: ChatbotProps) => {
     writeConfigURL(section)
   }
 
+  const configTabIndex = (): number => {
+    const section = activePanel()
+    if (!isConfigSection(section)) return 0
+    return Math.max(0, configTabs(section).findIndex((tab) => tab.section === section))
+  }
+
   const toggleConfigPanel = (): void => {
     if (configPanelOpen()) {
       setConfigPanelOpen(false)
@@ -3657,7 +3663,12 @@ export const Chatbot = (props: ChatbotProps) => {
                       </strong>
                     }
                   >
-                    <div class="topbar__config-tabs" role="tablist">
+                    <div
+                      class="topbar__config-tabs"
+                      role="tablist"
+                      style={`--tab-index:${configTabIndex()}`}
+                    >
+                      <span class="topbar__config-tab-pill" aria-hidden="true" />
                       <For each={configTabs(activePanel() as ConfigSection)}>
                         {(tab) => (
                           <button
