@@ -53,6 +53,7 @@ export const Workbench = (props: WorkbenchProps) => {
   const [currentFile, setCurrentFile] = createSignal(initialFile)
   const [refreshNonce, setRefreshNonce] = createSignal(0)
   const [changedPaths, setChangedPaths] = createSignal<readonly string[]>([])
+  const [changedOpen, setChangedOpen] = createSignal<string | undefined>(undefined)
   const [changedNonce, setChangedNonce] = createSignal(0)
 
   onMount(() => {
@@ -60,6 +61,7 @@ export const Workbench = (props: WorkbenchProps) => {
       const detail = (event as CustomEvent<FilesChangedDetail>).detail
       if (!detail || detail.paths.length === 0) return
       setChangedPaths(detail.paths)
+      setChangedOpen(detail.open)
       setChangedNonce((value) => value + 1)
     }
     window.addEventListener(FILES_CHANGED_EVENT, onFilesChanged)
@@ -208,6 +210,7 @@ export const Workbench = (props: WorkbenchProps) => {
               navigateRequest={navigateRequest()}
               refreshNonce={refreshNonce()}
               changedPaths={changedPaths()}
+              changedOpen={changedOpen()}
               changedNonce={changedNonce()}
               onSelectProject={props.onSelectProject}
               onToast={props.onToast}

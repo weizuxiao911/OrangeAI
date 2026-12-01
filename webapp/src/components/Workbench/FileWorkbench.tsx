@@ -30,6 +30,8 @@ export interface FileWorkbenchProps {
   readonly refreshNonce?: number | undefined
   /** Agent-changed absolute paths; a new nonce triggers a targeted refresh. */
   readonly changedPaths?: readonly string[] | undefined
+  /** Newly created file (absolute) to reveal after an agent write. */
+  readonly changedOpen?: string | undefined
   readonly changedNonce?: number | undefined
   /** Agent-driven file open request; a new nonce triggers a fresh open. */
   readonly request?: FileRequest | undefined
@@ -599,6 +601,30 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       .map((file) => (file === root ? "" : file.slice(prefix.length)))
       .filter((file) => file.length > 0)
     if (locals.length === 0) return
+    const openTarget = props.changedOpen
+    if (openTarget !== undefined && mode() !== "edit") {
+      const local =
+        openTarget === root
+          ? ""
+          : openTarget.startsWith(prefix)
+            ? openTarget.slice(prefix.length)
+            : undefined
+      const parts = local?.split("/") ?? []
+      if (
+        local !== undefined &&
+        local.length > 0 &&
+        local !== selected()?.path &&
+        !parts.includes(".tmp") &&
+        !parts.includes("node_modules")
+      ) {
+        const parent = local.includes("/") ? local.slice(0, local.lastIndexOf("/")) : ""
+        const name = local.slice(parent.length > 0 ? parent.length + 1 : 0)
+        if (name.length > 0 && !name.includes("/")) {
+          void load(parent).then(() => openEntry({ path: name, type: "file" }))
+          return
+        }
+      }
+    }
     const currentPath = path()
     const current = selected()
     if (current?.type === "file" && locals.includes(current.path)) {

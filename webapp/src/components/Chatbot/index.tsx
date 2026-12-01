@@ -1502,14 +1502,26 @@ export const Chatbot = (props: ChatbotProps) => {
       if (Array.isArray(files)) {
         const current = session()
         const base = current ? sessionDirectory(current) : undefined
+        const created: string[] = []
         const paths = files.flatMap((item) => {
           if (item === null || typeof item !== "object") return []
           const file = (item as Record<string, unknown>)["file"]
           if (typeof file !== "string" || file.length === 0) return []
-          if (file.startsWith("/")) return [file]
-          return base === undefined ? [] : [`${base.replace(/\/+$/, "")}/${file}`]
+          const absolute = file.startsWith("/")
+            ? file
+            : base === undefined
+              ? undefined
+              : `${base.replace(/\/+$/, "")}/${file}`
+          if (absolute === undefined) return []
+          if ((item as Record<string, unknown>)["status"] === "added") created.push(absolute)
+          return [absolute]
         })
-        if (paths.length > 0) notifyFilesChanged(paths)
+        if (paths.length > 0) {
+          const open = created.find(
+            (file) => !file.includes("/.tmp/") && !file.includes("/node_modules/"),
+          )
+          notifyFilesChanged(paths, open)
+        }
       }
     }
 
