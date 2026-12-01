@@ -1,8 +1,9 @@
-import { For, Show, createEffect, createSignal } from "solid-js"
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { TaskCenter } from "../TaskCenter"
 import { FileWorkbench, type FileRequest } from "./FileWorkbench"
 import { TerminalDock } from "./TerminalDock"
 import type { AutomationInfo } from "../../services/automation"
+import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fileEvents"
 import { workbenchLocationFromURL, writeWorkbenchState } from "../../services/route"
 import "./Workbench.css"
 
@@ -51,6 +52,19 @@ export const Workbench = (props: WorkbenchProps) => {
   const [currentPath, setCurrentPath] = createSignal(initialDir)
   const [currentFile, setCurrentFile] = createSignal(initialFile)
   const [refreshNonce, setRefreshNonce] = createSignal(0)
+  const [changedPaths, setChangedPaths] = createSignal<readonly string[]>([])
+  const [changedNonce, setChangedNonce] = createSignal(0)
+
+  onMount(() => {
+    const onFilesChanged = (event: Event): void => {
+      const detail = (event as CustomEvent<FilesChangedDetail>).detail
+      if (!detail || detail.paths.length === 0) return
+      setChangedPaths(detail.paths)
+      setChangedNonce((value) => value + 1)
+    }
+    window.addEventListener(FILES_CHANGED_EVENT, onFilesChanged)
+    onCleanup(() => window.removeEventListener(FILES_CHANGED_EVENT, onFilesChanged))
+  })
   const [navigateRequest, setNavigateRequest] = createSignal<NavigateRequest | undefined>(
     initialFile || initialDir
       ? {
@@ -193,6 +207,8 @@ export const Workbench = (props: WorkbenchProps) => {
               onSelectChange={handleSelectChange}
               navigateRequest={navigateRequest()}
               refreshNonce={refreshNonce()}
+              changedPaths={changedPaths()}
+              changedNonce={changedNonce()}
               onSelectProject={props.onSelectProject}
               onToast={props.onToast}
               onSendToChat={props.onSendToChat}

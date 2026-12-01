@@ -317,15 +317,56 @@ const blocks = (
       continue
     }
 
-    if (/^\s*\d+\.\s+/.test(line)) {
-      const items: string[] = []
-      while (index < lines.length && /^\s*\d+\.\s+/.test(lines[index] ?? "")) {
-        items.push((lines[index] ?? "").replace(/^\s*\d+\.\s+/, ""))
+    if (/^\d+\.\s+/.test(line)) {
+      const items: { number: number; text: string; children: string[] }[] = []
+      while (index < lines.length) {
+        const match = /^(\d+)\.\s+(.*)$/.exec(lines[index] ?? "")
+        if (!match) break
+        const number = Number(match[1])
+        const text = match[2] ?? ""
         index += 1
+        const children: string[] = []
+        while (index < lines.length) {
+          const next = lines[index] ?? ""
+          if (/^\d+\.\s+/.test(next)) break
+          if (/^\s+[-*+]\s+/.test(next)) {
+            children.push(next.replace(/^\s*[-*+]\s+/, ""))
+            index += 1
+            continue
+          }
+          if (next.trim().length === 0) {
+            // 允许编号项之间有空行；仅当下一个非空行仍是编号项时才继续。
+            if (/^\d+\.\s+/.test(lines[index + 1] ?? "")) {
+              index += 1
+              break
+            }
+            break
+          }
+          if (/^\s+/.test(next)) {
+            children.push(next.trim())
+            index += 1
+            continue
+          }
+          break
+        }
+        items.push({ number, text, children })
+        if (!/^\d+\.\s+/.test(lines[index] ?? "")) break
       }
+      const start = items[0]?.number ?? 1
       nodes.push(
-        <ol>
-          <For each={items}>{(item) => <li>{inline(item)}</li>}</For>
+        <ol start={start}>
+          <For each={items}>
+            {(item) => (
+              <li>
+                {inline(item.text)}
+                {item.children.length > 0 ? (
+                  <ul>
+                    <For each={item.children}>{(child) => <li>{inline(child)}</li>}</For>
+                  </ul>
+                ) : null}
+              </li>
+            )}
+          </For>
         </ol>,
       )
       continue

@@ -213,6 +213,16 @@
   background: #fff8ee;
 }
 
+.file-workbench__row-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.file-workbench__row-action.is-busy {
+  opacity: 1;
+  color: var(--accent-active);
+}
+
 .file-workbench__row-action svg {
   width: 13px;
   height: 13px;
