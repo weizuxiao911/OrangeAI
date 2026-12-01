@@ -354,6 +354,12 @@ export const Capabilities = (props: CapabilitiesProps) => {
     return result
   })
 
+  const placeholder = (): string => {
+    if (props.section === "experts") return "搜索专家"
+    if (props.section === "skills") return "搜索技能"
+    return "搜索连接器"
+  }
+
   const visibleSkills = createMemo(() => {
     const needle = props.query.trim().toLowerCase()
     if (needle.length === 0) return skills()
@@ -472,6 +478,22 @@ export const Capabilities = (props: CapabilitiesProps) => {
   return (
     <>
       <section class="capabilities">
+        <header class="capabilities__bar capabilities__bar--single">
+          <div class="capabilities__tools">
+            <label class="capabilities__search">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="11" cy="11" r="6" />
+                <path d="m16 16 4 4" />
+              </svg>
+              <input
+                value={props.query}
+                placeholder={placeholder()}
+                onInput={(event) => props.onQuery(event.currentTarget.value)}
+              />
+            </label>
+          </div>
+        </header>
+
         <Show when={props.section === "experts"}>
           <div class="capabilities__body">
             <div class="cap-grid">

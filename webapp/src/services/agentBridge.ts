@@ -22,11 +22,21 @@ export interface CreateProjectResult {
   readonly error?: string
 }
 
+export type RefreshTarget = "projects" | "sessions" | "all"
+
+export interface RefreshResult {
+  ok: boolean
+  projects?: number
+  sessions?: number
+  error?: string
+}
+
 export interface UIActions {
   readonly openWorkbench: (mode: "files" | "tasks", directory?: string) => void
   readonly openFile: (path: string, directory?: string) => void
   readonly openSession: (sessionID: string) => void
   readonly createProject: (args: CreateProjectArgs) => Promise<CreateProjectResult>
+  readonly refresh: (target: RefreshTarget) => Promise<RefreshResult>
   readonly requestCapture: (source: "dom" | "screen", video: boolean) => Promise<CaptureResult>
 }
 
@@ -75,7 +85,7 @@ export const reportCapture = async (event: CommandEvent, result: CaptureResult):
 /** Report the result of a UI command back to the agent via the official RPC. */
 export const reportResult = async (
   event: CommandEvent,
-  kind: "project",
+  kind: "project" | "refresh",
   data: Record<string, unknown>,
 ): Promise<void> => {
   await fetch("/api/rpc/ui-commands/report", {
@@ -136,6 +146,19 @@ export const handleAgentEvent = (event: { type: string; data?: Record<string, un
         .then((result) => reportResult(command, "project", { ...result }))
         .catch((error) =>
           reportResult(command, "project", {
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        )
+      break
+    }
+    case "refresh": {
+      const target =
+        args.target === "projects" || args.target === "sessions" ? args.target : "all"
+      Promise.resolve(actions.refresh(target))
+        .then((result) => reportResult(command, "refresh", { ...result }))
+        .catch((error) =>
+          reportResult(command, "refresh", {
             ok: false,
             error: error instanceof Error ? error.message : String(error),
           }),
