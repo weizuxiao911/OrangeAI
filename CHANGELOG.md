@@ -5,6 +5,15 @@
 
 ## 2026-12-02
 
+### 托盘壳 0.1.4
+
+- 重启串行化：`start_server` 增加启动锁与请求序号，连续点「重启 server」只真正启动一次，避免并发解压出多套 runtime。
+- 端口复用：重启优先沿用上次端口，不再顺延到 34097/34098；端口被动变化时自动重新打开工作台，浏览器标签不再指向已停实例。
+- 残留清理：按内置 bun 的绝对路径清理上次崩溃遗留的 server；开发期 PATH 里的 bun 不参与，避免误杀。
+- 托盘 helper：优先硬链接 .app 内二进制（同 inode，签名始终有效），跨卷时退回「临时文件 + codesign 校验 + 原子替换」；helper 被系统杀掉后自动重建。
+- 版本升到 0.1.4（`000.001.004`）。
+- 验证：`cargo check` 通过；`bun run typecheck` 通过；`bun run test` 14 pass / 0 fail；`bun run contract:check` 200 operations；`scripts/build-desktop.sh` 产出 `橙子AI.app`（1.5G）与 `橙子AI.dmg`（346M）。安装后实测：helper 与 App 二进制同 inode（links=2）、单实例监听 `127.0.0.1:34096`、`/health` 版本 `000.001.004`。
+
 ### 版本
 
 - 版本升到 0.1.3（`000.001.003`），包含本轮 webapp 性能优化、工作区 `.mdx` 预览安全调整与文档对齐。
