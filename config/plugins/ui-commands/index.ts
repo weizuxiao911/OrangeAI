@@ -41,27 +41,24 @@ const pathOfInput = (input: unknown): string | undefined => {
   return typeof value === "string" ? value : undefined
 }
 
-/** Absolute paths a shell command tries to enter or write to. */
-export const shellTargets = (command: string): readonly string[] => {
+/** Paths a shell command tries to write to (redirects and common mutating commands). */
+export const shellWriteTargets = (command: string): readonly string[] => {
   const targets: string[] = []
-  for (const match of command.matchAll(/(?:^|[;&|]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g)) {
-    const value = match[1] ?? match[2] ?? match[3]
-    if (value) targets.push(value)
-  }
   for (const match of command.matchAll(
-    /(?:^|\s)(?:>|>>|-o|--output|--output-dir|-OutFile)\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g,
+    /(?:^|\s)(?:>|>>|-o|--output|--output-dir|-OutFile|of=)\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g,
   )) {
     const value = match[1] ?? match[2] ?? match[3]
     if (value) targets.push(value)
   }
+  const mutating = /(?:^|[;&|]\s*)(?:rm|mv|cp|mkdir|rmdir|touch|chmod|chown|ln|tee|truncate|dd)\s+([^;&|]+)/g
+  for (const match of command.matchAll(mutating)) {
+    for (const token of (match[1] ?? "").matchAll(/(?:^|\s)(~?\/[^\s;&|]+)/g)) {
+      const value = token[1]
+      if (value) targets.push(value)
+    }
+  }
   return targets
 }
-
-const scopeError = (directory: string): Error =>
-  new Error(
-    `工作范围限制：脚本、临时文件和产物只能放在当前会话目录 ${directory} 内。` +
-      `请改用该目录（临时文件放 ${directory}/.tmp/），不要写到 /tmp、/private、用户主目录或其他项目。`,
-  )
 
 export default Plugin.define({
   id: "ui-commands",
@@ -322,7 +319,7 @@ export default Plugin.define({
       })
     })
 
-    // 会话范围内的写入保护：脚本、临时文件和产物只能落在 location.directory 内。
+    // 读全局放行；会话目录内写入直接执行，目录外写入先向用户申请权限。
     await ctx.tool.hook("execute.before", async (event) => {
       const session = await ctx.session
         .get({ sessionID: event.sessionID })
@@ -330,9 +327,23 @@ export default Plugin.define({
       const directory = session?.location?.directory
       if (!directory) return
 
+      const requestWrite = async (resources: readonly string[], action: string): Promise<void> => {
+        const outside = resources.filter((path) => !insideDirectory(directory, path))
+        if (outside.length === 0) return
+        await ctx.permission.assert({
+          sessionID: event.sessionID,
+          agent: event.agent,
+          action,
+          resources: outside,
+          metadata: { tool: event.tool, directory },
+          source: { type: "tool", messageID: event.messageID, id: event.id },
+        })
+      }
+
       if (event.tool === "write" || event.tool === "edit" || event.tool === "patch") {
         const path = pathOfInput(event.input)
-        if (path && !insideDirectory(directory, path)) throw scopeError(directory)
+        if (!path) return
+        await requestWrite([resolve(directory, expandHome(path))], "write")
         return
       }
 
@@ -342,13 +353,10 @@ export default Plugin.define({
             ? (event.input as { command?: unknown }).command
             : undefined
         if (typeof command !== "string") return
-        // 不要把系统临时目录当作工作目录；临时文件应放在会话目录的 .tmp/。
-        if (/\$TMPDIR|\$\{TMPDIR\}|\bmktemp\b/.test(command)) {
-          throw scopeError(directory)
-        }
-        for (const target of shellTargets(command)) {
-          if (!insideDirectory(directory, target)) throw scopeError(directory)
-        }
+        const targets = shellWriteTargets(command).map((target) =>
+          resolve(directory, expandHome(target)),
+        )
+        await requestWrite(targets, "shell")
       }
     })
   },
