@@ -121,6 +121,7 @@ bun run contract:check
 7. 提问与交互以用户级 `~/.config/opencode/AGENTS.md` 为准：需要拍板时用 `question`，一次一问、正文不超过 100 字、选项写清后果。
 8. **本地打包默认**：`bash scripts/build-desktop.sh` 只产出 `橙子AI.dmg`，不生成或保留 `.app` 产物（Tauri 的 `.app` 只是 dmg 的中间物，构建后清理）。
 9. **CI 需显式要求**：用户没有明确说「走 CI」时，不触发 GitHub Actions / Release 流水线；默认本地构建并本地上传 dmg。
+10. **未发布版本可原地重建**：某版本尚未打 tag、也未发布到 GitHub Releases 时，允许在 `dev` 上修改源码后按同一版本号重新打包，不递增版本号；一旦发布，版本号必须单调递增、不得重用。原地重建需在 `CHANGELOG.md` 注明。
 
 ## 9. 存储边界
 

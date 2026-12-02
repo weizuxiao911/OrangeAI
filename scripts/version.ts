@@ -4,6 +4,8 @@
  * Canonical form: MAJOR.MINOR.PATCH, each segment exactly 3 digits, left padded
  * (000.001.000). Display / release-tag form drops leading zeros (v0.1.0).
  * Versions are monotonic per platform and never reused or backfilled.
+ * Exception: a version not yet published to GitHub Releases may be rebuilt
+ * locally under the same number (see AGENTS.md).
  *
  * Run `bun run scripts/version.ts --help` for the CLI.
  */
