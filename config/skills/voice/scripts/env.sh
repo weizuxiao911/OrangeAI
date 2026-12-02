@@ -37,6 +37,8 @@ resolve_tts_home() {
   append_candidate "$HOME/Library/Application Support/橙子AI/tts"
   append_candidate "$HOME/.local/share/橙子AI/tts"
   append_candidate "$HOME/.cache/橙子AI/tts"
+  # 开发/源码安装常见位置：仓库在 ~/Documents/橙子AI，模型在 .data/tts。
+  append_candidate "$HOME/Documents/橙子AI/.data/tts"
   append_walk_candidates "$PWD"
   append_walk_candidates "$SKILL_DIR"
   append_candidate "$SKILL_DIR/.tts"
