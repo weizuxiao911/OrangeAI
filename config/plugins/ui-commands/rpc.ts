@@ -80,6 +80,7 @@ export const ChengziUI = Rpc.define({
           id: { type: "string" },
           action: { type: "string" },
           args: { type: "object" },
+          sessionID: { type: "string" },
         },
         required: ["id", "action"],
         additionalProperties: false,

@@ -32,6 +32,8 @@ export interface RefreshResult {
 }
 
 export interface UIActions {
+  /** Commands must belong to the session currently shown in the window. */
+  readonly isCurrentSession: (sessionID: string | undefined) => boolean
   readonly openWorkbench: (mode: "files" | "tasks", directory?: string) => void
   readonly openFile: (path: string, directory?: string) => void
   readonly openSession: (sessionID: string) => void
@@ -49,6 +51,7 @@ export interface CaptureResult {
 interface CommandEvent {
   readonly id: string
   readonly action: string
+  readonly sessionID?: string
   readonly args?: Record<string, unknown>
 }
 
@@ -63,6 +66,7 @@ const parseCommand = (data: unknown): CommandEvent | undefined => {
   return {
     id: record.id,
     action: record.action,
+    ...(typeof record.sessionID === "string" ? { sessionID: record.sessionID } : {}),
     args: asRecord(record.args),
   }
 }
@@ -114,6 +118,11 @@ export const handleAgentEvent = (event: { type: string; data?: Record<string, un
   if (event.type !== COMMAND_TYPE) return false
   const command = parseCommand(event.data)
   if (!command) return true
+  // A command emitted by another session must never touch the workbench that
+  // belongs to the session currently on screen (wrong root -> 404).
+  if (command.sessionID !== undefined && !actions.isCurrentSession(command.sessionID)) {
+    return true
+  }
   const args = command.args ?? {}
   switch (command.action) {
     case "open_workbench": {

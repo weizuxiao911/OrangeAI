@@ -786,6 +786,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const uiActions: UIActions = {
+    isCurrentSession: (sessionID) => sessionID === undefined || session()?.id === sessionID,
     openWorkbench: (_mode, directory) => {
       // 只打开右侧工作区；左侧主区保持当前 chatbot（与侧栏「工作台」按钮一致）。
       if (outsideSession(directory)) {

@@ -119,9 +119,18 @@ export default Plugin.define({
         description: "Control the 橙子AI webapp: open workbench/files/sessions and capture the screen.",
       })
 
-      const emit = async (action: string, args: Record<string, unknown>): Promise<string> => {
+      const emit = async (
+        action: string,
+        args: Record<string, unknown>,
+        sessionID?: string,
+      ): Promise<string> => {
         const id = newID("cmd")
-        await registration!.events.emit("command", { id, action, args })
+        await registration!.events.emit("command", {
+          id,
+          action,
+          args,
+          ...(sessionID ? { sessionID } : {}),
+        })
         return `已向界面下发指令 ${action} (${id})。webapp 在线时将执行。`
       }
 
@@ -137,11 +146,11 @@ export default Plugin.define({
           additionalProperties: false,
         },
         options: { namespace: "ui", codemode: true },
-        execute: async (input) => {
+        execute: async (input, context) => {
           const raw = input as { mode?: string; directory?: string }
           const args: Record<string, unknown> = { mode: raw.mode ?? "files" }
           if (raw.directory !== undefined) args.directory = raw.directory
-          return { content: await emit("open_workbench", args) }
+          return { content: await emit("open_workbench", args, context.sessionID) }
         },
       })
 
@@ -158,11 +167,11 @@ export default Plugin.define({
           additionalProperties: false,
         },
         options: { namespace: "ui", codemode: true },
-        execute: async (input) => {
+        execute: async (input, context) => {
           const raw = input as { path: string; directory?: string }
           const args: Record<string, unknown> = { path: raw.path }
           if (raw.directory !== undefined) args.directory = raw.directory
-          return { content: await emit("open_file", args) }
+          return { content: await emit("open_file", args, context.sessionID) }
         },
       })
 
@@ -176,9 +185,15 @@ export default Plugin.define({
           additionalProperties: false,
         },
         options: { namespace: "ui", codemode: true },
-        execute: async (input) => {
+        execute: async (input, context) => {
           const raw = input as { sessionID: string }
-          return { content: await emit("open_session", { sessionID: raw.sessionID }) }
+          return {
+            content: await emit(
+              "open_session",
+              { sessionID: raw.sessionID },
+              context.sessionID,
+            ),
+          }
         },
       })
 
@@ -195,7 +210,7 @@ export default Plugin.define({
           additionalProperties: false,
         },
         options: { namespace: "ui", codemode: true },
-        execute: async (input) => {
+        execute: async (input, context) => {
           const raw = input as { directory?: string; name?: string }
           const args: Record<string, unknown> = {}
           if (typeof raw.directory === "string" && raw.directory.trim().length > 0) {
@@ -215,7 +230,12 @@ export default Plugin.define({
               resolve(data)
             })
             void registration!.events
-              .emit("command", { id, action: "create_project", args })
+              .emit("command", {
+                id,
+                action: "create_project",
+                args,
+                sessionID: context.sessionID,
+              })
               .catch((error) => {
                 clearTimeout(timer)
                 pending.delete(id)
@@ -249,7 +269,7 @@ export default Plugin.define({
           additionalProperties: false,
         },
         options: { namespace: "ui", codemode: true },
-        execute: async (input) => {
+        execute: async (input, context) => {
           const raw = input as { target?: string }
           const target =
             raw.target === "projects" || raw.target === "sessions" ? raw.target : "all"
@@ -264,7 +284,12 @@ export default Plugin.define({
               resolve(data)
             })
             void registration!.events
-              .emit("command", { id, action: "refresh", args: { target } })
+              .emit("command", {
+                id,
+                action: "refresh",
+                args: { target },
+                sessionID: context.sessionID,
+              })
               .catch((error) => {
                 clearTimeout(timer)
                 pending.delete(id)
@@ -297,10 +322,10 @@ export default Plugin.define({
           additionalProperties: false,
         },
         options: { namespace: "ui", codemode: true },
-        execute: async (input) => {
+        execute: async (input, context) => {
           const raw = input as { source?: string; video?: boolean }
           const args: Record<string, unknown> = { source: raw.source ?? "dom", video: raw.video === true }
-          return { content: await emit("capture", args) }
+          return { content: await emit("capture", args, context.sessionID) }
         },
       })
 
