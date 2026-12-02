@@ -16,6 +16,7 @@ use fs2::FileExt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -52,17 +53,25 @@ struct ShellState {
     phase: Mutex<ServerPhase>,
     tray: Mutex<Option<Child>>,
     tray_in: Mutex<Option<ChildStdin>>,
-    /// 当前实际监听端口（从 PORT_START 起探测到的第一个空闲端口）。
+    /// 当前实际监听端口（重启优先复用，避免浏览器标签指向死端口）。
     port: Mutex<u16>,
-    /// 本次启动是否已自动打开过工作台（首次就绪打开一次，重启不再弹）。
-    opened: Mutex<bool>,
+    /// 重启串行化：同一时刻只允许一次解压 / 启动。
+    start_lock: Mutex<()>,
+    /// 重启请求序号：连续点击时只让最新一次真正启动。
+    start_request: AtomicU64,
+    /// 已自动打开过的工作台端口（端口变化时重新打开）。
+    opened_port: Mutex<Option<u16>>,
 }
 
-/// 从 PORT_START 起找第一个可 bind 的端口。客户端机器若占用 34096 会自动顺延。
-fn find_available_port() -> u16 {
+/// 优先复用上次端口（重启后浏览器标签仍指向同一地址），被外部占用时再顺延。
+fn find_available_port(preferred: u16) -> u16 {
+    let usable = |port: u16| std::net::TcpListener::bind(("127.0.0.1", port)).is_ok();
+    if (PORT_START..PORT_START + PORT_SCAN).contains(&preferred) && usable(preferred) {
+        return preferred;
+    }
     for offset in 0..PORT_SCAN {
         let port = PORT_START + offset;
-        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+        if usable(port) {
             return port;
         }
     }
@@ -232,15 +241,30 @@ fn stop_server(state: &ShellState) {
     *state.phase.lock().unwrap() = ServerPhase::Stopped;
 }
 
-/// 清掉上次崩溃/强杀残留的 server（按 bundle 路径匹配），避免抢占端口。
+/// 清掉上次崩溃/强杀残留的 server（按内置 bun 的绝对路径匹配），避免抢占端口。
+/// 只在内置 runtime 下执行；开发期 PATH 里的 bun 太宽泛，不能用它 pkill。
 #[cfg(unix)]
-fn reap_stale_servers(root: &Path) {
-    let _ = Command::new("pkill").args(["-f", &root.display().to_string()]).status();
+fn reap_stale_servers(bun: &Path) {
+    if !bun.is_absolute() {
+        return;
+    }
+    let pattern = format!("{} ", bun.display());
+    let _ = Command::new("pkill").args(["-f", &pattern]).status();
 }
 
 fn start_server(handle: &AppHandle) {
     let state = handle.state::<ShellState>();
-    stop_server(&state);
+    let request = state.start_request.fetch_add(1, Ordering::SeqCst) + 1;
+    let _guard = state.start_lock.lock().unwrap();
+    // 排队期间又来了新的重启请求：交给最新一次执行，避免重复解压 / 重复拉起。
+    if state.start_request.load(Ordering::SeqCst) != request {
+        return;
+    }
+    start_server_locked(handle, &state, request);
+}
+
+fn start_server_locked(handle: &AppHandle, state: &ShellState, request: u64) {
+    stop_server(state);
     *state.phase.lock().unwrap() = ServerPhase::Starting;
 
     // 首次启动从 runtime.tar 解压（保留 bun 符号链接布局）
@@ -265,10 +289,15 @@ fn start_server(handle: &AppHandle) {
     }
 
     #[cfg(unix)]
-    reap_stale_servers(&root);
+    reap_stale_servers(&bun_binary().unwrap_or_else(|| PathBuf::from("bun")));
 
-    // 从起始端口探测一个空闲端口，传给 server，并记录到状态供菜单/健康检测使用。
-    let port = find_available_port();
+    // 解压可能耗时几十秒；若期间又有重启请求，交给最新一次，避免重复启动。
+    if state.start_request.load(Ordering::SeqCst) != request {
+        return;
+    }
+
+    // 优先复用上次端口：重启后浏览器标签仍指向同一地址。
+    let port = find_available_port(*state.port.lock().unwrap());
     *state.port.lock().unwrap() = port;
     log(&format!("选定监听端口 {port}"));
 
@@ -316,6 +345,10 @@ fn start_server(handle: &AppHandle) {
                 command.stderr(Stdio::from(err));
             }
         }
+    }
+
+    if state.start_request.load(Ordering::SeqCst) != request {
+        return;
     }
 
     match command.spawn() {
@@ -367,10 +400,10 @@ fn wait_healthy(handle: &AppHandle) {
         let port = *state.port.lock().unwrap();
         if std::net::TcpStream::connect(format!("127.0.0.1:{port}")).is_ok() {
             *state.phase.lock().unwrap() = ServerPhase::Running;
-            // 首次就绪自动打开工作台；server 后续重启不再弹浏览器。
-            let mut opened = state.opened.lock().unwrap();
-            if !*opened {
-                *opened = true;
+            // 首次就绪自动打开工作台；端口变化时重新打开，避免标签页指向已停的实例。
+            let mut opened = state.opened_port.lock().unwrap();
+            if *opened != Some(port) {
+                *opened = Some(port);
                 open_url(&workbench_url(port));
                 log(&format!("已自动打开工作台 :{port}"));
             }
@@ -415,6 +448,27 @@ fn spawn_server_monitor(handle: &AppHandle) {
     });
 }
 
+/// 托盘 helper 看护：被系统杀掉的 helper（签名失效、升级替换）自动重建。
+fn spawn_tray_monitor(handle: &AppHandle) {
+    let h = handle.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(2));
+        let state = h.state::<ShellState>();
+        let exited = match state.tray.lock().unwrap().as_mut() {
+            Some(child) => matches!(child.try_wait(), Ok(Some(_))),
+            None => false,
+        };
+        if !exited {
+            continue;
+        }
+        state.tray.lock().unwrap().take();
+        log("托盘 helper 已退出，自动重建");
+        drop(state);
+        start_tray_helper(&h);
+        std::thread::sleep(Duration::from_secs(5));
+    });
+}
+
 fn stop_tray_helper(state: &ShellState) {
     if let Some(mut child) = state.tray.lock().unwrap().take() {
         let _ = child.kill();
@@ -423,7 +477,37 @@ fn stop_tray_helper(state: &ShellState) {
     let _ = state.tray_in.lock().unwrap().take();
 }
 
-/// 托盘必须由 .app 之外的可执行文件创建：复制二进制到数据目录再拉起。
+/// 把当前可执行文件安装到数据目录供托盘 helper 使用。
+/// 优先硬链接：与 .app 内二进制同一 inode，签名始终有效，也不会复制到半个文件；
+/// 跨卷等不支持硬链接时，退回「临时文件 + 签名校验 + 原子替换」。
+fn install_tray_helper(current: &Path, target: &Path) -> Result<(), String> {
+    if target.exists() {
+        fs::remove_file(target).map_err(|error| format!("清理旧 helper 失败：{error}"))?;
+    }
+    if fs::hard_link(current, target).is_ok() {
+        return Ok(());
+    }
+
+    let temp = target.with_extension(format!("tmp-{}", std::process::id()));
+    let _ = fs::remove_file(&temp);
+    fs::copy(current, &temp).map_err(|error| format!("复制 helper 失败：{error}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&temp, fs::Permissions::from_mode(0o755))
+            .map_err(|error| format!("设置 helper 权限失败：{error}"))?;
+    }
+    // 升级替换 .app 期间可能读到半个二进制，签名为空会被系统 SIGKILL。
+    let checked = Command::new("codesign").arg("-v").arg(&temp).output();
+    if !matches!(checked, Ok(output) if output.status.success()) {
+        let _ = fs::remove_file(&temp);
+        return Err("helper 签名校验失败（源文件可能正在被替换）".into());
+    }
+    fs::rename(&temp, target).map_err(|error| format!("安装 helper 失败：{error}"))?;
+    Ok(())
+}
+
+/// 托盘必须由 .app 之外的可执行文件创建：把二进制安装到数据目录再拉起。
 fn start_tray_helper(handle: &AppHandle) {
     let Some(target) = tray_helper_path() else {
         log("无法确定托盘 helper 路径");
@@ -438,15 +522,9 @@ fn start_tray_helper(handle: &AppHandle) {
     if let Some(dir) = target.parent() {
         let _ = fs::create_dir_all(dir);
     }
-    // 每次都复制：内容变了但大小相同也会漏判，正确性优先
-    if let Err(error) = fs::copy(&current, &target) {
-        log(&format!("托盘 helper 复制失败：{error}"));
+    if let Err(error) = install_tray_helper(&current, &target) {
+        log(&format!("托盘 helper 安装失败：{error}"));
         return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&target, fs::Permissions::from_mode(0o755));
     }
 
     let mut child = match Command::new(&target)
@@ -510,6 +588,8 @@ fn dispatch_menu(handle: &AppHandle, id: &str) {
         }
         "quit" => {
             let state = handle.state::<ShellState>();
+            // 让正在排队的重启请求作废，避免退出后又拉起一个新 server。
+            state.start_request.fetch_add(1, Ordering::SeqCst);
             stop_server(&state);
             stop_tray_helper(&state);
             handle.exit(0);
@@ -633,7 +713,9 @@ fn main() {
                 tray: Mutex::new(None),
                 tray_in: Mutex::new(None),
                 port: Mutex::new(PORT_START),
-                opened: Mutex::new(false),
+                start_lock: Mutex::new(()),
+                start_request: AtomicU64::new(0),
+                opened_port: Mutex::new(None),
             });
             log("橙子AI托盘壳启动");
 
@@ -641,11 +723,13 @@ fn main() {
             let h = app.handle().clone();
             std::thread::spawn(move || start_server(&h));
             spawn_server_monitor(app.handle());
+            spawn_tray_monitor(app.handle());
 
             // SIGINT/SIGTERM：带走 server 与 helper
             let h = app.handle().clone();
             let _ = ctrlc::set_handler(move || {
                 let state = h.state::<ShellState>();
+                state.start_request.fetch_add(1, Ordering::SeqCst);
                 stop_server(&state);
                 stop_tray_helper(&state);
                 h.exit(0);
