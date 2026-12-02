@@ -773,20 +773,39 @@ export const Chatbot = (props: ChatbotProps) => {
   const workspaceDirectory = (): string | undefined =>
     session() ? sessionDirectory(session()!) : selectedProject()?.canonical
 
-  const normalizeWorkspace = (value: string): string => {
-    const trimmed = value.replace(/[\\/]+$/, "")
-    return trimmed.length > 0 ? trimmed : value
+  /** 把命令目录解析成绝对路径；相对路径按当前会话目录解析。 */
+  const resolveWorkspacePath = (base: string, value: string): string => {
+    const parts: string[] = []
+    for (const part of `${value.startsWith("/") ? "" : base}/${value}`.split("/")) {
+      if (part === "" || part === ".") continue
+      if (part === "..") parts.pop()
+      else parts.push(part)
+    }
+    return `/${parts.join("/")}`
   }
 
-  /** 会话已存在时，禁止把工作区切到别的目录，否则 chat 与工作区会串。 */
+  /** 命令目录必须落在当前会话目录内，避免别的会话把工作区带到别处。 */
   const outsideSession = (directory: string | undefined): boolean => {
-    if (!directory || !session()) return false
+    if (!directory) return false
     const current = workspaceDirectory()
-    return current !== undefined && normalizeWorkspace(directory) !== normalizeWorkspace(current)
+    if (current === undefined) return false
+    const base = resolveWorkspacePath("/", current)
+    const candidate = resolveWorkspacePath(base, directory)
+    return candidate !== base && !candidate.startsWith(`${base}/`)
   }
 
   const uiActions: UIActions = {
-    isCurrentSession: (sessionID) => sessionID === undefined || session()?.id === sessionID,
+    // URL 是当前窗口的第一事实源；配置/任务页没有会话路径时退回正在展示的会话。
+    // 两侧都存在时必须一致，避免切换会话的过渡期把命令落到旧窗口。
+    isCurrentSession: (sessionID) => {
+      if (sessionID === undefined) return false
+      const routed = sessionFromLocation()
+      const active = session()?.id
+      if (routed !== undefined) {
+        return routed === sessionID && (active === undefined || active === sessionID)
+      }
+      return active === sessionID
+    },
     openWorkbench: (_mode, directory) => {
       // 只打开右侧工作区；左侧主区保持当前 chatbot（与侧栏「工作台」按钮一致）。
       if (outsideSession(directory)) {
@@ -1421,7 +1440,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     stickToBottom = true
     setJumpVisible(false)
-    if (previousSessionID !== undefined && previousSessionID !== info.id) {
+    if (previousSessionID !== info.id) {
       // Workbench state is scoped to the session. An agent-opened directory
       // must never leak into the next session, otherwise the header shows the
       // new session while the file list still belongs to the old one.
@@ -1733,6 +1752,8 @@ export const Chatbot = (props: ChatbotProps) => {
     // AI 改完文件后通知工作区自动刷新预览/列表；只跟随当前会话，
     // 避免其他项目的编辑打断当前阅读。
     if (event.type === "session.tool.success") {
+      // 没有 sessionID 的工具事件无法判断归属，不能驱动当前工作区。
+      if (sessionID === undefined) return
       const metadata = (event.data as { metadata?: Record<string, unknown> } | undefined)?.metadata
       const files = metadata?.["files"]
       if (Array.isArray(files)) {

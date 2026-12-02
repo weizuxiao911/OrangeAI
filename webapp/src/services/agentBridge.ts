@@ -118,9 +118,10 @@ export const handleAgentEvent = (event: { type: string; data?: Record<string, un
   if (event.type !== COMMAND_TYPE) return false
   const command = parseCommand(event.data)
   if (!command) return true
-  // A command emitted by another session must never touch the workbench that
-  // belongs to the session currently on screen (wrong root -> 404).
-  if (command.sessionID !== undefined && !actions.isCurrentSession(command.sessionID)) {
+  // UI commands may only touch the window that is showing their session.
+  // A missing sessionID cannot be verified, so it is dropped as well; this is
+  // what previously let another session open a file in the current workbench.
+  if (command.sessionID === undefined || !actions.isCurrentSession(command.sessionID)) {
     return true
   }
   const args = command.args ?? {}

@@ -11,8 +11,10 @@
 - `desktop/src-tauri/Info.plist` 增加 Documents / Downloads / Desktop / RemovableVolumes 用途说明，首次访问受保护目录会触发系统授权，而不是静默拒绝。
 - server 在嵌入式 host 的 500 JSON 中识别 `FileSystem.DirectoryAccessDeniedError`，转为 403 并返回「完全磁盘访问」授权指引；专家/配置面板显示可操作提示，不再只显示 `UnexpectedStatus: 500`。
 - 0.1.5 未发布到 GitHub Releases，按同一版本号 `000.001.005` 原地重建，不递增版本；契约写入 `AGENTS.md` 第 8 节第 10 条与 `docs/MAINTENANCE.md` 第 8 节第 7 条。
+- ui-commands 严格按当前窗口会话校验：命令必须带 `sessionID`，且与 URL/当前会话一致才会执行；其他会话的 `open_workbench` / `open_file` 不再作用于当前工作区。工作区目录按当前会话目录解析并限制在会话目录内；切换会话时重置工作区目录与文件请求。
 - 验证：`bun run typecheck` 通过；`bun run test` 14 pass / 0 fail；`bun run contract:check` 200 operations；`scripts/build-desktop.sh` 只产出 `橙子AI.dmg`（346M），仓库与 Tauri bundle 内均无 `.app`；dmg 内 Info.plist 版本 `0.1.5` 且四项权限说明存在，runtime.tar 含新 `workspace-access.ts`。
-- 安装验证：覆盖安装后 macOS 弹出「文稿」授权，TCC 记录 `ai.chengzi.desktop` 为允许；`/api/agent`、`/api/provider`、`/api/model`、`/api/command` 均返回 200，专家列表恢复。
+- ui-commands 隔离测试 3 pass：其他会话命令丢弃、无 `sessionID` 命令丢弃、当前会话命令执行。
+- 安装验证：覆盖安装后 macOS 弹出「文稿」授权，TCC 记录 `ai.chengzi.desktop` 为允许；`/api/agent`、`/api/provider`、`/api/model`、`/api/command` 均返回 200，专家列表恢复；服务端返回的 webapp 为本次构建的 `index-C9X9A6N3.js`。
 
 ### 版本
 
