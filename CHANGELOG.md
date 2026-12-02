@@ -14,6 +14,11 @@
 - 版本升到 0.1.4（`000.001.004`）。
 - 验证：`cargo check` 通过；`bun run typecheck` 通过；`bun run test` 14 pass / 0 fail；`bun run contract:check` 200 operations；`scripts/build-desktop.sh` 产出 `橙子AI.app`（1.5G）与 `橙子AI.dmg`（346M）。安装后实测：helper 与 App 二进制同 inode（links=2）、单实例监听 `127.0.0.1:34096`、`/health` 版本 `000.001.004`。
 
+### 打包规则
+
+- 本地打包只产出 `橙子AI.dmg`，不再复制或保留 `橙子AI.app`；Tauri 的 `.app` 仅作为 dmg 的中间物，构建完成后清理。
+- 默认使用本地构建；未经用户明确要求，不触发 GitHub Actions / Release 流水线。`release.yml` 改为仅手动 `workflow_dispatch`。
+
 ### 版本
 
 - 版本升到 0.1.3（`000.001.003`），包含本轮 webapp 性能优化、工作区 `.mdx` 预览安全调整与文档对齐。

@@ -137,7 +137,7 @@ bun run start
 macOS 桌面托盘应用（菜单栏常驻）：
 
 ```bash
-bash scripts/build-desktop.sh   # Tauri 托盘壳，产出 橙子AI.app 与 dmg
+bash scripts/build-desktop.sh   # Tauri 托盘壳，本地只产出 橙子AI.dmg
 ```
 
 托盘右键菜单：server 状态 / 打开工作台 / 重启 server / 打开日志 / 退出。打包细节见 `desktop/README.md`。
@@ -314,4 +314,4 @@ bun run contract:check
 
 - [CHANGELOG](../CHANGELOG.md)：重要变更、验证结果与提交号。
 - [MAINTENANCE](MAINTENANCE.md)：提交门禁、推送约定、打包约定与当前基线。
-- GitHub Releases：`v*` tag 触发 `.github/workflows/release.yml`，macOS 构建 dmg 并上传；Windows 由 `install.ps1` 源码安装。
+- GitHub Releases：默认本地 `scripts/build-desktop.sh` 构建 dmg，再用 `gh release create` 上传；只有用户明确要求时才手动触发 `.github/workflows/release.yml` 重新构建。Windows 由 `install.ps1` 源码安装。

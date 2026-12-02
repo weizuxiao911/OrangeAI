@@ -1,8 +1,7 @@
 name: Release
 
+# 默认本地打包：只有显式手动触发才走 CI；tag push 不再自动构建。
 on:
-  push:
-    tags: ["macos-*-v*", "windows-*-v*"]
   workflow_dispatch:
     inputs:
       tag:

@@ -119,6 +119,8 @@ bun run contract:check
 5. 对外输出先给结论，再给证据路径与命令输出。
 6. 每次用户可见改动更新 `CHANGELOG.md`；提交前跑门禁，维护约定见 `docs/MAINTENANCE.md`。
 7. 提问与交互以用户级 `~/.config/opencode/AGENTS.md` 为准：需要拍板时用 `question`，一次一问、正文不超过 100 字、选项写清后果。
+8. **本地打包默认**：`bash scripts/build-desktop.sh` 只产出 `橙子AI.dmg`，不生成或保留 `.app` 产物（Tauri 的 `.app` 只是 dmg 的中间物，构建后清理）。
+9. **CI 需显式要求**：用户没有明确说「走 CI」时，不触发 GitHub Actions / Release 流水线；默认本地构建并本地上传 dmg。
 
 ## 9. 存储边界
 

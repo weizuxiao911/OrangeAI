@@ -155,7 +155,7 @@ bun run test
 构建 macOS 托盘应用：
 
 ```bash
-bash scripts/build-desktop.sh   # 产出 橙子AI.app 与 dmg
+bash scripts/build-desktop.sh   # 本地只产出 橙子AI.dmg
 ```
 
 ## 架构

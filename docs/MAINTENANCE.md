@@ -83,14 +83,16 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 
 ## 5. 打包约定
 
-- 除用户明确要求外，不重打 `.app` / dmg。
+- 默认本地打包：`bash scripts/build-desktop.sh`，只产出仓库根 `橙子AI.dmg`；不复制、不保留 `.app`。Tauri 的 `.app` 仅是 dmg 的中间物，构建完成后由脚本清理。
+- 除用户明确要求外，不重打 dmg。
+- 未经用户明确说「走 CI」，不触发 GitHub Actions / Release 流水线；需要发布时本地构建后用 `gh release create` 上传 dmg。
 - 打包前先完成构建与门禁，并确认当前代码就是用户要的版本。
 - 打包产物不提交到仓库。
 
 ## 6. 当前基线（2026-12-02）
 
 - 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.3。
-- 版本：`0.1.2`（`000.001.002`），事实源 `versions/macos.json` / `versions/windows.json`。
+- 版本：`0.1.4`（`000.001.004`），事实源 `versions/macos.json` / `versions/windows.json`。
 - OpenCode V2 契约：200 operations，192 supported；`pty.connect` 由 Fastify 边缘 WebSocket 桥接，其余 3 个 raw WebSocket operation 与 5 个 SDK 尚未实现的 `experimental.blob.*` 写操作显式 501。
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
@@ -110,9 +112,10 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 
 1. 确认目标平台通过门禁（typecheck / test / contract:check）。
 2. 更新 `versions/<platform>.json`，执行 `bun run version:sync` 同步 npm / Tauri 版本字段，再更新 `CHANGELOG.md` 与 `docs/release-notes/<tag>.md`。
-3. 打平台 tag 并推送：`git tag macos-arm64-v0.1.2 && git push origin macos-arm64-v0.1.2`。tag 必须是 `<platform>-<arch>-v<version>`，且与版本事实源一致、单调不回退。
-4. `.github/workflows/release.yml` 先校验 tag 与 release notes 存在，再在对应架构的 macOS runner 上构建，产物重命名为纯 ASCII 的 `OrangeAI_<version>_<arch>.dmg` / `.app.zip` 后上传 Release。
-5. Windows 不产出桌面壳：`install.ps1` 拉取 Release 源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
+3. 本地构建：`bash scripts/build-desktop.sh`。只产出仓库根 `橙子AI.dmg`，不保留 `.app`。
+4. 本地发布：`gh release create <tag> .tmp/OrangeAI_<version>_<arch>.dmg --target dev --notes-file docs/release-notes/<tag>.md --latest`。tag 必须是 `<platform>-<arch>-v<version>`，且与版本事实源一致、单调不回退；上传前把 dmg 复制成纯 ASCII 的 `OrangeAI_<version>_<arch>.dmg`。
+5. 仅当用户明确要求走 CI 时，才手动触发 `.github/workflows/release.yml`（`gh workflow run release.yml -f tag=<tag>`）；该 workflow 不再由 tag push 自动触发，CI 会重新构建并上传 `OrangeAI_<version>_<arch>.dmg` / `.app.zip`。
+6. Windows 不产出桌面壳：`install.ps1` 拉取 Release 源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
 
 约束：
 

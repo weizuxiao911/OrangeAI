@@ -57,24 +57,22 @@ echo "  打包 runtime.tar（保留符号链接）..."
 tar -C "$STAGING/payload" -cf "$TAURI/resources/runtime.tar" .
 echo "  runtime.tar size: $(du -sh "$TAURI/resources/runtime.tar" | cut -f1)"
 
-echo "[4/5] cargo tauri build (app + dmg)"
+echo "[4/5] cargo tauri build (dmg only)"
 cd "$TAURI"
-cargo tauri build --bundles app,dmg
+cargo tauri build --bundles dmg
 
-echo "[5/5] install bundle -> $APP 与 dmg"
-BUILT="$(find "$TAURI/target/release/bundle/macos" -maxdepth 1 -name '*.app' -type d 2>/dev/null | head -1)"
-if [ -z "$BUILT" ]; then
-  echo "tauri build 未产出 .app" >&2
+echo "[5/5] publish dmg (no .app artifact)"
+DMG="$(find "$TAURI/target/release/bundle/dmg" -maxdepth 1 -name '*.dmg' -type f 2>/dev/null | head -1)"
+if [ -z "$DMG" ]; then
+  echo "tauri build 未产出 dmg" >&2
   exit 1
 fi
+cp "$DMG" "$ROOT/橙子AI.dmg"
+echo "built $ROOT/橙子AI.dmg ($(du -sh "$ROOT/橙子AI.dmg" | cut -f1))"
+
+# 本地打包只交付 dmg：清理旧版本留在仓库根的 .app，以及 Tauri 生成的中间 .app。
 rm -rf "$APP"
-cp -R "$BUILT" "$APP"
-echo "built $APP"
-echo "size: $(du -sh "$APP" | cut -f1)"
-DMG="$(find "$TAURI/target/release/bundle/dmg" -maxdepth 1 -name '*.dmg' -type f 2>/dev/null | head -1)"
-if [ -n "$DMG" ]; then
-  cp "$DMG" "$ROOT/橙子AI.dmg"
-  echo "built $ROOT/橙子AI.dmg ($(du -sh "$ROOT/橙子AI.dmg" | cut -f1))"
-else
-  echo "warn: 未产出 dmg" >&2
+if compgen -G "$TAURI/target/release/bundle/macos/*.app" > /dev/null; then
+  rm -rf "$TAURI/target/release/bundle/macos"/*.app
 fi
+echo "removed .app artifacts (dmg is the only local output)"

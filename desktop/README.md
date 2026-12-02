@@ -56,7 +56,7 @@ desktop/
 bash scripts/build-desktop.sh
 ```
 
-流程：typecheck → webapp build → 组装 runtime 并打成 `runtime.tar`（保留符号链接）→ `cargo tauri build --bundles app,dmg` → 安装到仓库根 `橙子AI.app` 与 `橙子AI.dmg`。
+流程：typecheck → webapp build → 组装 runtime 并打成 `runtime.tar`（保留符号链接）→ `cargo tauri build --bundles dmg` → 只把 dmg 复制到仓库根，并清理仓库根与 Tauri bundle 目录里的 `.app` 中间产物。本地不交付 `.app`。
 
 升级机制：解压 marker 记录 `runtime.tar` 的「大小:修改时间」指纹，客户端启动时若指纹变化则清掉旧 runtime 重新解压——同版本号重建也能拿到新代码。
 
