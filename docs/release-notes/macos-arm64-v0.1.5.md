@@ -13,6 +13,13 @@
 - 竖屏视频在 700×400 容器内实测 664×350，`scrollHeight === clientHeight`。
 - headless Chrome 截图确认 HTML 内联样式、内联脚本、外链本地 CSS 均正常。
 - `bun run typecheck`、`bun run test`（14 pass）、200 operation 契约检查通过。
+- 已在打包环境模拟验证：TTS 能复用 `~/Documents/橙子AI/.data/tts` 的 CosyVoice2，不再误报未安装。
+
+### 语音与权限
+
+- TTS 资产跨版本共享：按显式目录、应用数据根、共享应用目录、项目 `.data/tts` 依次查找已安装模型；已装 CosyVoice2 不再误报。
+- 文件权限改为「全局可读、写入需授权」：会话目录内写入直接执行；写到目录外弹出权限申请，不再直接报错。
+- 移除了对 `cd` 和 `mktemp` 的硬限制；shell 输出重定向与常见写命令落到会话外时同样走权限申请。
 
 ### 说明
 
