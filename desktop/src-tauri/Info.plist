@@ -1,9 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <!-- 菜单栏代理应用：无 Dock 图标、无主窗口，只在状态栏显示托盘 -->
   <key>LSUIElement</key>
   <true/>
+  <!-- 默认工作区在 ~/Documents，需要用途说明，macOS 才会弹出授权而不是静默拒绝 -->
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>橙子AI 需要访问“文稿”中的工作区文件，用于读取和编辑你的项目。</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>橙子AI 需要访问“下载”中的工作区文件，用于读取和编辑你的项目。</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>橙子AI 需要访问“桌面”中的工作区文件，用于读取和编辑你的项目。</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>橙子AI 需要访问外置磁盘中的工作区文件，用于读取和编辑你的项目。</string>
 </dict>
 </plist>

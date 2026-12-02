@@ -1,5 +1,6 @@
 import { ClientError } from "@opencode/sdk"
 import { errorStatus } from "../contract/operations.generated.ts"
+import { isWorkspaceAccessDeniedError } from "../workspace-access.ts"
 
 export class HttpError extends Error {
   readonly status: number
@@ -58,6 +59,18 @@ const statusFromCause = (cause: unknown): number => {
   return 502
 }
 
+const workspaceAccessDenied = (
+  directory: string | undefined,
+): { status: number; body: Record<string, unknown> } => ({
+  status: 403,
+  body: {
+    _tag: "WorkspaceAccessDeniedError",
+    message:
+      "无权访问工作区目录。请在 macOS「系统设置 → 隐私与安全性 → 完全磁盘访问」中授权橙子AI，然后重启应用。",
+    ...(directory === undefined ? {} : { directory }),
+  },
+})
+
 const serializeDeclaredError = (error: Record<string, unknown>, tag: string): Record<string, unknown> => {
   const body: Record<string, unknown> = { _tag: tag }
   for (const [key, value] of Object.entries(error)) {
@@ -78,7 +91,13 @@ export const errorBody = (
       ...(error.headers ? { headers: error.headers } : {}),
     }
   }
+  if (isWorkspaceAccessDeniedError(error)) {
+    return workspaceAccessDenied(error.directory)
+  }
   if (error instanceof ClientError) {
+    if (isWorkspaceAccessDeniedError(error.cause)) {
+      return workspaceAccessDenied(error.cause.directory)
+    }
     if (error.reason === "UnexpectedStatus") {
       const status = statusFromCause(error.cause)
       return {
@@ -114,6 +133,9 @@ export const errorBody = (
       return { status: 415, body: { _tag: "InvalidRequestError", message: "Unsupported content type" } }
     }
     const tag = typeof error._tag === "string" ? error._tag : undefined
+    if (tag === "FileSystem.DirectoryAccessDeniedError") {
+      return workspaceAccessDenied(typeof error.directory === "string" ? error.directory : undefined)
+    }
     if (tag) {
       const status = errorStatus[tag] ?? 500
       return { status, body: serializeDeclaredError(error, tag) }

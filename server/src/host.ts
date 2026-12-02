@@ -6,6 +6,7 @@ import { Effect } from "effect"
 import type { AppConfig } from "./config.ts"
 import { importGlobalCredentials } from "./global-credentials.ts"
 import type { Logger } from "./logging.ts"
+import { WorkspaceAccessDeniedError } from "./workspace-access.ts"
 
 type HostFetch = ((input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) & {
   preconnect: () => undefined
@@ -35,6 +36,9 @@ export type EmbeddedHost = OpenCodeClient & {
 }
 
 let embeddedModule: Promise<EmbeddedHostModule> | undefined
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null
 
 /**
  * The public `OpenCode.create()` drops the embedded host runtime after building
@@ -109,9 +113,34 @@ export const createEmbeddedHost = async (config: AppConfig, logger: Logger): Pro
     }),
   )
 
+  // 内置宿主把目录错误包装成 500 JSON，客户端只保留 status，会丢掉
+  // `FileSystem.DirectoryAccessDeniedError` 的目录信息。这里提前识别并抛出
+  // 带目录的传输错误，让 HTTP 边缘返回可操作的 403（macOS TCC 授权提示）。
+  const fetchWithWorkspaceGuard = async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const response = await embedded.fetch(input, init)
+    if (response.status !== 500) return response
+    const copy = response.clone()
+    let body: unknown
+    try {
+      body = await copy.json()
+    } catch {
+      return response
+    }
+    if (!isRecord(body) || body._tag !== "FileSystem.DirectoryAccessDeniedError") return response
+    const directory = typeof body.directory === "string" ? body.directory : undefined
+    log.warn("workspace access denied", {
+      directory,
+      hint: "macOS 需在「系统设置 → 隐私与安全性 → 完全磁盘访问」授权橙子AI后重启应用",
+    })
+    throw new WorkspaceAccessDeniedError(directory)
+  }
+
   const client = ClientOpenCode.make({
     baseUrl: "http://opencode.local",
-    fetch: embedded.fetch as typeof fetch,
+    fetch: fetchWithWorkspaceGuard as typeof fetch,
   })
   const host: EmbeddedHost = {
     ...client,

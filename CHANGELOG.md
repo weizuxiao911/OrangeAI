@@ -5,6 +5,15 @@
 
 ## 2026-12-02
 
+### 0.1.5 原地重建（未发布）
+
+- 修复打包 App 访问默认工作区 `~/Documents/橙子AI/workspaces` 被 macOS TCC 拒绝，导致 `/api/agent`、`/api/provider`、`/api/model`、`/api/command` 全部 500、专家列表加载失败。
+- `desktop/src-tauri/Info.plist` 增加 Documents / Downloads / Desktop / RemovableVolumes 用途说明，首次访问受保护目录会触发系统授权，而不是静默拒绝。
+- server 在嵌入式 host 的 500 JSON 中识别 `FileSystem.DirectoryAccessDeniedError`，转为 403 并返回「完全磁盘访问」授权指引；专家/配置面板显示可操作提示，不再只显示 `UnexpectedStatus: 500`。
+- 0.1.5 未发布到 GitHub Releases，按同一版本号 `000.001.005` 原地重建，不递增版本；契约写入 `AGENTS.md` 第 8 节第 10 条与 `docs/MAINTENANCE.md` 第 8 节第 7 条。
+- 验证：`bun run typecheck` 通过；`bun run test` 14 pass / 0 fail；`bun run contract:check` 200 operations；`scripts/build-desktop.sh` 只产出 `橙子AI.dmg`（346M），仓库与 Tauri bundle 内均无 `.app`；dmg 内 Info.plist 版本 `0.1.5` 且四项权限说明存在，runtime.tar 含新 `workspace-access.ts`。
+- 安装验证：覆盖安装后 macOS 弹出「文稿」授权，TCC 记录 `ai.chengzi.desktop` 为允许；`/api/agent`、`/api/provider`、`/api/model`、`/api/command` 均返回 200，专家列表恢复。
+
 ### 版本
 
 - 版本升到 0.1.5（`000.001.005`），包含工作区视频/图片适配、HTML 文件预览、TTS 资产共享与写入授权。
