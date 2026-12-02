@@ -60,9 +60,7 @@ log() { printf '[setup] %s\n' "$*"; }
 fail() { printf '[setup] 失败：%s\n' "$*" >&2; exit 1; }
 
 write_registry() {
-  local target="$1"
-  mkdir -p "$(dirname "$TTS_REGISTRY")"
-  printf '%s\n' "$target" > "$TTS_REGISTRY"
+  asset_register tts "$1"
 }
 
 if [ -n "$SHARE" ]; then
@@ -70,7 +68,7 @@ if [ -n "$SHARE" ]; then
   if tts_candidate_ready "$target"; then
     write_registry "$target"
     log "已共享 TTS：$target"
-    log "登记位置：$TTS_REGISTRY"
+    log "登记位置：$(asset_registry_file tts)"
     exit 0
   fi
   fail "不是可用的 TTS 安装：$target"
@@ -172,5 +170,5 @@ done
 all_ready || fail "安装完成但自检未通过，检查 $TTS_HOME"
 write_registry "$TTS_HOME"
 log "完成：${TTS_HOME}（profile=${PROFILE}）"
-log "共享登记：$TTS_REGISTRY"
+log "共享登记：$(asset_registry_file tts)"
 du -sh "$TTS_HOME" 2>/dev/null || true

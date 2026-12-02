@@ -58,6 +58,28 @@ agent: contract-review
 9. 技能的目录名用短英文 ID；`SKILL.md` 的 `name` 是用户可见名称，必须用普通人能理解的中文，不暴露内部模块名或技术缩写。
 10. 按需能力（如语音播报）放在 `skills/`，由 `AGENTS.md` 约定何时调用；不要因为是常用能力就加进 server 默认接口。
 
+## 本地资产共享
+
+本地模型、工具和脚本不要各写一套路径。统一使用 `lib/assets.sh`：
+
+```bash
+. "$CONFIG_ROOT/lib/assets.sh"
+
+# 列出某类资产的候选路径（显式环境变量 → 共享登记 → 默认资产根 → 数据根 → 项目 .data/<kind>）
+asset_candidates tts
+
+# 找到首选目录；调用方再校验 venv/权重等是否完整
+asset_home asr
+
+# 把已安装目录登记为共享位置，之后所有应用版本都能复用
+asset_register tts /path/to/tts
+```
+
+- kind 由使用方定义，例如 `tts`、`asr`、`ffmpeg`、`whisper`；不要新增按产品写死的解析规则。
+- 共享登记放在 `~/.config/橙子AI/assets/<kind>`（或 `CHENGZI_ASSETS_REGISTRY`），内容是一行绝对路径。
+- 默认安装根：`CHENGZI_ASSETS_HOME`，否则数据根下 `assets/`，再否则按平台放到应用数据目录。
+- 技能只负责校验自己那类资产是否完整；路径解析交给 `lib/assets.sh`。
+
 ## apps 目录
 
 `apps/{action}.mdx` 是应用级 MDX 配置，webapp 通过 server 的文件接口读取，不打包进构建产物。
