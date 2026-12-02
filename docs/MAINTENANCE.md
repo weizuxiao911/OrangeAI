@@ -115,7 +115,7 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 3. 本地构建：`bash scripts/build-desktop.sh`。只产出仓库根 `橙子AI.dmg`，不保留 `.app`。
 4. 本地发布：`gh release create <tag> .tmp/OrangeAI_<version>_<arch>.dmg --target dev --notes-file docs/release-notes/<tag>.md --latest`。tag 必须是 `<platform>-<arch>-v<version>`，且与版本事实源一致、单调不回退；上传前把 dmg 复制成纯 ASCII 的 `OrangeAI_<version>_<arch>.dmg`。
 5. 仅当用户明确要求走 CI 时，才手动触发 `.github/workflows/release.yml`（`gh workflow run release.yml -f tag=<tag>`）；该 workflow 不再由 tag push 自动触发，CI 会重新构建并上传 `OrangeAI_<version>_<arch>.dmg` / `.app.zip`。
-6. Windows 不产出桌面壳：`install.ps1` 拉取 Release 源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
+6. Windows 不产出桌面壳：`install.ps1` 按 `windows-<arch>-v*` tag 解析该平台最新版本（不依赖 GitHub 全局 Latest），拉取源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
 
 约束：
 

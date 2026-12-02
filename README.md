@@ -24,7 +24,7 @@
 | 模块 | 能力 |
 | --- | --- |
 | 会话 | 流式回复、思考过程、消息回退、分支、历史会话、回收站 |
-| 工作区 | 文件树、文本/Markdown/MDX/图片/docx/pptx/xlsx/音视频预览、在线编辑保存、下载、AI 改完自动刷新 |
+| 工作区 | 文件树、文本/Markdown/MDX/HTML/图片/docx/pptx/xlsx/音视频预览、在线编辑保存、下载、AI 改完自动刷新 |
 | 终端 | 工作区底部多标签终端，真实 PTY |
 | 项目 | 任意目录即项目，收藏管理，AI 可在项目根下自动开新工作区 |
 | 专家·技能 / 插件·连接器 | 配置对话 + 右侧管理面板；插件按 `opencode.json` 的 `plugins` 启停，连接器支持远程 URL 与本地命令 MCP |
@@ -63,7 +63,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 4. 生成开始菜单快捷方式「橙子AI」
 5. 启动本地服务并打开 <http://127.0.0.1:34096>
 
-要求：Windows 10/11，PowerShell 5.1+。数据在 `%LOCALAPPDATA%\OrangeAI\data`，项目默认在 `文档\橙子AI\workspaces`。
+要求：Windows 10/11，PowerShell 5.1+。数据在 `%LOCALAPPDATA%\OrangeAI\data`，项目默认在 `文档\橙子AI\workspaces`。安装脚本按 `windows-<arch>-v*` tag 解析该平台最新版本，不依赖 GitHub 全仓库唯一的 Latest 标签。
 
 > Windows 版目前是「本地服务 + 浏览器」形态，没有托盘壳。关闭命令窗口即停止服务。
 

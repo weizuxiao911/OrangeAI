@@ -4,7 +4,7 @@
 #
 # 环境变量：
 #   ORANGEAI_REPO     GitHub 仓库，默认 weizuxiao911/OrangeAI
-#   ORANGEAI_VERSION  Release tag，默认 latest
+#   ORANGEAI_VERSION  Release tag，默认 auto（按 windows-<arch> 选最新）
 #
 #Requires -Version 5.1
 [CmdletBinding()]
@@ -59,9 +59,34 @@ if (-not $bun) {
 Say "Bun：$((& bun --version))"
 
 # 2. 源码包
-Say "读取 Release：$Repo@$Version"
 $headers = @{ "User-Agent" = "orangeai-install"; "Accept" = "application/vnd.github+json" }
-$api = "https://api.github.com/repos/$Repo/releases/$Version"
+
+# GitHub 全仓库只有一个 Latest 标签，平台版本必须按 tag 自行解析。
+$archRaw = if ($env:PROCESSOR_ARCHITECTURE) { $env:PROCESSOR_ARCHITECTURE.ToUpperInvariant() } else { "" }
+$Arch = if ($archRaw -eq "ARM64") { "arm64" } else { "amd64" }
+
+$tag = $Version
+if ($Version -eq "latest") {
+    Say "查询 windows-$Arch 最新版本…"
+    $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=100" -Headers $headers
+    $best = $null
+    foreach ($item in $releases) {
+        if ($item.tag_name -match "^windows-$Arch-v(\d+)\.(\d+)\.(\d+)$") {
+            $candidate = [pscustomobject]@{
+                Tag = $item.tag_name
+                Version = [version]("{0}.{1}.{2}" -f $matches[1], $matches[2], $matches[3])
+            }
+            if ($null -eq $best -or $candidate.Version -gt $best.Version) { $best = $candidate }
+        }
+    }
+    if ($null -eq $best) {
+        Fail "没有找到 windows-$Arch 的 Release。可到 https://github.com/$Repo/releases 查看，或用 ORANGEAI_VERSION 指定 tag。"
+    }
+    $tag = $best.Tag
+}
+
+Say "读取 Release：$Repo@$tag"
+$api = "https://api.github.com/repos/$Repo/releases/tags/$tag"
 try {
     $release = Invoke-RestMethod -Uri $api -Headers $headers
 } catch {
