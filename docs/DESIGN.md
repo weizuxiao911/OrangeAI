@@ -106,7 +106,7 @@ desktop/
   src-tauri/               bundle 配置、Info.plist、图标
 scripts/
   build-desktop.sh         macOS 托盘应用构建（runtime.tar + Tauri）
-  build-macos-app.sh       旧版纯 shell .app 构建
+  build-macos-app.sh       旧版纯 shell .app 构建（需 ALLOW_APP_BUNDLE=1）
   dev-restart.sh           本地类型检查、构建与重启
   version.ts               版本契约 CLI
   sync-version.ts          从 versions/ 生成 npm / Tauri 版本字段

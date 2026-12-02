@@ -3,6 +3,15 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
+
+# 本地打包默认只产出 dmg（scripts/build-desktop.sh）。
+# 这个旧脚本只在显式允许时生成 .app，避免绕过默认规则。
+if [ "${ALLOW_APP_BUNDLE:-0}" != "1" ]; then
+  echo "本地打包默认不生成 .app；请用 scripts/build-desktop.sh 产出 dmg。" >&2
+  echo "如确需 .app，设置 ALLOW_APP_BUNDLE=1 再运行。" >&2
+  exit 1
+fi
+
 APP="$ROOT/橙子AI.app"
 MACOS="$APP/Contents/MacOS"
 RESOURCES="$APP/Contents/Resources"

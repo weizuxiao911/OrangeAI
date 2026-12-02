@@ -18,6 +18,7 @@
 
 - 本地打包只产出 `橙子AI.dmg`，不再复制或保留 `橙子AI.app`；Tauri 的 `.app` 仅作为 dmg 的中间物，构建完成后清理。
 - 默认使用本地构建；未经用户明确要求，不触发 GitHub Actions / Release 流水线。`release.yml` 改为仅手动 `workflow_dispatch`。
+- 旧版 `scripts/build-macos-app.sh` 需显式 `ALLOW_APP_BUNDLE=1` 才会生成 `.app`，默认拒绝。
 
 ### 版本
 
