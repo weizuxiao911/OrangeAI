@@ -312,6 +312,8 @@ fn start_server_locked(handle: &AppHandle, state: &ShellState, request: u64) {
             copy_dir_recursive(&bundled, &config_dir);
         }
     }
+    // 升级后同步应用自带的插件/共享库/内置技能，避免 webapp 与配置版本错位。
+    sync_builtin_config(&root, &config_dir);
     // 只有用户显式设置 CHENGZI_WORKSPACE 才透传；默认路径交给 server 处理，
     // 避免被当作"显式指定"而跳过自动创建目录。
     let explicit_workspace = std::env::var("CHENGZI_WORKSPACE").ok();
@@ -370,8 +372,12 @@ fn copy_dir_recursive(from: &Path, to: &Path) {
     let _ = fs::create_dir_all(to);
     if let Ok(entries) = fs::read_dir(from) {
         for entry in entries.flatten() {
+            let name = entry.file_name();
+            if matches!(name.to_str(), Some(".DS_Store" | ".tmp" | ".tts")) {
+                continue;
+            }
             let src = entry.path();
-            let dst = to.join(entry.file_name());
+            let dst = to.join(&name);
             if src.is_dir() {
                 copy_dir_recursive(&src, &dst);
             } else {
@@ -379,6 +385,34 @@ fn copy_dir_recursive(from: &Path, to: &Path) {
             }
         }
     }
+}
+
+/// 应用自带的配置（插件、共享库、内置技能）随版本更新，不能只在首次安装时
+/// 复制一次。用户自己新增的技能/插件不在同步范围内，不会被删除。
+fn sync_builtin_config(root: &Path, config: &Path) {
+    let bundled = root.join("config");
+    if !bundled.is_dir() {
+        return;
+    }
+    for relative in ["lib", "plugins/ui-commands"] {
+        let source = bundled.join(relative);
+        if source.is_dir() {
+            copy_dir_recursive(&source, &config.join(relative));
+        }
+    }
+    if let Ok(entries) = fs::read_dir(bundled.join("skills")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if matches!(name.to_str(), Some(".DS_Store" | ".tmp" | ".tts")) {
+                continue;
+            }
+            let source = entry.path();
+            if source.is_dir() {
+                copy_dir_recursive(&source, &config.join("skills").join(&name));
+            }
+        }
+    }
+    log("已同步内置配置（plugins/lib/skills）");
 }
 
 /// /health 轮询：只有真的 200 才切「运行中」。

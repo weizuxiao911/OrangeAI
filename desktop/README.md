@@ -66,7 +66,7 @@ bash scripts/build-desktop.sh
 
 `~/Library/Application Support/橙子AI/`（与单进程版 launcher 一致）：
 
-- `.config/opencode/` 应用配置（首次从 bundle 的 `config/` 复制）
+- `.config/opencode/` 应用配置（首次从 bundle 的 `config/` 复制；之后每次启动同步内置 `plugins/ui-commands`、`lib`、内置 `skills`，用户自建技能/插件保留）
 - `logs/server.log` server 日志（托盘「打开日志」）
 - `shell.log` 壳自身日志
 - `bin/chengzi-tray` 托盘 helper 副本
