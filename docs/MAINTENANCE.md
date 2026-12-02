@@ -105,6 +105,9 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 - 旧会话如果已经创建在 `workspaces/ws-*`，会保留原目录；界面现在显示真实路径，不会自动搬家。
 - 打开过旧页面的浏览器可能仍引用旧构建 chunk；刷新一次即可。
 - 运行中回退会被拒绝，这是服务端的 `SessionBusyError`，界面已改为先提示停止。
+- **macOS 目录权限**：打包应用访问 `~/Documents`、`~/Downloads` 等受保护目录，必须在 `desktop/src-tauri/Info.plist` 声明用途说明，并由系统弹窗授权。若 `/api/agent`、`/api/provider`、`/api/model` 等同时 500/403，先查「系统设置 → 隐私与安全性 → 完全磁盘访问」和 TCC 记录，不要先当成服务端 bug。
+- **ui-commands 会话隔离**：命令必须带 `sessionID`，且与 URL/当前会话一致；缺失或跨会话一律丢弃。修改这块必须覆盖三个用例：跨会话丢弃、无 `sessionID` 丢弃、当前会话执行。
+- **安装后回归**：不要只看 `/health`。至少确认版本号、`/api/agent` 200、Info.plist 的目录用途说明存在、`runtime.tar` 含本次新增文件；手工组装的 dmg 不能替代这条检查。
 
 ## 8. 发布流程
 
