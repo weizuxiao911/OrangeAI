@@ -7,6 +7,7 @@
   - `ready=false` → 才说明未安装；安装前问用户一次，不装则用 `--fallback` 走系统 `say`，不反复劝。
 - 默认女性温柔音色（gentle）、语速 1.0；用户指定语气或语速时以用户为准。
 - 档位默认 `auto`：优先 `full`，只装了 `small` 时自动用 `small`，不会误报未就绪。
-- TTS 资产跨版本共享：按 `CHENGZI_TTS_HOME` → 应用数据根 `tts/` → `~/Library/Application Support/橙子AI/tts` 等共享目录 → 当前目录/技能目录的 `.data/tts` 查找已安装模型；找到就直接复用，不重复下载。`say.sh --check` 的 `tts_home` 会显示实际位置。
+- TTS 资产跨版本共享：按 `CHENGZI_TTS_HOME` → 共享登记文件 `~/.config/橙子AI/tts-home` → 应用数据根 `tts/` → 共享应用目录 → 当前目录/技能目录的 `.data/tts` 查找已安装模型；找到就直接复用，不重复下载。`say.sh --check` 的 `tts_home` 会显示实际位置。
+- 自定义安装位置：设置 `CHENGZI_TTS_HOME=/path/to/tts`，或运行 `scripts/setup.sh --share /path/to/tts` 写入共享登记；之后所有版本都从该位置读取。
 - 音频输出到当前会话的 `.tmp/`，生成后播放；不要写到 `/tmp`、用户主目录或其他项目。
 - 合成成本：RTF 1.5–1.8，冷启动 5–45 秒，峰值内存约 6G；长文本先压成 2–3 句摘要再播。

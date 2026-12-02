@@ -7,9 +7,17 @@ set -euo pipefail
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # TTS 资产是跨版本共享的：先找已装好的目录，再决定新安装落到哪。
-# 优先级：显式 CHENGZI_TTS_HOME > 数据根 > 应用共享目录 > 项目 .data/tts > 技能目录。
+# 优先级：显式 CHENGZI_TTS_HOME > 共享登记文件 > 数据根 > 应用共享目录 > 项目 .data/tts > 技能目录。
+TTS_REGISTRY="${CHENGZI_TTS_REGISTRY:-${XDG_CONFIG_HOME:-$HOME/.config}/橙子AI/tts-home}"
+export TTS_REGISTRY
+
 tts_candidate_ready() {
   [ -x "$1/venv/bin/python" ] && [ -d "$1/pretrained_models" ]
+}
+
+read_tts_registry() {
+  [ -f "$TTS_REGISTRY" ] || return 0
+  head -n 1 "$TTS_REGISTRY" 2>/dev/null || true
 }
 
 append_candidate() {
@@ -33,12 +41,11 @@ append_walk_candidates() {
 resolve_tts_home() {
   TTS_CANDIDATES=()
   append_candidate "${CHENGZI_TTS_HOME:-}"
+  append_candidate "$(read_tts_registry)"
   [ -n "${CHENGZI_DATA_ROOT:-}" ] && append_candidate "$CHENGZI_DATA_ROOT/tts"
   append_candidate "$HOME/Library/Application Support/橙子AI/tts"
   append_candidate "$HOME/.local/share/橙子AI/tts"
   append_candidate "$HOME/.cache/橙子AI/tts"
-  # 开发/源码安装常见位置：仓库在 ~/Documents/橙子AI，模型在 .data/tts。
-  append_candidate "$HOME/Documents/橙子AI/.data/tts"
   append_walk_candidates "$PWD"
   append_walk_candidates "$SKILL_DIR"
   append_candidate "$SKILL_DIR/.tts"
@@ -51,9 +58,13 @@ resolve_tts_home() {
     fi
   done
 
-  # 尚未安装：优先用显式配置/应用数据根，其次项目 .data/tts，最后技能目录。
+  # 尚未安装：优先用显式配置/共享登记/应用数据根，其次项目 .data/tts，最后技能目录。
+  local registered
+  registered="$(read_tts_registry)"
   if [ -n "${CHENGZI_TTS_HOME:-}" ]; then
     printf '%s' "$CHENGZI_TTS_HOME"
+  elif [ -n "$registered" ]; then
+    printf '%s' "$registered"
   elif [ -n "${CHENGZI_DATA_ROOT:-}" ]; then
     printf '%s' "$CHENGZI_DATA_ROOT/tts"
   elif [ -d "$PWD/.data" ]; then

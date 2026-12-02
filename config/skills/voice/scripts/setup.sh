@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # 幂等安装：venv + 依赖 + CosyVoice 仓库 + 权重。
-# 用法：scripts/setup.sh [--profile full|small|both] [--check]
+# 用法：scripts/setup.sh [--profile full|small|both] [--check] [--share [目录]]
 #   full  = CosyVoice2-0.5B        （约 4.7G，效果最好）
 #   small = CosyVoice-300M-Instruct（约 2.1G，低配机器用）
 #   both  = 两个都装
+#   --share [目录]  把已有 TTS 目录登记为共享位置（省略则用当前解析结果）
 
 set -euo pipefail
 
@@ -16,10 +17,17 @@ PY_VERSION="3.12"
 PROFILE="full"
 PROFILE_EXPLICIT=""
 CHECK=""
+SHARE=""
+SHARE_PATH=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --profile) PROFILE="$2"; PROFILE_EXPLICIT="1"; shift 2 ;;
     --check) CHECK="1"; shift ;;
+    --share)
+      SHARE="1"
+      shift
+      if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then SHARE_PATH="$1"; shift; fi
+      ;;
     *) echo "未知参数：$1" >&2; exit 1 ;;
   esac
 done
@@ -50,6 +58,23 @@ profiles() {
 
 log() { printf '[setup] %s\n' "$*"; }
 fail() { printf '[setup] 失败：%s\n' "$*" >&2; exit 1; }
+
+write_registry() {
+  local target="$1"
+  mkdir -p "$(dirname "$TTS_REGISTRY")"
+  printf '%s\n' "$target" > "$TTS_REGISTRY"
+}
+
+if [ -n "$SHARE" ]; then
+  target="${SHARE_PATH:-$TTS_HOME}"
+  if tts_candidate_ready "$target"; then
+    write_registry "$target"
+    log "已共享 TTS：$target"
+    log "登记位置：$TTS_REGISTRY"
+    exit 0
+  fi
+  fail "不是可用的 TTS 安装：$target"
+fi
 
 model_ready() { [ -d "$(model_dir_of "$1")" ] && [ -f "$(model_dir_of "$1")/llm.pt" ]; }
 repo_ready() { [ -f "$TTS_REPO/cosyvoice/cli/cosyvoice.py" ]; }
@@ -145,5 +170,7 @@ PY
 done
 
 all_ready || fail "安装完成但自检未通过，检查 $TTS_HOME"
+write_registry "$TTS_HOME"
 log "完成：${TTS_HOME}（profile=${PROFILE}）"
+log "共享登记：$TTS_REGISTRY"
 du -sh "$TTS_HOME" 2>/dev/null || true
