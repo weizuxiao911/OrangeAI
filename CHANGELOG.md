@@ -20,6 +20,12 @@
 - 默认使用本地构建；未经用户明确要求，不触发 GitHub Actions / Release 流水线。`release.yml` 改为仅手动 `workflow_dispatch`。
 - 旧版 `scripts/build-macos-app.sh` 需显式 `ALLOW_APP_BUNDLE=1` 才会生成 `.app`，默认拒绝。
 
+### 工作区预览
+
+- 视频与图片按容器 `object-fit: contain` 缩放，完整显示、不放大、不出现滚动条；竖屏视频也居中留边。
+- HTML 文件默认渲染为沙箱 iframe 预览，编辑仍是源码：本地样式表/脚本会内联，相对图片走文件读取接口；CSP 禁止预览页访问本地 API、表单、弹窗与 fetch/XHR。
+- 验证：headless Chrome 截图确认 HTML 内联样式、内联脚本、外链本地 CSS 均生效；竖屏视频在 700×400 容器内为 664×350，`scrollHeight === clientHeight`。
+
 ### 版本
 
 - 版本升到 0.1.3（`000.001.003`），包含本轮 webapp 性能优化、工作区 `.mdx` 预览安全调整与文档对齐。

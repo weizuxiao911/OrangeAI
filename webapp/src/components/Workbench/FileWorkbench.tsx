@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX 
 import { api } from "../../services/api"
 import { Markdown, type MarkdownRendererProps } from "../Markdown"
 import { MermaidBlock } from "./MermaidBlock"
+import { buildHtmlPreview } from "../../services/htmlPreview"
 import type Spreadsheet from "x-data-spreadsheet"
 import type { SheetData, SpreadsheetData } from "x-data-spreadsheet"
 import { zip } from "fflate"
@@ -68,6 +69,7 @@ const LANGUAGE_BY_EXT: Readonly<Record<string, string>> = {
 type PreviewKind =
   | "text"
   | "markdown"
+  | "html"
   | "image"
   | "video"
   | "audio"
@@ -125,6 +127,10 @@ const isVideo = (path: string): boolean => VIDEO_EXTENSIONS.has(extensionOf(path
 const isAudio = (path: string): boolean => AUDIO_EXTENSIONS.has(extensionOf(path))
 const isMarkdown = (path: string): boolean => MARKDOWN_EXTENSIONS.has(extensionOf(path))
 const isMdx = (path: string): boolean => extensionOf(path) === "mdx"
+const isHtml = (path: string): boolean => {
+  const ext = extensionOf(path)
+  return ext === "html" || ext === "htm"
+}
 const isDocx = (path: string): boolean => extensionOf(path) === "docx"
 const isPptx = (path: string): boolean => extensionOf(path) === "pptx"
 const isSpreadsheet = (path: string): boolean => {
@@ -335,6 +341,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [mode, setMode] = createSignal<Mode>("read")
   const [preview, setPreview] = createSignal("")
   const [draft, setDraft] = createSignal("")
+  const [htmlDoc, setHtmlDoc] = createSignal("")
   const [highlighted, setHighlighted] = createSignal("")
   const [mediaURL, setMediaURL] = createSignal("")
   const [previewError, setPreviewError] = createSignal("")
@@ -367,6 +374,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     setMode("read")
     setPreview("")
     setDraft("")
+    setHtmlDoc("")
     setHighlighted("")
     setPreviewError("")
     setTruncated(false)
@@ -376,6 +384,29 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     spreadsheet = undefined
     releaseMedia()
   }
+
+  // HTML preview is rebuilt from the saved text. It runs in a sandboxed iframe;
+  // see services/htmlPreview.ts for the URL/CSP handling.
+  createEffect(() => {
+    const file = selected()
+    const directory = props.directory
+    const source = preview()
+    if (kind() !== "html" || file === null || directory === undefined || source.length === 0) {
+      setHtmlDoc("")
+      return
+    }
+    let cancelled = false
+    void buildHtmlPreview(source, file.path, directory)
+      .then((document) => {
+        if (!cancelled) setHtmlDoc(document)
+      })
+      .catch(() => {
+        if (!cancelled) setHtmlDoc("")
+      })
+    onCleanup(() => {
+      cancelled = true
+    })
+  })
 
   const load = async (relative: string): Promise<void> => {
     const directory = props.directory
@@ -600,6 +631,10 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         // Never seed the editor with a truncated body: saving it would replace
         // the original file with the preview.
         setDraft(oversized ? "" : text)
+        if (isHtml(full)) {
+          setKind("html")
+          return
+        }
         if (isMdx(full)) {
           // Workspace files are untrusted (cloned repos, AI output). Evaluating
           // MDX runs its JavaScript in the app origin, where it could call the
@@ -985,7 +1020,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
 
   const editable = (): boolean =>
     !truncated() &&
-    (kind() === "text" || kind() === "markdown" || kind() === "xlsx")
+    (kind() === "text" || kind() === "markdown" || kind() === "html" || kind() === "xlsx")
   const externalEditable = (): boolean => kind() === "docx" || kind() === "pptx"
 
   return (
@@ -1247,6 +1282,19 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             onOpenFile={openMarkdownLink}
                           />
                         </div>
+                      </Show>
+                      <Show when={kind() === "html"}>
+                        <Show
+                          when={htmlDoc().length > 0}
+                          fallback={<div class="file-workbench__preview-empty">正在渲染 HTML…</div>}
+                        >
+                          <iframe
+                            class="file-workbench__html"
+                            sandbox="allow-scripts"
+                            srcdoc={htmlDoc()}
+                            title={baseName(file().path)}
+                          />
+                        </Show>
                       </Show>
                       <Show when={kind() === "text"}>
                         <pre class="file-workbench__code">
