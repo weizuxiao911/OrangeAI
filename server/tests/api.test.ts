@@ -51,14 +51,14 @@ describe("embedded OpenCode V2 service", () => {
     server = await createServer({ host, config, logger })
     address = await server.listen()
     client = OpenCode.make({ baseUrl: address })
-  })
+  }, 30_000)
 
   afterAll(async () => {
     if (sessionID) await client.session.remove({ sessionID }).catch(() => {})
     await server?.close()
     await host?.close()
     await rm(workspace, { recursive: true, force: true })
-  })
+  }, 30_000)
 
   test("contract covers all official V2 operations", () => {
     expect(contract.operationCount).toBe(200)

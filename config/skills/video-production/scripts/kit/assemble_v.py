@@ -1,5 +1,5 @@
 import json, os, subprocess
-HERE=os.path.dirname(os.path.abspath(__file__)); WS=os.path.dirname(HERE)
+HERE=os.path.dirname(os.path.abspath(__file__)); WS=os.environ.get("VIDEO_PROJECT") or os.path.dirname(HERE)
 CLIPS=os.path.join(WS,".tmp","clips_v")
 OUT=os.path.join(WS,"橙子AI_宣传片_竖屏1080x1920.mp4")
 tl=json.load(open(os.path.join(WS,".tmp","timeline.json"),encoding="utf-8"))

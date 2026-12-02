@@ -3,6 +3,27 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 2026-12-03
+
+### 0.1.7
+
+- 版本升到 0.1.7（`000.001.007`）。
+- 工作区文件列表与内容区之间新增可拖拽分隔条：拖动改宽度并记住偏好；双击或按 `Home` 恢复自适应；方向键微调，按住 Shift 加大步长。
+- 自适应宽度改为跟随窗口增长（上限 420px），并移除工作区整体 1100px 宽度限制，宽屏下内容区能占满面板。
+- 更新内置 `video-production` 技能：明确通用管线与可替换画面层的分层，补充风格 A/B/C 的边界与素材来源。
+- 本地打包并覆盖安装 `/Applications/橙子AI.app`；只交付 dmg，不保留 `.app`。
+- 本次不发布到 GitHub Releases。
+
+### 工作区文件预览扩展
+
+- 图片：新增 `.svg`、`.jpe`；官方文件读取返回 `application/octet-stream`，现在按扩展名重建带正确 MIME 的 Blob，`image/svg+xml`、`image/gif`、`image/avif` 等不再空白或不解码。
+- 新增 PDF 预览（iframe）、CSV/TSV 表格预览（可切回源码编辑并保存原文）。
+- 新增 zip/tar/gz/tgz 压缩包内容列表；rar/7z/bz2/xz 仍只显示类型图标。
+- 未知二进制文件兜底为十六进制 + ASCII 预览（前 4KB），不再只提示「不支持预览」。
+- 文本类型补充 `ipynb`、`srt`、`vtt`、`ics`、`npmrc`、`yarnrc`、`tfvars`、`gitattributes` 等。
+- 测试：`server/tests/api.test.ts` 的 `beforeAll` / `afterAll` 提高到 30 秒，避免 `models.dev` 网络超时与关闭耗时导致 hook 误报失败。
+- 验证：`bun run typecheck`、`bun run test`（14 pass）、`bun run contract:check`（200 operations）、`bun run webapp:build` 通过。
+
 ## 2026-12-02
 
 ### 0.1.6

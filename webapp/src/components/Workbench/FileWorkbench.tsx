@@ -39,9 +39,21 @@ export interface FileWorkbenchProps {
   readonly request?: FileRequest | undefined
 }
 
-const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"])
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "jpe", "gif", "webp", "bmp", "ico", "avif", "svg"])
+const MEDIA_MIME_BY_EXT: Readonly<Record<string, string>> = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", jpe: "image/jpeg",
+  gif: "image/gif", webp: "image/webp", bmp: "image/bmp", ico: "image/x-icon",
+  avif: "image/avif", svg: "image/svg+xml",
+  mp4: "video/mp4", webm: "video/webm", ogv: "video/ogg", mov: "video/quicktime", m4v: "video/x-m4v",
+  mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", aac: "audio/aac",
+  ogg: "audio/ogg", flac: "audio/flac", opus: "audio/ogg", pdf: "application/pdf",
+}
 const VIDEO_EXTENSIONS = new Set(["mp4", "webm", "ogv", "mov", "m4v"])
 const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "m4a", "aac", "ogg", "flac", "opus"])
+const PDF_EXTENSIONS = new Set(["pdf"])
+const CSV_EXTENSIONS = new Set(["csv", "tsv"])
+/** fflate 能解析的归档；rar/7z/bz2/xz 仍只显示图标，交给系统打开。 */
+const PREVIEW_ARCHIVE_EXTENSIONS = new Set(["zip", "tar", "gz", "tgz"])
 const MARKDOWN_EXTENSIONS = new Set(["md", "markdown"])
 const TEXT_EXTENSIONS = new Set([
   "md", "mdx", "markdown", "txt", "log", "ts", "tsx", "js", "jsx", "mjs", "cjs", "json",
@@ -50,7 +62,8 @@ const TEXT_EXTENSIONS = new Set([
   "rs", "java", "kt", "kts", "swift", "c", "h", "cc", "cpp", "hpp", "cs", "m", "mm", "scala",
   "lua", "dart", "r", "pl", "ex", "exs", "erl", "hs", "clj", "cljs", "vue", "svelte", "astro",
   "sql", "graphql", "gql", "proto", "tf", "hcl", "dockerfile", "makefile", "cmake", "gradle",
-  "env", "lock", "gitignore", "dockerignore", "editorconfig",
+  "env", "lock", "gitignore", "gitattributes", "dockerignore", "editorconfig",
+  "npmrc", "yarnrc", "tfvars", "ipynb", "srt", "vtt", "ics",
 ])
 
 const LANGUAGE_BY_EXT: Readonly<Record<string, string>> = {
@@ -73,10 +86,20 @@ type PreviewKind =
   | "image"
   | "video"
   | "audio"
+  | "pdf"
+  | "csv"
   | "docx"
   | "pptx"
   | "xlsx"
+  | "archive"
+  | "hex"
   | "unsupported"
+
+interface ArchiveRow {
+  readonly name: string
+  readonly size: number
+  readonly directory: boolean
+}
 
 type Mode = "read" | "edit"
 
@@ -112,6 +135,11 @@ const DOCX_MAX_BYTES = 32 * 1024 * 1024
 const PPTX_MAX_BYTES = 64 * 1024 * 1024
 const SPREADSHEET_MAX_BYTES = 32 * 1024 * 1024
 const MEDIA_MAX_BYTES = 256 * 1024 * 1024
+const ARCHIVE_MAX_BYTES = 64 * 1024 * 1024
+const ARCHIVE_MAX_ENTRIES = 5000
+const HEX_PREVIEW_BYTES = 4096
+const LIST_WIDTH_KEY = "chengzi.file-workbench.list-width"
+const LIST_WIDTH_MIN = 180
 
 const megabytes = (bytes: number): string => `${Math.round(bytes / 1024 / 1024)}MB`
 
@@ -122,6 +150,77 @@ const escapeHtml = (text: string): string =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
 
+const tarString = (block: Uint8Array, start: number, length: number): string => {
+  const slice = block.subarray(start, start + length)
+  const end = slice.findIndex((byte) => byte === 0)
+  return new TextDecoder().decode(end < 0 ? slice : slice.subarray(0, end)).replaceAll("\\", "/")
+}
+
+const parseTar = (bytes: Uint8Array): ArchiveRow[] => {
+  const rows: ArchiveRow[] = []
+  let offset = 0
+  while (offset + 512 <= bytes.byteLength) {
+    const header = bytes.subarray(offset, offset + 512)
+    const name = tarString(header, 0, 100)
+    if (name.length === 0) break
+    const prefix = tarString(header, 345, 155)
+    const full = prefix.length > 0 ? `${prefix}/${name}` : name
+    const size = Number.parseInt(tarString(header, 124, 12).trim(), 8) || 0
+    const flag = header[156] ?? 48
+    rows.push({ name: full, size, directory: flag === 53 || full.endsWith("/") })
+    offset += 512 + Math.ceil(size / 512) * 512
+  }
+  return rows
+}
+
+const parseArchive = async (path: string, bytes: Uint8Array): Promise<ArchiveRow[]> => {
+  const ext = extensionOf(path)
+  const { unzipSync, gunzipSync } = await import("fflate")
+  if (ext === "zip") {
+    return Object.entries(unzipSync(bytes)).map(([name, data]) => ({
+      name,
+      size: data.byteLength,
+      directory: name.endsWith("/"),
+    }))
+  }
+  let payload = bytes
+  if (ext === "gz" || ext === "tgz") payload = gunzipSync(bytes)
+  if (ext === "tar" || ext === "tgz") return parseTar(payload)
+  const name = baseName(path).replace(/\.gz$/i, "")
+  return [{ name, size: payload.byteLength, directory: false }]
+}
+
+const readListWidth = (): number | null => {
+  try {
+    const raw = localStorage.getItem(LIST_WIDTH_KEY)
+    if (raw === null) return null
+    const value = Number(raw)
+    return Number.isFinite(value) && value >= LIST_WIDTH_MIN ? value : null
+  } catch {
+    return null
+  }
+}
+
+const persistListWidth = (value: number | null): void => {
+  try {
+    if (value === null) localStorage.removeItem(LIST_WIDTH_KEY)
+    else localStorage.setItem(LIST_WIDTH_KEY, String(value))
+  } catch {
+    // 宽度偏好持久化失败不影响本次布局。
+  }
+}
+
+const formatHex = (bytes: Uint8Array): string => {
+  const lines: string[] = []
+  for (let offset = 0; offset < bytes.byteLength; offset += 16) {
+    const slice = bytes.subarray(offset, offset + 16)
+    const hex = Array.from(slice, (byte) => byte.toString(16).padStart(2, "0")).join(" ").padEnd(47, " ")
+    const ascii = Array.from(slice, (byte) => (byte >= 32 && byte <= 126 ? String.fromCharCode(byte) : ".")).join("")
+    lines.push(`${offset.toString(16).padStart(8, "0")}  ${hex}  |${ascii}|`)
+  }
+  return lines.join("\n")
+}
+
 const isImage = (path: string): boolean => IMAGE_EXTENSIONS.has(extensionOf(path))
 const isVideo = (path: string): boolean => VIDEO_EXTENSIONS.has(extensionOf(path))
 const isAudio = (path: string): boolean => AUDIO_EXTENSIONS.has(extensionOf(path))
@@ -131,6 +230,9 @@ const isHtml = (path: string): boolean => {
   const ext = extensionOf(path)
   return ext === "html" || ext === "htm"
 }
+const isPdf = (path: string): boolean => PDF_EXTENSIONS.has(extensionOf(path))
+const isCsv = (path: string): boolean => CSV_EXTENSIONS.has(extensionOf(path))
+const isPreviewArchive = (path: string): boolean => PREVIEW_ARCHIVE_EXTENSIONS.has(extensionOf(path))
 const isDocx = (path: string): boolean => extensionOf(path) === "docx"
 const isPptx = (path: string): boolean => extensionOf(path) === "pptx"
 const isSpreadsheet = (path: string): boolean => {
@@ -344,11 +446,15 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [htmlDoc, setHtmlDoc] = createSignal("")
   const [highlighted, setHighlighted] = createSignal("")
   const [mediaURL, setMediaURL] = createSignal("")
+  const [archiveRows, setArchiveRows] = createSignal<readonly ArchiveRow[]>([])
+  const [hexPreview, setHexPreview] = createSignal("")
   const [previewError, setPreviewError] = createSignal("")
   const [truncated, setTruncated] = createSignal(false)
   const [saving, setSaving] = createSignal(false)
   const [downloading, setDownloading] = createSignal("")
   const [sheetData, setSheetData] = createSignal<SpreadsheetData | undefined>(undefined)
+  const [listWidth, setListWidth] = createSignal<number | null>(readListWidth())
+  const [listResizing, setListResizing] = createSignal(false)
   let objectURL: string | undefined
   let docxHost: HTMLDivElement | undefined
   let pptxHost: HTMLDivElement | undefined
@@ -357,6 +463,10 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   let docxBuffer: ArrayBuffer | undefined
   let pptxBuffer: ArrayBuffer | undefined
   let highlightVersion = 0
+  let listStartX = 0
+  let listStartWidth = 0
+  let listBodyWidth = 0
+  let listMoved = false
 
   const releaseMedia = (): void => {
     if (objectURL !== undefined) {
@@ -379,10 +489,68 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     setPreviewError("")
     setTruncated(false)
     setSheetData(undefined)
+    setArchiveRows([])
+    setHexPreview("")
     docxBuffer = undefined
     pptxBuffer = undefined
     spreadsheet = undefined
     releaseMedia()
+  }
+
+  const clampListWidth = (value: number, total: number): number => {
+    const max = Math.max(LIST_WIDTH_MIN, Math.min(total * 0.7, total - 320))
+    return Math.round(Math.min(max, Math.max(LIST_WIDTH_MIN, value)))
+  }
+  const startListResize = (event: PointerEvent): void => {
+    if (window.matchMedia("(max-width: 900px)").matches) return
+    const body = (event.currentTarget as HTMLElement).parentElement
+    if (!body) return
+    listBodyWidth = body.getBoundingClientRect().width
+    listStartX = event.clientX
+    listStartWidth = listWidth() ?? listBodyWidth * 0.24
+    listMoved = false
+    setListResizing(true)
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    event.preventDefault()
+  }
+  const moveListResize = (event: PointerEvent): void => {
+    if (!listResizing()) return
+    if (Math.abs(event.clientX - listStartX) > 2) listMoved = true
+    setListWidth(clampListWidth(listStartWidth + event.clientX - listStartX, listBodyWidth))
+  }
+  const endListResize = (event: PointerEvent): void => {
+    if (!listResizing()) return
+    setListResizing(false)
+    if (listMoved) persistListWidth(listWidth())
+    try {
+      ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
+    } catch {
+      // Pointer capture may already be released.
+    }
+  }
+  const resetListWidth = (): void => {
+    setListWidth(null)
+    persistListWidth(null)
+  }
+  const nudgeListWidth = (event: KeyboardEvent): void => {
+    const step = event.shiftKey ? 60 : 20
+    const total = (event.currentTarget as HTMLElement).parentElement?.getBoundingClientRect().width ?? 800
+    if (event.key === "Home") {
+      event.preventDefault()
+      resetListWidth()
+      return
+    }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+    event.preventDefault()
+    const current = listWidth() ?? total * 0.24
+    const next = event.key === "ArrowLeft" ? current - step : current + step
+    const value = clampListWidth(next, total)
+    setListWidth(value)
+    persistListWidth(value)
+  }
+  const listStyle = (): string | undefined => {
+    const width = listWidth()
+    return width === null ? undefined : `--list-width:${width}px`
   }
 
   // HTML preview is rebuilt from the saved text. It runs in a sandboxed iframe;
@@ -552,17 +720,55 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       const length = Number.isFinite(declared) && declared > 0 ? declared : 0
       const tooLarge = (limit: number): boolean => length > limit
 
+      if (isPdf(full)) {
+        if (tooLarge(MEDIA_MAX_BYTES)) {
+          throw new Error(
+            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(MEDIA_MAX_BYTES)}；请用「外部打开」`,
+          )
+        }
+        const bytes = await response.arrayBuffer()
+        objectURL = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }))
+        setMediaURL(objectURL)
+        setKind("pdf")
+        return
+      }
+
       if (isImage(full) || isVideo(full) || isAudio(full)) {
         if (tooLarge(MEDIA_MAX_BYTES)) {
           throw new Error(
             `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(MEDIA_MAX_BYTES)}；请用「外部打开」播放`,
           )
         }
-        const blob = await response.blob()
-        objectURL = URL.createObjectURL(blob)
+        // 官方文件读取返回 octet-stream；blob 必须带正确 MIME，否则 SVG
+        // 这类靠类型识别的格式会以 `<img>` 空白收场，GIF/AVIF 也可能不解码。
+        const bytes = await response.arrayBuffer()
+        const mime = MEDIA_MIME_BY_EXT[extensionOf(full)] ?? "application/octet-stream"
+        objectURL = URL.createObjectURL(new Blob([bytes], { type: mime }))
         setMediaURL(objectURL)
         setKind(isImage(full) ? "image" : isVideo(full) ? "video" : "audio")
         return
+      }
+
+      if (isPreviewArchive(full)) {
+        if (tooLarge(ARCHIVE_MAX_BYTES)) {
+          throw new Error(
+            `压缩包约 ${megabytes(length)}，超出预览上限 ${megabytes(ARCHIVE_MAX_BYTES)}；请用「外部打开」`,
+          )
+        }
+        try {
+          const rows = await parseArchive(full, new Uint8Array(await response.arrayBuffer()))
+          if (rows.length > ARCHIVE_MAX_ENTRIES) {
+            throw new Error(`压缩包内文件超过 ${ARCHIVE_MAX_ENTRIES} 个，仅显示前 ${ARCHIVE_MAX_ENTRIES} 个`)
+          }
+          setArchiveRows(rows.slice(0, ARCHIVE_MAX_ENTRIES))
+          setKind("archive")
+          return
+        } catch (cause) {
+          if (cause instanceof Error && cause.message.includes("超过")) throw cause
+          setPreviewError(cause instanceof Error ? cause.message : "压缩包解析失败")
+          setKind("archive")
+          return
+        }
       }
 
       if (isDocx(full)) {
@@ -631,6 +837,20 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         // Never seed the editor with a truncated body: saving it would replace
         // the original file with the preview.
         setDraft(oversized ? "" : text)
+        if (isCsv(full) && !oversized) {
+          try {
+            cachedXLSX ??= await import("xlsx")
+            const delimiter = extensionOf(full) === "tsv" ? "\t" : ","
+            const workbook = cachedXLSX.read(text, { type: "string", FS: delimiter })
+            const data = toSpreadsheetData(workbook)
+            setSheetData(data)
+            setKind("csv")
+            schedule(() => void mountSpreadsheet(data))
+            return
+          } catch {
+            // 解析失败就退回纯文本预览，至少能看原始内容。
+          }
+        }
         if (isHtml(full)) {
           setKind("html")
           return
@@ -652,8 +872,19 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         return
       }
 
-      setKind("unsupported")
-      setPreviewError("这个文件暂不支持预览（支持 docx、pptx、xlsx、Markdown/MDX、图片、音视频、文本与代码）")
+      // 兜底：任何二进制都给出十六进制 + ASCII 预览，至少能识别文件头。
+      await response.body?.cancel().catch(() => undefined)
+      const ranged = await fetch(url, {
+        headers: { ...headers, range: `bytes=0-${HEX_PREVIEW_BYTES - 1}` },
+      })
+      if (ranged.ok || ranged.status === 206) {
+        const bytes = new Uint8Array(await ranged.arrayBuffer())
+        setHexPreview(formatHex(bytes))
+        setKind("hex")
+      } else {
+        setKind("unsupported")
+        setPreviewError(`文件读取失败：${ranged.status}`)
+      }
     } catch (cause) {
       setPreviewError(cause instanceof Error ? cause.message : "文件读取失败")
     } finally {
@@ -1020,7 +1251,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
 
   const editable = (): boolean =>
     !truncated() &&
-    (kind() === "text" || kind() === "markdown" || kind() === "html" || kind() === "xlsx")
+    (kind() === "text" || kind() === "markdown" || kind() === "html" || kind() === "xlsx" || kind() === "csv")
   const externalEditable = (): boolean => kind() === "docx" || kind() === "pptx"
 
   return (
@@ -1037,7 +1268,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           </div>
         }
       >
-        <div class="file-workbench__body">
+        <div class="file-workbench__body" style={listStyle()}>
           <aside class="file-workbench__list">
             <Show when={path().length > 0}>
               <div class="file-workbench__list-head">
@@ -1150,13 +1381,29 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
             </div>
           </aside>
 
+          <div
+            class="file-workbench__resizer"
+            classList={{ "is-resizing": listResizing() }}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整文件列表宽度，双击恢复自适应"
+            title="拖动调整宽度；双击恢复自适应"
+            tabindex="0"
+            onPointerDown={startListResize}
+            onPointerMove={moveListResize}
+            onPointerUp={endListResize}
+            onPointerCancel={endListResize}
+            onDblClick={resetListWidth}
+            onKeyDown={nudgeListWidth}
+          />
+
           <section class="file-workbench__preview">
             <Show
               when={selected()}
               fallback={
                 <div class="file-workbench__preview-empty">
                   <span>选择左侧文件查看内容</span>
-                  <small>支持 docx、pptx、xlsx、Markdown/MDX、图片、音视频、文本与代码</small>
+                  <small>支持 PDF、docx、pptx、xlsx、CSV/TSV、Markdown/MDX、图片（含 SVG/GIF）、音视频、压缩包目录、文本代码；其他文件显示十六进制</small>
                 </div>
               }
             >
@@ -1237,6 +1484,13 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                           <img src={mediaURL()} alt={baseName(file().path)} />
                         </div>
                       </Show>
+                      <Show when={kind() === "pdf" && mediaURL().length > 0}>
+                        <iframe
+                          class="file-workbench__pdf"
+                          src={mediaURL()}
+                          title={baseName(file().path)}
+                        />
+                      </Show>
                       <Show when={kind() === "video" && mediaURL().length > 0}>
                         <div class="file-workbench__media">
                           <video src={mediaURL()} controls preload="metadata" />
@@ -1263,13 +1517,28 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                           }}
                         />
                       </Show>
-                      <Show when={kind() === "xlsx"}>
+                      <Show when={kind() === "xlsx" || kind() === "csv"}>
                         <div
                           class="file-workbench__sheet-host"
                           ref={(element) => {
                             sheetHost = element
                           }}
                         />
+                      </Show>
+                      <Show when={kind() === "archive"}>
+                        <div class="file-workbench__archive">
+                          <For each={archiveRows()}>
+                            {(row) => (
+                              <div class="file-workbench__archive-row">
+                                <span title={row.name}>{row.directory ? `${row.name}/` : row.name}</span>
+                                <small>{row.directory ? "目录" : `${row.size} B`}</small>
+                              </div>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                      <Show when={kind() === "hex"}>
+                        <pre class="file-workbench__code file-workbench__hex">{hexPreview()}</pre>
                       </Show>
                       <Show when={kind() === "markdown"}>
                         <div class="file-workbench__markdown">
