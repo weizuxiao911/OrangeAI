@@ -31,6 +31,11 @@
 - ui-commands 只执行当前窗口会话的命令：必须带 `sessionID`，且与 URL/当前会话一致；缺失或跨会话直接丢弃。
 - 切换会话会重置工作区目录与文件请求，其他会话的 `open_file` / `open_workbench` 不再把当前工作区带到错误根目录。
 
+### 升级与构建
+
+- 应用启动时同步内置 `plugins/ui-commands`、`lib` 和内置 `skills`，避免旧配置与新 webapp 协议错位导致 UI 指令失效；用户自建技能/插件保留。
+- 本地构建把 Tauri 编译目录放到应用数据根 `build/`，避开源码在 `~/Documents` 下时 macOS TCC 导致的 `EPERM`，只把 dmg 拷回仓库。
+
 ### 说明
 
 - 0.1.5 此前未发布到 GitHub Releases，本次按同一版本号原地重建，未递增版本。
