@@ -15,6 +15,7 @@
 - 验证：`bun run typecheck` 通过；`bun run test` 14 pass / 0 fail；`bun run contract:check` 200 operations；`scripts/build-desktop.sh` 只产出 `橙子AI.dmg`（346M），仓库与 Tauri bundle 内均无 `.app`；dmg 内 Info.plist 版本 `0.1.5` 且四项权限说明存在，runtime.tar 含新 `workspace-access.ts`。
 - ui-commands 隔离测试 3 pass：其他会话命令丢弃、无 `sessionID` 命令丢弃、当前会话命令执行。
 - 内置配置随应用升级同步：启动时更新 bundle 内的 `plugins/ui-commands`、`lib` 和内置 `skills`；用户自建技能/插件保留。修复旧配置里的插件协议与新 webapp 不一致、导致 ui-commands 全部被丢弃的问题。
+- 构建脚本把 Tauri 编译目录放到应用数据根 `build/`，避开源码在 `~/Documents` 下时 macOS TCC 导致的 `tauri-build` EPERM；只把 dmg 拷回仓库。
 - 安装验证：覆盖安装后 macOS 弹出「文稿」授权，TCC 记录 `ai.chengzi.desktop` 为允许；`/api/agent`、`/api/provider`、`/api/model`、`/api/command` 均返回 200，专家列表恢复；服务端返回的 webapp 为本次构建的 `index-C9X9A6N3.js`。
 
 ### 版本

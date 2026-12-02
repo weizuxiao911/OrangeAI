@@ -56,7 +56,7 @@ desktop/
 bash scripts/build-desktop.sh
 ```
 
-流程：typecheck → webapp build → 组装 runtime 并打成 `runtime.tar`（保留符号链接）→ `cargo tauri build --bundles dmg` → 只把 dmg 复制到仓库根，并清理仓库根与 Tauri bundle 目录里的 `.app` 中间产物。本地不交付 `.app`。
+流程：typecheck → webapp build → 组装 runtime 并打成 `runtime.tar`（保留符号链接）→ 把 `desktop/` 复制到应用数据根的 `build/`（源码在 `~/Documents` 下时避开 macOS TCC 导致的 `EPERM`）→ `cargo tauri build --bundles dmg` → 只把 dmg 复制到仓库根，并清理仓库根与构建目录里的 `.app` 中间产物。本地不交付 `.app`。可用 `CHENGZI_BUILD_DIR` 指定编译目录。
 
 升级机制：解压 marker 记录 `runtime.tar` 的「大小:修改时间」指纹，客户端启动时若指纹变化则清掉旧 runtime 重新解压——同版本号重建也能拿到新代码。
 
