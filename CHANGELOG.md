@@ -5,6 +5,13 @@
 
 ## 2026-12-02
 
+### 0.1.6
+
+- 默认交付补齐两个内置技能：`bilibili-capture`（B 站链接解析为视频/封面/字幕/参考帧）与 `video-production`（本地 TTS + 程序化渲染 + ffmpeg 出片）。
+- 应用启动时同步 bundle 内 `skills/` 到用户配置目录，升级用户无需手动复制，自建技能与插件保留。
+- 版本升到 0.1.6（`000.001.006`）。
+- 验证：`scripts/build-desktop.sh` 产出 `橙子AI.dmg`（346M）；runtime.tar 内含两个新技能；安装后 `/health` 与 Info.plist 版本为 0.1.6。
+
 ### 0.1.5 原地重建（未发布）
 
 - 修复打包 App 访问默认工作区 `~/Documents/橙子AI/workspaces` 被 macOS TCC 拒绝，导致 `/api/agent`、`/api/provider`、`/api/model`、`/api/command` 全部 500、专家列表加载失败。
