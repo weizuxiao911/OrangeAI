@@ -23,6 +23,7 @@
 - 新增项目根目录 `PRODUCT-DIRECTION.md`，记录开发版面向 FDE 的定位、交付产物入口编排，以及 server / SDK 底座不变的架构边界。
 - 新增根目录 `index.html` 落地页：由独立 HTML 合入，保持原有 UI 风格；macOS 下载链接修正到 v0.1.7，Windows 保持 v0.1.4，三个下载 URL 均实测 200。
 - `AGENTS.md` 强化 `question` 规则：弹窗必须自带前因后果、不依赖上文，核心作用是消除歧义。
+- GitHub Pages 已启用：源为 `dev` 分支根目录，站点 https://weizuxiao911.github.io/OrangeAI/ 已构建成功；仓库主页链接已指向该地址。
 - 验证：在 `/tmp` 下 `say.sh --check`、`assets.sh resolve tts`、`assets.py resolve tts`、`tts_batch.py --check` 均返回同一份模型路径。
 
 ### 0.1.7
