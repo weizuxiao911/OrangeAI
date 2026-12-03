@@ -5,6 +5,26 @@
 
 ## 2026-12-03
 
+### 视频能力重构：导演专家 + 片种技能
+
+- 新增专家 `短视频导演`（`config/agents/短视频导演.md`，primary）：负责需求确认、风格方案、分镜、样片、终审五个卡点，按片种调用技能，不直接写渲染代码。
+- 新增技能 `参考片还原`（`config/skills/video-replica/`）：抓片 → 逐镜拆解 → 风格规格 → 1 镜样张 → 全量；明确 `参考片 ≠ 对应主题`，风格必须经卡点 ② 确认。
+- 新增技能 `讲解视频`（`config/skills/video-explainer/`）：大纲 → 口播稿 → 逐句配音 → 时间轴 → 画面 → 合成 → 物料，附主题选择对比表。
+- `video-production` 降级为**视频管线库**，SKILL.md 顶部新增「门禁」：不直接承接需求，风格与规格未确认不得 `setup` 与渲染；验收清单新增第 0 条「风格已由用户确认」。
+- `config/apps/conf.mdx` 的「视频创作」分组挂入 `短视频导演`。
+- 起因：一次「拆解还原」需求被直接映射到手绘主题，未与用户确认风格即全量渲染；本次把「拍板」从技能实现层移到专家层。
+
+### 0.1.8
+
+- 新增 `config/lib/` 共享资产解析层：`assets.sh` 与 `assets.py` 按 kind 解析路径（显式变量 → 共享登记 → 默认/数据根 → 当前目录与配置根向上的 `.data/<kind>` → 额外候选），解析到即写共享登记，之后跨目录、跨版本复用；`config/lib/README.md` 写明扩展方式。
+- 语音播报技能改用通用 `asset_resolve tts`，不再只靠当前目录向上查找；`say.sh --check` 从任意工作目录都能找到已装模型。
+- 视频制作技能不再硬编码 `~/Library/Application Support/橙子AI/tts`：`make.sh` 通过共享解析器取 `TTS_HOME` 并复用同一份 venv 的 Python；`tts_batch.py` 用 Python 版解析器，并支持 `--check` 先确认模型与解释器。
+- 版本升到 0.1.8（`000.001.008`）；0.1.7 已发布，不复用版本号。
+- 新增项目根目录 `PRODUCT-DIRECTION.md`，记录开发版面向 FDE 的定位、交付产物入口编排，以及 server / SDK 底座不变的架构边界。
+- 新增根目录 `index.html` 落地页：由独立 HTML 合入，保持原有 UI 风格；macOS 下载链接修正到 v0.1.7，Windows 保持 v0.1.4，三个下载 URL 均实测 200。
+- `AGENTS.md` 强化 `question` 规则：弹窗必须自带前因后果、不依赖上文，核心作用是消除歧义。
+- 验证：在 `/tmp` 下 `say.sh --check`、`assets.sh resolve tts`、`assets.py resolve tts`、`tts_batch.py --check` 均返回同一份模型路径。
+
 ### 0.1.7
 
 - 版本升到 0.1.7（`000.001.007`）。

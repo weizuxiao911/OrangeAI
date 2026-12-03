@@ -118,7 +118,7 @@ bun run contract:check
 4. 不把能从代码/文档/命令查到的事实拿去问用户。
 5. 对外输出先给结论，再给证据路径与命令输出。
 6. 每次用户可见改动更新 `CHANGELOG.md`；提交前跑门禁，维护约定见 `docs/MAINTENANCE.md`。
-7. 提问与交互以用户级 `~/.config/opencode/AGENTS.md` 为准：需要拍板时用 `question`，一次一问、正文不超过 100 字、选项写清后果。
+7. 提问与交互以用户级 `~/.config/opencode/AGENTS.md` 为准：需要拍板时用 `question`，一次一问、正文不超过 100 字、选项写清后果。每个 `question` 必须自带前因后果，不依赖上文：正文直接说清「现状是什么、为什么必须问、选了会怎样」，禁止先输出大段文本再用 question 代指「上述/这个/如下」或抛出没头没尾的问句。UI 空间有限且弹窗会遮罩输出，question 的唯一核心价值是消除理解歧义，不是把决策成本转给用户。
 8. **本地打包默认**：`bash scripts/build-desktop.sh` 只产出 `橙子AI.dmg`，不生成或保留 `.app` 产物（Tauri 的 `.app` 只是 dmg 的中间物，构建后清理）。
 9. **CI 需显式要求**：用户没有明确说「走 CI」时，不触发 GitHub Actions / Release 流水线；默认本地构建并本地上传 dmg。
 10. **未发布版本可原地重建**：某版本尚未打 tag、也未发布到 GitHub Releases 时，允许在 `dev` 上修改源码后按同一版本号重新打包，不递增版本号；一旦发布，版本号必须单调递增、不得重用。原地重建需在 `CHANGELOG.md` 注明。
