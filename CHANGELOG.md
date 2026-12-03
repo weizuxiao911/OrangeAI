@@ -5,6 +5,20 @@
 
 ## 2026-12-03
 
+### 0.2.0
+
+- 版本定义升到 0.2.0（`000.002.000`）：橙子AI 同时作为开发创作者的生产力工具，以及交付客户的 AI 工具底座。
+- `PRODUCT-DIRECTION.md` 记录团队对专家与技能的认知：专家（primary）管业务场景与目标、对客交互并可管理子专家；技能（SKILL）是完成任务的具体方式/本领；专家提供场景与目标，技能提供手段，形成闭环。
+- 交付模型：按项目工作区隔离业务数据，重新编排左侧入口，把验证过的专家/技能/插件/连接器交付为垂直业务场景的 AI 工作台。
+
+### 移除视频制作能力（用户要求重新编排）
+
+- 删除专家 `短视频导演`：`config/agents/短视频导演.md` 与 `.config/opencode/agents/短视频导演.md`。
+- 删除技能 `video-production`、`video-explainer`、`video-replica`：仓库 `config/skills/` 与应用配置 `.config/opencode/skills/` 同步移除，重装不会恢复。
+- 保留 `douyin-capture`、`bilibili-capture`（素材抓取）与 `voice`（语音播报）。
+- 删除前已打包备份：`workspaces/ws-20261203-125559-69f2/deleted-video-skills-backup-20261203-1442.tar.gz`。
+- 起因：手绘/程序化画面上限受限，成片达不到用户预期；视频编排改由用户重新设计。
+
 ### 视频能力重构：导演专家 + 片种技能
 
 - 新增专家 `短视频导演`（`config/agents/短视频导演.md`，primary）：负责需求确认、风格方案、分镜、样片、终审五个卡点，按片种调用技能，不直接写渲染代码。
@@ -20,10 +34,22 @@
 - 语音播报技能改用通用 `asset_resolve tts`，不再只靠当前目录向上查找；`say.sh --check` 从任意工作目录都能找到已装模型。
 - 视频制作技能不再硬编码 `~/Library/Application Support/橙子AI/tts`：`make.sh` 通过共享解析器取 `TTS_HOME` 并复用同一份 venv 的 Python；`tts_batch.py` 用 Python 版解析器，并支持 `--check` 先确认模型与解释器。
 - 版本升到 0.1.8（`000.001.008`）；0.1.7 已发布，不复用版本号。
+- 默认配置内置 Playwright MCP 连接器：使用 `/bin/sh` 包装定位本机 Node 20+ 的 `npx`，固定 `@playwright/mcp@0.0.86`，避免依赖个人绝对路径。实测 `/api/mcp` 返回 `playwright` 状态 `connected`。
 - 新增项目根目录 `PRODUCT-DIRECTION.md`，记录开发版面向 FDE 的定位、交付产物入口编排，以及 server / SDK 底座不变的架构边界。
 - 新增根目录 `index.html` 落地页：由独立 HTML 合入，保持原有 UI 风格；macOS 下载链接修正到 v0.1.7，Windows 保持 v0.1.4，三个下载 URL 均实测 200。
 - `AGENTS.md` 强化 `question` 规则：弹窗必须自带前因后果、不依赖上文，核心作用是消除歧义。
 - GitHub Pages 已启用：源为 `dev` 分支根目录，站点 https://weizuxiao911.github.io/OrangeAI/ 已构建成功；仓库主页链接已指向该地址。
+- webapp 无会话首页路由从 `/` 改为 `/dashboard`，旧根路径自动跳转；会话、`/config`、`/tasks` 路由不变。
+- 落地页作为独立 `webapp/public/landing.html` 融入 webapp 构建，在下载按钮上方新增「开始使用」按钮，点击跳 `/dashboard`；GitHub Pages 的 `index.html` 与交互保持不变。
+- 源码服务根路径 `/` 优先返回落地页 `landing.html`，`/dashboard` 仍是工作台入口；`/landing.html` 也可直接访问；没有落地页时 `/` 回退到 webapp 首页。
+- webapp 内嵌落地页 Hero 区改为两个按钮：「开始使用」跳 `/dashboard`、「立即下载」跳 GitHub Releases；顶栏「立即下载」移除。GitHub Pages 的 `index.html` 不变。
+- 落地页改为 Solid 组件 `components/Landing`，整页结构/样式/交互脚本由组件装载；SPA 前端路由按 `/` 与 `/dashboard` 分别渲染落地页和工作台；不再使用独立 `landing.html` 静态文件。server 源码无改动。
+- 左侧边栏把「专家·技能」「插件·连接器」合并为单一「应用中心」入口；顶栏显示「应用中心」标题，四类标签下移到主区域，顺序为「专家 / 技能 / 连接器 / 插件」，改为居中胶囊切换并带流体阻尼动画。
+- 应用中心改为只读审计页：独立组件 `components/CapabilityCenter`，按四类展示名称、说明、来源与启用状态；去掉 chatbot 会话、配置专家、文件编辑与任何写入操作。SPA 路由 `/config/*` 直接渲染该组件。
+- 应用中心定位修正：它只是把专家/技能/插件/连接器收进一个左侧入口，不重做 UI 交互；恢复原配置中心布局、侧栏项目/最近、会话与聊天面板。四类标签统一展示；列表去掉「启用/停用」「打开」等直接编辑入口，仅保留状态显示，AI 仍可通过对话修改。
+- 应用中心布局调整：移除顶栏右上角「新配置会话 / 历史会话」按钮；配置清单从右侧浮层移到主区域并居中显示，去掉容器边框与背景；聊天区与输入框在应用中心内隐藏；「以工作区打开配置」按钮改用统一的工作区图标，可把配置目录当作工作目录查看和编辑。
+- 应用中心清单完善：列表项左右 flex 布局、右侧按钮垂直居中；铭牌标签标注类型——专家「主专家/子专家/全站」、技能「内置/集成」；插件与连接器列表一致，均用启用/禁用开关表示状态，不再重复显示状态标签与「打开」按钮；开关写入 opencode.json 的 plugins / mcp 配置；胶囊标签文字水平居中。
+- 测试：把核心 wrapper 用例超时提高到 30 秒，避免 `models.dev` 网络抖动导致偶发失败。
 - 验证：在 `/tmp` 下 `say.sh --check`、`assets.sh resolve tts`、`assets.py resolve tts`、`tts_batch.py --check` 均返回同一份模型路径。
 
 ### 0.1.7

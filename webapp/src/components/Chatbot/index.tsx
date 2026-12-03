@@ -754,6 +754,19 @@ export const Chatbot = (props: ChatbotProps) => {
     })()
   }
 
+  /** 把应用配置目录当作工作目录打开：可查看并编辑 agents/skills/plugins/opencode.json。 */
+  const openConfigAsWorkbench = (): void => {
+    void (async () => {
+      const { configRoot } = await loadRuntimeInfo()
+      if (!configRoot) {
+        toast("没有拿到应用配置根目录，请重启应用")
+        return
+      }
+      setWorkbenchDirectory(configRoot)
+      showWorkbench()
+    })()
+  }
+
   const openConfigPlugin = (pluginID: string): void => {
     void (async () => {
       const { configRoot } = await loadRuntimeInfo()
@@ -1493,18 +1506,15 @@ export const Chatbot = (props: ChatbotProps) => {
 
   const CONFIG_AGENT_CHOICE: AgentChoice = { id: CONFIG_AGENT, name: CONFIG_AGENT, mode: "primary" }
 
+  /** 能力中心统一暴露四类配置；入口合并后不再按两组拆分标签。 */
   const configTabs = (
-    section: ConfigSection,
-  ): readonly { readonly section: ConfigSection; readonly label: string }[] =>
-    section === "experts" || section === "skills"
-      ? [
-          { section: "experts", label: "专家" },
-          { section: "skills", label: "技能" },
-        ]
-      : [
-          { section: "plugins", label: "插件" },
-          { section: "connectors", label: "连接器" },
-        ]
+    _section: ConfigSection,
+  ): readonly { readonly section: ConfigSection; readonly label: string }[] => [
+    { section: "experts", label: "专家" },
+    { section: "skills", label: "技能" },
+    { section: "plugins", label: "插件" },
+    { section: "connectors", label: "连接器" },
+  ]
 
   /** 同组 tab 切换：只换管理面板与 URL，不新建会话。 */
   const switchConfigSection = (section: ConfigSection): void => {
@@ -3859,38 +3869,13 @@ export const Chatbot = (props: ChatbotProps) => {
             </svg>
           </button>
           <div class="topbar__title-wrap">
-            <Show
-              when={isConfigSection(activePanel())}
-              fallback={
-                <strong class="topbar__title">
-                  {activePanel() === "tasks"
-                    ? "定时任务"
-                    : session()?.title || "开始对话"}
-                </strong>
-              }
-            >
-              <div
-                class="topbar__config-tabs"
-                role="tablist"
-                style={`--tab-index:${configTabIndex()}`}
-              >
-                <span class="topbar__config-tab-pill" aria-hidden="true" />
-                <For each={configTabs(activePanel() as ConfigSection)}>
-                  {(tab) => (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activePanel() === tab.section}
-                      class="topbar__config-tab"
-                      classList={{ "is-active": activePanel() === tab.section }}
-                      onClick={() => switchConfigSection(tab.section)}
-                    >
-                      {tab.label}
-                    </button>
-                  )}
-                </For>
-              </div>
-            </Show>
+            <strong class="topbar__title">
+              {isConfigSection(activePanel())
+                ? "应用中心"
+                : activePanel() === "tasks"
+                  ? "定时任务"
+                  : session()?.title || "开始对话"}
+            </strong>
             {renderSessionViewSwitcher()}
           </div>
           <div class="topbar__right">
@@ -3958,44 +3943,14 @@ export const Chatbot = (props: ChatbotProps) => {
               <button
                 type="button"
                 class="topbar__workbench-toggle"
-                aria-label="新会话"
-                title="新的配置会话（沿用配置管理专家与配置目录）"
-                onClick={() =>
-                  resetToConfigPreset(activePanel() as ConfigSection, configRoot())
-                }
+                aria-label="以工作区打开配置"
+                title="以工作区打开配置目录，查看和编辑配置文件"
+                onClick={openConfigAsWorkbench}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 4.2a7.8 7.8 0 1 1-4.2 14.37L4.2 19.8l1.2-3.62A7.8 7.8 0 0 1 12 4.2Z" />
-                  <path d="M12 8.5v7M8.5 12h7" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                class="topbar__workbench-toggle"
-                aria-label="历史会话"
-                title="历史会话（应用配置目录）"
-                onClick={() => void openConfigHistory()}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 12a8 8 0 1 0 2.34-5.66" />
-                  <path d="M4 4v4h4" />
-                  <path d="M12 8v4l3 2" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                class="topbar__workbench-toggle"
-                classList={{ "is-active": configPanelOpen() }}
-                aria-label={configPanelOpen() ? "收起管理面板" : "打开管理面板"}
-                aria-pressed={configPanelOpen()}
-                title={configPanelOpen() ? "收起管理面板" : "打开管理面板"}
-                onClick={toggleConfigPanel}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M9 6h11M9 12h11M9 18h11" />
-                  <circle cx="4.6" cy="6" r="1.3" />
-                  <circle cx="4.6" cy="12" r="1.3" />
-                  <circle cx="4.6" cy="18" r="1.3" />
+                  <rect x="3" y="4" width="18" height="16" rx="3" />
+                  <path d="M15 4v16" />
+                  <path d="M7.5 9h4.5M7.5 12h4.5M7.5 15h3" />
                 </svg>
               </button>
             </Show>
@@ -4021,6 +3976,41 @@ export const Chatbot = (props: ChatbotProps) => {
         </header>
 
         <main class="workspace">
+        <Show when={isConfigSection(activePanel())}>
+          <div class="config-dock">
+            <div class="config-dock__inner">
+            <div class="app-tabs" role="tablist" aria-label="应用类型" style={`--tab-index:${configTabIndex()}`}>
+              <span class="app-tabs__pill" aria-hidden="true" />
+              <For each={configTabs(activePanel() as ConfigSection)}>
+                {(tab) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activePanel() === tab.section}
+                    class="app-tabs__tab"
+                    classList={{ "is-active": activePanel() === tab.section }}
+                    onClick={() => switchConfigSection(tab.section)}
+                  >
+                    {tab.label}
+                  </button>
+                )}
+              </For>
+            </div>
+            <ConfigPanel
+              section={activePanel() as ConfigSection}
+              agents={agents()}
+              skills={skills()}
+              onClose={() => {
+                setActivePanel("chat")
+                writeSessionURL(session()?.id, "replace")
+              }}
+              onToast={toast}
+              onOpenFile={openConfigPath}
+              onOpenPlugin={openConfigPlugin}
+            />
+            </div>
+          </div>
+        </Show>
         <Show
           when={
             activePanel() === "chat" ||
@@ -4033,7 +4023,7 @@ export const Chatbot = (props: ChatbotProps) => {
             </div>
           }
         >
-          <div class="chat-pane">
+          <div class="chat-pane" hidden={isConfigSection(activePanel())}>
           <div
             class="chat-scroll"
             ref={scrollEl}
@@ -4098,11 +4088,7 @@ export const Chatbot = (props: ChatbotProps) => {
         <div
           class="composer-wrap"
           classList={{ "has-requests": forms().length > 0 || permissions().length > 0 }}
-          hidden={
-            activePanel() !== "chat" &&
-            activePanel() !== "tasks" &&
-            !isConfigSection(activePanel())
-          }
+          hidden={activePanel() !== "chat" && activePanel() !== "tasks"}
         >
 
           <Show when={mentionOpen() && mentionItems().length > 0}>
@@ -4459,18 +4445,6 @@ export const Chatbot = (props: ChatbotProps) => {
         </div>
       </Show>
       </div>
-
-      <Show when={configPanelOpen() && isConfigSection(activePanel())}>
-        <ConfigPanel
-          section={activePanel() as ConfigSection}
-          agents={agents()}
-          skills={skills()}
-          onClose={() => setConfigPanelOpen(false)}
-          onToast={toast}
-          onOpenFile={openConfigPath}
-          onOpenPlugin={openConfigPlugin}
-        />
-      </Show>
 
       <Show when={workbenchOpen()}>
         <>

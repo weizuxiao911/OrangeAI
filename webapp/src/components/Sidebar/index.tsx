@@ -117,12 +117,12 @@ const TasksIcon = () => (
   </svg>
 )
 
-const ExpertsIcon = () => (
+const CapabilityIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="9" cy="8.5" r="3" />
-    <path d="M3.5 19c.4-3 2.4-4.7 5.5-4.7s5.1 1.7 5.5 4.7" />
-    <circle cx="17.2" cy="9.4" r="2.2" />
-    <path d="M15.9 14.3c2.5.2 4 1.6 4.4 4" />
+    <rect x="4" y="4" width="6.5" height="6.5" rx="1.6" />
+    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" />
+    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" />
+    <path d="M17 13.5v6.5M13.5 17h7" />
   </svg>
 )
 
@@ -655,23 +655,16 @@ export const Sidebar = (props: SidebarProps) => {
           type="button"
           class="side-nav__item"
           classList={{
-            "is-active": panelActive("experts") || panelActive("skills"),
+            "is-active":
+              panelActive("experts") ||
+              panelActive("skills") ||
+              panelActive("plugins") ||
+              panelActive("connectors"),
           }}
           onClick={() => props.onSelectPanel("experts")}
         >
-          <ExpertsIcon />
-          <span>专家·技能</span>
-        </button>
-        <button
-          type="button"
-          class="side-nav__item"
-          classList={{
-            "is-active": panelActive("plugins") || panelActive("connectors"),
-          }}
-          onClick={() => props.onSelectPanel("plugins")}
-        >
-          <ConnectorsIcon />
-          <span>插件·连接器</span>
+          <CapabilityIcon />
+          <span>应用中心</span>
         </button>
       </nav>
 

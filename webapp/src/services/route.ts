@@ -10,6 +10,7 @@
 const SESSION_PATH = /^\/(ses_[^/]+)\/?$/
 const CONFIG_PATH = /^\/config(?:\/(experts|skills|plugins|connectors))?\/?$/
 const TASKS_PATH = /^\/tasks\/?$/
+const DASHBOARD_PATH = "/dashboard"
 const WORKBENCH_HASH = "#workbench"
 
 export interface WorkbenchLocation {
@@ -103,7 +104,7 @@ export const writeConfigURL = (section: ConfigSection = "experts"): void => {
 
 /** Replace the address with the canonical URL for a session (or root for none). */
 export const writeSessionURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
-  const path = sessionID === undefined ? "/" : `/${encodeURIComponent(sessionID)}`
+  const path = sessionID === undefined ? DASHBOARD_PATH : `/${encodeURIComponent(sessionID)}`
   const target = `${path}${window.location.hash}`
   if (window.location.pathname === path) return
   const state = { chengziSession: sessionID ?? null }

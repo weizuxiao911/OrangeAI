@@ -7,8 +7,8 @@
   - `ready=false` → 才说明未安装；安装前问用户一次，不装则用 `--fallback` 走系统 `say`，不反复劝。
 - 默认女性温柔音色（gentle）、语速 1.0；用户指定语气或语速时以用户为准。
 - 档位默认 `auto`：优先 `full`，只装了 `small` 时自动用 `small`，不会误报未就绪。
-- TTS 资产跨版本共享：按 `CHENGZI_TTS_HOME` → 共享登记 `~/.config/橙子AI/assets/tts` → 默认资产根/数据根 → 项目 `.data/tts` 查找已安装模型；找到就直接复用，不重复下载。`say.sh --check` 的 `tts_home` 会显示实际位置。
+- TTS 资产跨版本共享：统一走 `config/lib/assets.sh` 的 `asset_resolve tts`，按 `CHENGZI_TTS_HOME` → 共享登记 `~/.config/橙子AI/assets/tts` → 默认资产根/数据根 → 当前目录或配置根向上的 `.data/tts` 查找。解析到可用目录会写共享登记，之后从任何工作目录都能找到；`say.sh --check` 的 `tts_home` 显示实际位置。
 - 自定义安装位置：设置 `CHENGZI_TTS_HOME=/path/to/tts`，或运行 `scripts/setup.sh --share /path/to/tts` 写入共享登记；之后所有版本都从该位置读取。
-- ASR、其他本地模型/工具同理：统一使用 `config/lib/assets.sh` 的 `asset_candidates/asset_home/asset_register`，按 kind 注册，不要在技能里硬编码路径。
+- 其他技能要复用 TTS 时，不要 source 本技能的 `env.sh`，也不要写死路径：用 `config/lib/assets.sh`（shell）或 `config/lib/assets.py`（Python）按 kind 解析，见 `config/lib/README.md`。ASR、ffmpeg、模型权重等公共能力同样按 kind 注册。
 - 音频输出到当前会话的 `.tmp/`，生成后播放；不要写到 `/tmp`、用户主目录或其他项目。
 - 合成成本：RTF 1.5–1.8，冷启动 5–45 秒，峰值内存约 6G；长文本先压成 2–3 句摘要再播。

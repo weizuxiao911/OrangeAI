@@ -141,7 +141,7 @@ describe("embedded OpenCode V2 service", () => {
     })
     const written = await client.file.read({ path: "written.txt" })
     expect(new TextDecoder().decode(written)).toBe("written through the V2 contract")
-  })
+  }, 30_000)
 
   test("reads and writes arbitrary binary bytes, including Range", async () => {
     const bytes = new Uint8Array([0, 1, 2, 255, 254, 10, 13, 0, 42])

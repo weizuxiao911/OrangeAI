@@ -7,12 +7,14 @@ export interface ConfigPanelAgent {
   readonly id: string
   readonly name: string
   readonly description?: string | undefined
+  readonly mode?: "subagent" | "primary" | "all" | undefined
 }
 
 export interface ConfigPanelSkill {
   readonly id: string
   readonly name: string
   readonly description?: string | undefined
+  readonly path?: string | undefined
 }
 
 export interface ConfigPanelProps {
@@ -30,6 +32,8 @@ interface Row {
   readonly name: string
   readonly detail: string
   readonly enabled?: boolean
+  readonly tag?: string | undefined
+  readonly tone?: string | undefined
 }
 
 interface PluginRow {
@@ -101,7 +105,12 @@ export const ConfigPanel = (props: ConfigPanelProps) => {
         if (!name) return []
         const status = asRecord(record?.status)
         const kind = status && typeof status.status === "string" ? status.status : "unknown"
-        return [{ id: name, name, detail: kind, enabled: kind !== "disabled" }]
+        return [{
+          id: name,
+          name,
+          detail: "",
+          enabled: kind !== "disabled" && kind !== "failed",
+        }]
       }),
     )
   }
@@ -129,20 +138,31 @@ export const ConfigPanel = (props: ConfigPanelProps) => {
         id: agent.id,
         name: agent.name,
         detail: agent.description ?? "",
+        tag:
+          agent.mode === "primary" ? "主专家"
+            : agent.mode === "subagent" ? "子专家"
+            : agent.mode === "all" ? "全站" : undefined,
+        tone: agent.mode === "primary" ? "primary"
+          : agent.mode === "subagent" ? "subagent" : "all",
       }))
     }
     if (props.section === "skills") {
-      return props.skills.map((skill) => ({
-        id: skill.id,
-        name: skill.name,
-        detail: skill.description ?? "",
-      }))
+      return props.skills.map((skill) => {
+        const builtin = (skill.path ?? "").startsWith("skill://")
+        return {
+          id: skill.id,
+          name: skill.name,
+          detail: skill.description ?? "",
+          tag: builtin ? "内置" : "集成",
+          tone: builtin ? "builtin" : "integrated",
+        }
+      })
     }
     if (props.section === "plugins") {
       return plugins().map((plugin) => ({
         id: plugin.id,
         name: plugin.id,
-        detail: plugin.enabled ? "已启用" : "已停用",
+        detail: "",
         enabled: plugin.enabled,
       }))
     }
@@ -173,6 +193,13 @@ export const ConfigPanel = (props: ConfigPanelProps) => {
     props.onOpenFile("opencode.json")
   }
 
+  const sourceOf = (row: Row): string => {
+    if (props.section === "experts") return `agents/${row.id}.md`
+    if (props.section === "skills") return `skills/${row.id}/SKILL.md`
+    if (props.section === "plugins") return `plugins/${row.id}`
+    return "opencode.json"
+  }
+
   const togglePlugin = async (row: Row): Promise<void> => {
     if (busy()) return
     setBusy(row.id)
@@ -192,6 +219,29 @@ export const ConfigPanel = (props: ConfigPanelProps) => {
       await writeConfigFile("opencode.json", `${JSON.stringify(data, null, 2)}\n`)
       props.onToast(row.enabled ? `已停用插件 ${row.id}` : `已启用插件 ${row.id}，新对话生效`)
       await loadPlugins()
+    } catch (cause) {
+      props.onToast(errorText(cause))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const toggleConnector = async (row: Row): Promise<void> => {
+    if (busy()) return
+    setBusy(row.id)
+    try {
+      const text = await readConfigFile("opencode.json")
+      if (!text) throw new Error("找不到 opencode.json")
+      const data = asRecord(JSON.parse(text) as unknown)
+      if (!data) throw new Error("opencode.json 格式不正确")
+      const mcp = asRecord(data.mcp) ?? {}
+      const target = asRecord(mcp[row.id]) ?? {}
+      target.enabled = !row.enabled
+      mcp[row.id] = target
+      data.mcp = mcp
+      await writeConfigFile("opencode.json", `${JSON.stringify(data, null, 2)}\n`)
+      props.onToast(row.enabled ? `已停用连接器 ${row.id}` : `已启用连接器 ${row.id}`)
+      await loadConnectors()
     } catch (cause) {
       props.onToast(errorText(cause))
     } finally {
@@ -245,37 +295,60 @@ export const ConfigPanel = (props: ConfigPanelProps) => {
               </div>
             }
           >
+            <div class="config-panel__grid">
             <For each={filtered()}>
               {(row) => (
                 <article class="config-panel__row">
                   <div class="config-panel__meta">
-                    <strong title={row.name}>{row.name}</strong>
+                    <div class="config-panel__title-line">
+                      <strong title={row.name}>{row.name}</strong>
+                      <Show when={row.tag}>
+                        <span class="config-panel__tag" data-tone={row.tone} title={row.tag}>
+                          {row.tag}
+                        </span>
+                      </Show>
+                    </div>
                     <Show when={row.detail.length > 0}>
                       <span title={row.detail}>{row.detail}</span>
                     </Show>
+                    <span class="config-panel__source" title={sourceOf(row)}>{sourceOf(row)}</span>
                   </div>
                   <div class="config-panel__actions">
-                    <Show when={props.section === "plugins"}>
+                    <Show when={props.section === "plugins" || props.section === "connectors"}>
                       <button
                         type="button"
-                        class="config-panel__action"
+                        class="config-panel__switch"
+                        classList={{ "is-on": row.enabled === true }}
+                        role="switch"
+                        aria-checked={row.enabled === true}
+                        aria-label={row.enabled ? `停用${LABEL[props.section]} ${row.name}` : `启用${LABEL[props.section]} ${row.name}`}
                         disabled={busy() === row.id}
-                        onClick={() => void togglePlugin(row)}
+                        onClick={() => void (props.section === "plugins" ? togglePlugin(row) : toggleConnector(row))}
                       >
-                        {row.enabled ? "停用" : "启用"}
+                        <span class="config-panel__switch-knob" />
                       </button>
                     </Show>
-                    <button
-                      type="button"
-                      class="config-panel__action"
-                      onClick={() => openRow(row)}
-                    >
-                      打开
-                    </button>
+                    <Show when={props.section === "experts" || props.section === "skills"}>
+                      <button
+                        type="button"
+                        class="config-panel__open"
+                        title="在 opencode 对应文件中查看"
+                        aria-label="查看对应文件"
+                        onClick={() => openRow(row)}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M14 4h5v5" />
+                          <path d="M19 4 10 13" />
+                          <path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+                        </svg>
+                        打开
+                      </button>
+                    </Show>
                   </div>
                 </article>
               )}
             </For>
+            </div>
           </Show>
         </Show>
       </div>

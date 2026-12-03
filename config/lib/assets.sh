@@ -87,9 +87,21 @@ asset_candidates() {
     dir="$(dirname "$dir")"
   done
 
+  # 不依赖调用方 cwd：从本库所在配置根向上找 .data/<kind>。
+  dir="$(assets_lib_dir)"
+  while [ "$dir" != "/" ] && [ -n "$dir" ]; do
+    emit "$dir/.data/$kind"
+    dir="$(dirname "$dir")"
+  done
+
   for candidate in "$@"; do
     emit "$candidate"
   done
+}
+
+# 本文件所在目录，作为与当前工作目录无关的候选根。
+assets_lib_dir() {
+  cd "$(dirname "${BASH_SOURCE[0]}")" && pwd
 }
 
 # 首选路径：第一个存在的目录；都不存在时返回最高优先级候选（安装落点）。
@@ -109,3 +121,69 @@ asset_home() {
 
   printf '%s' "$first"
 }
+
+# 通用解析：按调用方给的就绪判定找第一个可用目录，并把它写入共享登记，
+# 之后从任何工作目录、任何应用版本都能解析到同一份资产。
+# 用法：asset_resolve <kind> [ready_fn] [extra_dir...]（ready_fn 默认「目录存在」）
+asset_resolve() {
+  local kind="$1"
+  local ready_fn="${2:-}"
+  if [ "$#" -ge 2 ]; then shift 2; else shift $#; fi
+  local first=""
+  local candidate
+
+  while IFS= read -r candidate; do
+    [ -n "$first" ] || first="$candidate"
+    local ok=1
+    if [ -n "$ready_fn" ]; then
+      "$ready_fn" "$candidate" || ok=0
+    else
+      [ -d "$candidate" ] || ok=0
+    fi
+    if [ "$ok" -eq 1 ]; then
+      if [ -z "$(asset_registered_home "$kind")" ]; then
+        asset_register "$kind" "$candidate" || true
+      fi
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done < <(asset_candidates "$kind" "$@")
+
+  printf '%s' "$first"
+  return 2
+}
+
+# 从已解析的资产根里取可执行文件；不存在时返回空。
+asset_exec_in() {
+  local home="$1"
+  local relative="$2"
+  local path="$home/$relative"
+  [ -x "$path" ] && printf '%s' "$path"
+}
+
+asset_cli() {
+  local command="${1:-resolve}"
+  [ "$#" -gt 0 ] && shift
+  case "$command" in
+    resolve)
+      asset_resolve "$@"
+      ;;
+    candidates)
+      asset_candidates "$@"
+      ;;
+    register)
+      asset_register "$1" "$2"
+      ;;
+    path)
+      asset_registry_file "$1"
+      ;;
+    *)
+      echo "用法: assets.sh resolve|candidates|register|path <kind> [args...]" >&2
+      return 1
+      ;;
+  esac
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  asset_cli "$@"
+fi

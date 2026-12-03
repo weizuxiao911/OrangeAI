@@ -15,16 +15,11 @@ tts_candidate_ready() {
 }
 
 resolve_tts_home() {
-  local candidate
-  local first=""
-  while IFS= read -r candidate; do
-    [ -n "$first" ] || first="$candidate"
-    if tts_candidate_ready "$candidate"; then
-      printf '%s' "$candidate"
-      return
-    fi
-  done < <(asset_candidates tts "$SKILL_DIR/.tts")
-  printf '%s' "$first"
+  local result
+  # asset_resolve 会按通用 kind 规则找可用目录并写共享登记；
+  # 找不到时仍会打印首选落点，退出码 2 不让 set -e 中断。
+  result="$(asset_resolve tts tts_candidate_ready "$SKILL_DIR/.tts")" || true
+  printf '%s' "$result"
 }
 
 TTS_HOME="$(resolve_tts_home)"
