@@ -5,6 +5,12 @@
 
 ## 2026-12-03
 
+### 移除未接通的 apps/ 配置
+
+- 删除 `config/apps/conf.mdx` 与 `config/apps/dashboard.mdx`：该 MDX 预设机制未被 UI 实际引用，`dashboard.mdx` 为空，`conf.mdx` 的读取组件也未接入页面。
+- 保留 `webapp/src/services/apps.ts` 与 `Capabilities` 组件，后续若重新启用预设机制可恢复配置文件。
+- 0.2.0 已发布，dmg 仍包含 apps/；本次删除只影响工作区，后续交付需递增版本。
+
 ### 0.2.0
 
 - 版本定义升到 0.2.0（`000.002.000`）：橙子AI 同时作为开发创作者的生产力工具，以及交付客户的 AI 工具底座。
