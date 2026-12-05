@@ -1,0 +1,193 @@
+.info-modal {
+  width: min(560px, calc(100vw - 48px));
+  max-height: min(74vh, 680px);
+}
+
+.info-modal__body {
+  padding-top: 4px;
+}
+
+.info-section {
+  margin-top: 14px;
+  /* 不要额外的一层边框/底色块，内容直接平铺在弹窗上 */
+}
+
+.info-section__title {
+  margin-bottom: 8px;
+  color: var(--fg-faint);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.info-kv {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 12.5px;
+}
+
+.info-kv > span {
+  flex: 0 0 56px;
+  color: var(--fg-faint);
+}
+
+.info-kv > b {
+  min-width: 0;
+  color: var(--fg);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.info-kv > b.info-running {
+  color: var(--tone-success);
+}
+
+.info-kv--id {
+  gap: 8px;
+}
+
+.info-kv--id > code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.info-copy {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--fg-faint);
+}
+.info-copy:hover {
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
+  color: var(--accent-active);
+}
+.info-copy svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.info-elapsed {
+  color: var(--fg-faint);
+  font-weight: 500;
+}
+
+.info-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.info-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tone-white) 52%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 70%, transparent);
+}
+
+.info-stat__label {
+  color: var(--fg-faint);
+  font-size: 11px;
+}
+
+.info-stat__value {
+  color: var(--fg);
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.info-stat__hint {
+  color: var(--fg-faint);
+  font-size: 10.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.info-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
+  font-size: 12px;
+}
+
+.info-row:last-child {
+  border-bottom: 0;
+}
+
+.info-row__name {
+  min-width: 0;
+  color: var(--fg);
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.info-row__meta {
+  flex: none;
+  color: var(--fg-faint);
+  font-size: 11px;
+}
+
+.info-placeholder {
+  padding: 28px 12px;
+  color: var(--fg-faint);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.info-refresh {
+  display: block;
+  margin: 16px auto 0;
+  height: 30px;
+  padding: 0 16px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  color: var(--accent-active);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.info-refresh:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tone-accent) 20%, transparent);
+}
+
+.info-refresh:disabled {
+  opacity: 0.5;
+}
+
+/* 顶栏里的功能按钮：紧凑、不占整行 */
+.info-refresh--head {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  margin: 0 8px 0 0;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+}

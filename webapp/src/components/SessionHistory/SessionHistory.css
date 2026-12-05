@@ -42,7 +42,7 @@
   font-size: 12px;
 }
 .session-refresh:hover:not(:disabled) {
-  background: rgba(120, 80, 40, 0.07);
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
   color: var(--fg);
 }
 .session-refresh:disabled {
@@ -58,7 +58,7 @@
   height: 38px;
   border-radius: 11px;
   background: rgba(246, 238, 227, 0.78);
-  box-shadow: inset 0 1px 2px rgba(90, 55, 20, 0.05);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--tone-ink) 5%, transparent);
 }
 .session-history__search svg {
   width: 14px;
@@ -91,13 +91,13 @@
   top: 0;
   z-index: 1;
   padding: 9px 10px 4px;
-  background: #fffdfa;
+  background: var(--tone-surface);
   color: var(--fg-muted);
   font-size: 12.5px;
   font-weight: 600;
 }
 .session-row {
-  --row-bg: #fffdfa;
+  --row-bg: var(--tone-surface);
   position: relative;
   display: flex;
   align-items: center;
@@ -108,7 +108,7 @@
 }
 .session-row:hover {
   --row-bg: #f8f5f3;
-  background: rgba(120, 80, 40, 0.055);
+  background: color-mix(in srgb, var(--tone-brown) 5.5%, transparent);
 }
 .session-row.is-active {
   --row-bg: #fcf0e6;
@@ -183,7 +183,7 @@
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 2px rgba(224, 119, 30, 0.14);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone-accent) 14%, transparent);
   animation: session-unread-blink 1.6s ease-in-out infinite;
 }
 @keyframes session-unread-blink {
@@ -260,7 +260,7 @@
   color: var(--fg-faint);
 }
 .session-icon:hover {
-  background: rgba(120, 80, 40, 0.08);
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
   color: var(--fg);
 }
 .session-icon svg {
@@ -274,7 +274,7 @@
 }
 .session-confirm {
   padding: 0 6px;
-  color: #b54a38;
+  color: var(--tone-danger);
   font-size: 11px;
 }
 .session-rename {
@@ -285,8 +285,8 @@
   outline: 0;
   border-radius: 6px;
   padding: 0 7px;
-  background: #fff;
-  box-shadow: 0 0 0 3px rgba(224, 119, 30, 0.12);
+  background: var(--tone-white);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 12%, transparent);
   font-size: 12.5px;
 }
 @media (max-width: 480px) {

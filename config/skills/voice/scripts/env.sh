@@ -5,8 +5,8 @@
 set -euo pipefail
 
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ASSETS_LIB="$SKILL_DIR/../../lib/assets.sh"
-# shellcheck source=../../lib/assets.sh
+ASSETS_LIB="$SKILL_DIR/../../common/assets.sh"
+# shellcheck source=../../common/assets.sh
 . "$ASSETS_LIB"
 
 # TTS 资产跨版本共享：显式目录 → 共享登记 → 默认资产根 → 数据根 → 项目 .data/tts。

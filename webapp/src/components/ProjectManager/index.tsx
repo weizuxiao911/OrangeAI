@@ -127,6 +127,10 @@ export const ProjectManager = (props: {
               已收藏 {pinnedCount()} / 共 {props.projects.length} 个。加入项目后，它会常驻左侧栏。
             </span>
           </div>
+          <button type="button" class="project-manager__new" onClick={props.onCreate}>
+            <PlusIcon />
+            新建项目…
+          </button>
           <button
             type="button"
             class="project-manager__close"
@@ -151,13 +155,6 @@ export const ProjectManager = (props: {
         <Show when={error().length > 0}>
           <div class="project-manager__error">{error()}</div>
         </Show>
-
-        <div class="project-manager__toolbar">
-          <button type="button" class="project-manager__new" onClick={props.onCreate}>
-            <PlusIcon />
-            新建项目…
-          </button>
-        </div>
 
         <div class="project-manager__list">
           <Show

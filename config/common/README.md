@@ -1,6 +1,6 @@
 # 共享资产解析层
 
-`lib/` 放的是**跨技能复用的公共能力**，不属于任何单个技能。技能只声明「我要哪种资产」，不写死路径、解释器或模型目录。
+`common/` 放的是**跨技能复用的公共能力**，不属于任何单个技能。技能只声明「我要哪种资产」，不写死路径、解释器或模型目录。
 
 ## 解决什么
 
@@ -24,14 +24,14 @@
 ## Shell 用法
 
 ```bash
-. "$CONFIG_ROOT/lib/assets.sh"
+. "$CONFIG_ROOT/common/assets.sh"
 
 tts_ready() { [ -x "$1/venv/bin/python" ] && [ -d "$1/pretrained_models" ]; }
 TTS_HOME="$(asset_resolve tts tts_ready)"
 TTS_PY="$(asset_exec_in "$TTS_HOME" venv/bin/python)"
 ```
 
-命令行：`bash lib/assets.sh resolve <kind>`、`candidates`、`register`、`path`。
+命令行：`bash common/assets.sh resolve <kind>`、`candidates`、`register`、`path`。
 
 ## Python 用法
 
@@ -39,7 +39,7 @@ TTS_PY="$(asset_exec_in "$TTS_HOME" venv/bin/python)"
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "common"))
 from assets import home as asset_home
 
 def tts_ready(path: Path) -> bool:
@@ -49,11 +49,11 @@ def tts_ready(path: Path) -> bool:
 ROOT = os.environ.get("TTS_HOME") or asset_home("tts", ready=tts_ready)
 ```
 
-命令行：`python3 lib/assets.py resolve <kind>`、`candidates`、`path`。
+命令行：`python3 common/assets.py resolve <kind>`、`candidates`、`path`。
 
 ## 新增一种公共能力
 
-1. 在 `config/lib/` 增加解析逻辑（通常只需复用 `assets.sh` / `assets.py`，不必新写）。
+1. 在 `config/common/` 增加解析逻辑（通常只需复用 `assets.sh` / `assets.py`，不必新写）。
 2. 安装器用 `asset_register <kind> <dir>` 或 `assets.py register` 写共享登记。
 3. 使用方通过 `asset_resolve` / `asset_home` 取路径，不自己猜目录。
-4. 启动同步 `sync_builtin_config` 已把整个 `lib/` 同步到用户配置，所有技能拿到同一份。
+4. 启动同步 `sync_builtin_config` 已把整个 `common/` 同步到用户配置，所有技能拿到同一份。

@@ -20,8 +20,8 @@
   height: 26px;
   padding: 0 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.56);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  background: color-mix(in srgb, var(--tone-white) 56%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 78%, transparent);
   color: var(--fg-muted);
   font-size: 11px;
   font-weight: 600;
@@ -33,18 +33,18 @@
 
 .session-view__children:hover,
 .session-view__back:hover {
-  background: rgba(255, 255, 255, 0.82);
+  background: color-mix(in srgb, var(--tone-white) 82%, transparent);
   color: var(--fg);
 }
 
 .session-view__children[data-state="working"] {
-  background: rgba(255, 244, 233, 0.8);
+  background: color-mix(in srgb, var(--tone-surface) 80%, transparent);
   color: var(--accent-active);
 }
 
 .session-view__children[data-state="asking"] {
-  background: rgba(255, 246, 231, 0.92);
-  color: #8a5a1c;
+  background: color-mix(in srgb, var(--tone-surface) 92%, transparent);
+  color: var(--tone-warn);
 }
 
 .session-view__children-count {
@@ -77,11 +77,11 @@
   overflow-y: auto;
   padding: 5px;
   border-radius: 12px;
-  background: rgba(255, 250, 244, 0.95);
+  background: color-mix(in srgb, var(--tone-surface) 95%, transparent);
   box-shadow:
     0 14px 34px rgba(120, 70, 20, 0.16),
     0 2px 8px rgba(120, 70, 20, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 90%, transparent);
   backdrop-filter: blur(18px) saturate(1.08);
   -webkit-backdrop-filter: blur(18px) saturate(1.08);
 }
@@ -94,6 +94,39 @@
   letter-spacing: 0.02em;
 }
 
+.session-view__menu-empty {
+  padding: 10px 8px 12px;
+  color: var(--fg-faint);
+  font-size: 11px;
+  text-align: center;
+}
+
+.session-view__done {
+  margin-top: 3px;
+  border-top: 1px solid color-mix(in srgb, var(--tone-brown) 10%, transparent);
+  padding-top: 3px;
+}
+
+.session-view__done > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  color: var(--fg-faint);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.session-view__done > summary::-webkit-details-marker {
+  display: none;
+}
+
+.session-view__done[open] > summary .session-view__chevron {
+  transform: rotate(180deg);
+}
+
 .session-view__menu-row {
   display: flex;
   align-items: center;
@@ -102,7 +135,7 @@
 }
 
 .session-view__menu-row:hover {
-  background: rgba(224, 119, 30, 0.07);
+  background: color-mix(in srgb, var(--tone-accent) 7%, transparent);
 }
 
 .session-view__menu-main {
@@ -129,12 +162,12 @@
 .session-view__menu-row[data-state="working"] .session-view__menu-dot {
   background: var(--accent);
   opacity: 1;
-  box-shadow: 0 0 0 3px rgba(224, 119, 30, 0.13);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 13%, transparent);
   animation: session-view-pulse 1.4s ease-in-out infinite;
 }
 
 .session-view__menu-row[data-state="asking"] .session-view__menu-dot {
-  background: #d9a03a;
+  background: var(--tone-gold);
   opacity: 1;
   box-shadow: 0 0 0 3px rgba(217, 160, 58, 0.13);
 }
@@ -176,7 +209,7 @@
 }
 
 .session-view__status[data-state="asking"] {
-  color: #8a5a1c;
+  color: var(--tone-warn);
 }
 
 .session-view__status-dot {
@@ -185,12 +218,12 @@
   flex: none;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(224, 119, 30, 0.13);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 13%, transparent);
   animation: session-view-pulse 1.4s ease-in-out infinite;
 }
 
 .session-view__status[data-state="asking"] .session-view__status-dot {
-  background: #d9a03a;
+  background: var(--tone-gold);
   box-shadow: 0 0 0 3px rgba(217, 160, 58, 0.13);
   animation: none;
 }
@@ -213,12 +246,12 @@
 .session-view__children-dot.is-live {
   background: var(--accent);
   opacity: 1;
-  box-shadow: 0 0 0 3px rgba(224, 119, 30, 0.13);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 13%, transparent);
   animation: session-view-pulse 1.4s ease-in-out infinite;
 }
 
 .session-view__children-dot.is-asking {
-  background: #d9a03a;
+  background: var(--tone-gold);
   box-shadow: 0 0 0 3px rgba(217, 160, 58, 0.13);
   animation: none;
 }
@@ -228,14 +261,14 @@
   height: 20px;
   padding: 0 6px;
   border-radius: 6px;
-  color: #a23f2f;
-  background: rgba(181, 74, 56, 0.08);
+  color: var(--tone-danger);
+  background: color-mix(in srgb, var(--tone-danger) 8%, transparent);
   font-size: 10.5px;
   white-space: nowrap;
 }
 
 .session-view__stop:hover {
-  background: rgba(181, 74, 56, 0.14);
+  background: color-mix(in srgb, var(--tone-danger) 14%, transparent);
 }
 
 @keyframes session-view-pulse {

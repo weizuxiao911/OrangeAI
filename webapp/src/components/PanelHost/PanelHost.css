@@ -1,7 +1,7 @@
 .panel-view {
   width: 100%;
-  max-width: var(--content);
-  margin: 0 auto;
+  max-width: var(--content); /* 左右对齐 chatbot 输入框边框 */
+  margin: auto; /* 在可用区域内水平垂直居中 */
   padding: 8px 0 32px;
   color: var(--fg);
   animation: panel-view-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -27,7 +27,7 @@
 }
 
 .panel-state--error {
-  color: #b54a38;
+  color: var(--tone-danger);
 }
 
 .panel-view h1 {
@@ -55,7 +55,7 @@
   padding: 12px 14px;
   border-left: 2px solid var(--accent);
   border-radius: 0 10px 10px 0;
-  background: rgba(250, 243, 231, 0.5);
+  background: color-mix(in srgb, var(--tone-surface) 50%, transparent);
   color: var(--fg-faint);
   font-size: 12.5px;
 }

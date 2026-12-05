@@ -4,11 +4,11 @@
   min-height: 0;
   background:
     radial-gradient(120% 70% at 6% -24%, rgba(255, 184, 112, 0.46), transparent 62%),
-    radial-gradient(70% 40% at 100% 0%, rgba(255, 226, 196, 0.34), transparent 70%),
-    #fffdfa;
+    radial-gradient(70% 40% at 100% 0%, color-mix(in srgb, var(--tone-accent) 34%, transparent), transparent 70%),
+    var(--tone-surface);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 2px 8px rgba(90, 55, 20, 0.04),
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 92%, transparent),
+    0 2px 8px color-mix(in srgb, var(--tone-ink) 4%, transparent),
     0 32px 86px rgba(62, 38, 16, 0.22);
 }
 
@@ -57,7 +57,7 @@
 }
 
 .settings-close:hover {
-  background: rgba(224, 119, 30, 0.09);
+  background: color-mix(in srgb, var(--tone-accent) 9%, transparent);
   color: var(--fg);
 }
 
@@ -67,7 +67,7 @@
 .settings-action:focus-visible,
 .settings-retry:focus-visible,
 .settings-toggle:focus-within {
-  outline: 2px solid rgba(224, 119, 30, 0.5);
+  outline: 2px solid color-mix(in srgb, var(--tone-accent) 50%, transparent);
   outline-offset: 2px;
 }
 
@@ -102,7 +102,7 @@
 }
 
 .settings-tab:hover {
-  background: rgba(224, 119, 30, 0.07);
+  background: color-mix(in srgb, var(--tone-accent) 7%, transparent);
   color: var(--fg);
 }
 
@@ -175,11 +175,11 @@
   min-height: 26px;
   padding: 0 10px;
   border-radius: 8px;
-  background: rgba(255, 252, 247, 0.9);
+  background: color-mix(in srgb, var(--tone-surface) 90%, transparent);
   color: var(--fg-muted);
   font-size: 11.5px;
   white-space: nowrap;
-  box-shadow: 0 1px 2px rgba(90, 55, 20, 0.05);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--tone-ink) 5%, transparent);
   transition:
     background 0.15s ease,
     box-shadow 0.15s ease,
@@ -188,8 +188,8 @@
 
 .settings-refresh:hover,
 .settings-retry:hover {
-  background: rgba(224, 119, 30, 0.08);
-  box-shadow: 0 3px 10px rgba(90, 55, 20, 0.07);
+  background: color-mix(in srgb, var(--tone-accent) 8%, transparent);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--tone-ink) 7%, transparent);
   color: var(--accent-active);
 }
 
@@ -205,8 +205,8 @@
   gap: 6px;
   padding: 12px 14px;
   border-radius: 14px;
-  background: rgba(255, 252, 246, 0.74);
-  box-shadow: 0 6px 18px rgba(90, 55, 20, 0.06);
+  background: color-mix(in srgb, var(--tone-surface) 74%, transparent);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--tone-ink) 6%, transparent);
 }
 
 .settings-card__head {
@@ -252,7 +252,7 @@
 }
 
 .settings-pill.is-wait {
-  background: rgba(224, 119, 30, 0.13);
+  background: color-mix(in srgb, var(--tone-accent) 13%, transparent);
   color: var(--accent-active);
 }
 
@@ -262,13 +262,13 @@
 }
 
 .settings-pill.is-bad {
-  background: rgba(181, 74, 56, 0.1);
-  color: #a23f2f;
+  background: color-mix(in srgb, var(--tone-danger) 10%, transparent);
+  color: var(--tone-danger);
 }
 
 .settings-pill.is-off,
 .settings-pill.is-neutral {
-  background: rgba(224, 119, 30, 0.075);
+  background: color-mix(in srgb, var(--tone-accent) 7.5%, transparent);
   color: var(--fg-muted);
 }
 
@@ -297,7 +297,7 @@
   max-width: 100%;
   padding: 1px 6px;
   border-radius: 5px;
-  background: rgba(224, 119, 30, 0.07);
+  background: color-mix(in srgb, var(--tone-accent) 7%, transparent);
   color: var(--fg-muted);
   font: 10.5px/1.7 var(--mono);
   overflow-wrap: anywhere;
@@ -323,7 +323,7 @@
 .settings-error-text {
   margin: 0;
   min-width: 0;
-  color: #a23f2f;
+  color: var(--tone-danger);
   font-size: 11.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -339,7 +339,7 @@
   font-size: 11.5px;
   font-weight: 550;
   white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(224, 119, 30, 0.06);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--tone-accent) 6%, transparent);
   transition:
     background 0.15s ease,
     box-shadow 0.15s ease,
@@ -347,8 +347,8 @@
 }
 
 .settings-action:hover {
-  background: rgba(224, 119, 30, 0.16);
-  box-shadow: 0 4px 12px rgba(224, 119, 30, 0.1);
+  background: color-mix(in srgb, var(--tone-accent) 16%, transparent);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--tone-accent) 10%, transparent);
 }
 
 .settings-action:disabled {
@@ -357,20 +357,20 @@
 }
 
 .settings-action.is-danger {
-  background: rgba(181, 74, 56, 0.07);
-  color: #a23f2f;
-  box-shadow: 0 2px 6px rgba(181, 74, 56, 0.05);
+  background: color-mix(in srgb, var(--tone-danger) 7%, transparent);
+  color: var(--tone-danger);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--tone-danger) 5%, transparent);
 }
 
 .settings-action.is-danger:hover {
-  background: rgba(181, 74, 56, 0.12);
-  box-shadow: 0 4px 12px rgba(181, 74, 56, 0.09);
+  background: color-mix(in srgb, var(--tone-danger) 12%, transparent);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--tone-danger) 9%, transparent);
 }
 
 .settings-action.is-confirming {
-  background: rgba(181, 74, 56, 0.15);
+  background: color-mix(in srgb, var(--tone-danger) 15%, transparent);
   color: #8f3325;
-  box-shadow: 0 4px 12px rgba(181, 74, 56, 0.1);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--tone-danger) 10%, transparent);
 }
 
 .settings-state {
@@ -402,13 +402,13 @@
 }
 
 .settings-state.is-error .settings-state__message {
-  color: #a23f2f;
+  color: var(--tone-danger);
 }
 
 .settings-spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid rgba(224, 119, 30, 0.18);
+  border: 2px solid color-mix(in srgb, var(--tone-accent) 18%, transparent);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: settings-spin 0.7s linear infinite;
@@ -447,4 +447,48 @@
   .settings-card__title {
     flex-basis: 140px;
   }
+}
+
+/* 外观主题选项 */
+.appearance-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--tone-brown) 10%, transparent);
+  background: color-mix(in srgb, var(--tone-surface) 60%, transparent);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.appearance-option:hover {
+  background: color-mix(in srgb, var(--tone-surface) 90%, transparent);
+}
+.appearance-option.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.appearance-option input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex: none;
+}
+.appearance-option__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.appearance-option__text strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.appearance-option__text small {
+  font-size: 11px;
+  color: var(--fg-faint);
 }

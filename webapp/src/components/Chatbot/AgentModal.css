@@ -14,7 +14,7 @@
   margin: 0 20px 12px;
   padding: 4px;
   border-radius: 999px;
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
 }
 
 .agent-modal__thumb {
@@ -24,10 +24,10 @@
   left: 4px;
   width: calc(50% - 6px);
   border-radius: 999px;
-  background: #fffdfa;
+  background: var(--tone-surface);
   box-shadow:
-    0 1px 3px rgba(90, 55, 20, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 1px 3px color-mix(in srgb, var(--tone-ink) 10%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 90%, transparent);
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -86,7 +86,7 @@
 }
 
 .agent-manage__create:hover {
-  background: rgba(224, 119, 30, 0.16);
+  background: color-mix(in srgb, var(--tone-accent) 16%, transparent);
 }
 
 .agent-row {
@@ -95,8 +95,8 @@
   gap: 10px;
   padding: 11px 12px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.46);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  background: color-mix(in srgb, var(--tone-white) 46%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 82%, transparent);
 }
 
 .agent-row__main {
@@ -124,7 +124,7 @@
   flex: none;
   padding: 2px 6px;
   border-radius: 999px;
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg-faint);
   font-size: 9.5px;
 }
@@ -152,7 +152,7 @@
 
 .agent-row__delete.is-confirm {
   background: rgba(186, 70, 46, 0.12);
-  color: #a83b26;
+  color: var(--tone-danger);
   font-weight: 600;
 }
 
@@ -176,8 +176,8 @@
   width: 100%;
   padding: 9px 10px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.65);
-  box-shadow: inset 0 0 0 1px rgba(120, 80, 40, 0.1);
+  background: color-mix(in srgb, var(--tone-white) 65%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-brown) 10%, transparent);
   color: var(--fg);
   font: 12px/1.55 var(--sans);
   resize: vertical;
@@ -191,13 +191,13 @@
 .agent-form textarea:focus {
   outline: none;
   box-shadow:
-    inset 0 0 0 1px rgba(224, 119, 30, 0.42),
-    0 0 0 3px rgba(224, 119, 30, 0.08);
+    inset 0 0 0 1px color-mix(in srgb, var(--tone-accent) 42%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--tone-accent) 8%, transparent);
 }
 
 .agent-form__error {
   margin: 0;
-  color: #a83b26;
+  color: var(--tone-danger);
   font-size: 11px;
 }
 
@@ -221,14 +221,14 @@
 }
 
 .agent-form__cancel:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
 }
 
 .agent-form__save {
   background: var(--accent);
   color: #fff;
   font-weight: 600;
-  box-shadow: 0 6px 16px -8px rgba(224, 119, 30, 0.7);
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--tone-accent) 70%, transparent);
 }
 
 .agent-form__save:disabled {

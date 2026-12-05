@@ -1,3 +1,5 @@
+import { readConfAsset } from "./confPreset"
+
 export interface TaskPromptPreset {
   readonly title: string
   readonly schedule: string
@@ -54,13 +56,10 @@ const parsePreset = (value: unknown): TaskCenterPreset => {
 /** Runtime-loaded workbench preset; the shell does not hardcode prompt cards. */
 export const loadTaskCenterPreset = (): Promise<TaskCenterPreset> => {
   if (cache === undefined) {
-    cache = fetch("/presets/workbenches/task-center.json", {
-      headers: { accept: "application/json" },
-      cache: "no-store",
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`任务预设加载失败：${response.status}`)
-        return parsePreset(await response.json())
+    cache = readConfAsset("workbenches/task-center.json", "application/json")
+      .then((source) => {
+        if (source === null) throw new Error("任务预设不存在")
+        return parsePreset(JSON.parse(source))
       })
       .catch((cause: unknown) => {
         cache = undefined

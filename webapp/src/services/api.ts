@@ -26,6 +26,53 @@ export interface PtyInfo {
   readonly exitCode?: number
 }
 
+/** `GET /api/experimental/session/stats` 的返回（本地会话用量汇总）。 */
+export interface SessionStatsInfo {
+  readonly range: { readonly from: number; readonly to: number }
+  readonly sessions: number
+  readonly subagents: number
+  readonly prompts: number
+  readonly steps: number
+  readonly tokens: {
+    readonly input: number
+    readonly output: number
+    readonly reasoning: number
+    readonly cache: { readonly read: number; readonly write: number }
+  }
+  readonly cost: number
+  readonly tools: {
+    readonly mode: "none" | "summary" | "detail"
+    readonly totals?: {
+      readonly calls: number
+      readonly succeeded: number
+      readonly failed: number
+      readonly unfinished: number
+    }
+    readonly usage?: ReadonlyArray<{
+      readonly name: string
+      readonly calls: number
+      readonly succeeded: number
+      readonly failed: number
+      readonly unfinished: number
+      readonly durationP50?: number
+    }>
+  }
+  readonly activeDays: number
+  readonly streak: number
+  readonly activity: ReadonlyArray<{ readonly date: string; readonly steps: number }>
+  readonly models: ReadonlyArray<{
+    readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
+    readonly steps: number
+    readonly tokens: {
+      readonly input: number
+      readonly output: number
+      readonly reasoning: number
+      readonly cache: { readonly read: number; readonly write: number }
+    }
+    readonly cost: number
+  }>
+}
+
 /** `POST /api/session/{id}/prompt` 的返回：官方 Session.Inbox.User。 */
 export interface PromptInboxFile {
   readonly data: string
@@ -147,6 +194,11 @@ export const api = {
     ),
   createDirectory: (path: string) =>
     request<null>(`/api/fs/mkdir?path=${encodeURIComponent(path)}`, { method: "POST" }),
+  removePath: (path: string, recursive = false) =>
+    request<null>(
+      `/api/fs/remove?path=${encodeURIComponent(path)}&recursive=${recursive}`,
+      { method: "DELETE" },
+    ),
   createShell: (command: string, cwd: string) =>
     dataOf<ShellRun>("/api/shell", {
       method: "POST",
@@ -179,6 +231,11 @@ export const api = {
     request<null>(`/api/session/${encodeURIComponent(sessionID)}/agent`, {
       method: "POST",
       body: JSON.stringify({ agent }),
+    }),
+  /** OpenCode Ctrl+B：把当前会话前台可后台化的工具转入后台观察；idle 时为 no-op。 */
+  backgroundSession: (sessionID: string) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}/background`, {
+      method: "POST",
     }),
 
   createPty: (
@@ -338,6 +395,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({}),
     }),
+  /** 等待会话在本进程的执行 settle（interrupt 只应答、执行可能还在收尾）。204 无返回。 */
+  waitSession: (sessionID: string) =>
+    request<null>(`/api/experimental/session/${encodeURIComponent(sessionID)}/wait`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
   messages: (sessionID: string) =>
     request<{ data: SessionMessageInfo[] }>(`/api/session/${encodeURIComponent(sessionID)}/message`),
   sessionInfo: (sessionID: string) =>
@@ -385,6 +448,14 @@ export const api = {
       }`,
       { method: "DELETE" },
     ),
+
+  /** GET /api/experimental/session/stats — 本地会话的 token/cost/工具用量汇总。 */
+  sessionStats: (options?: { readonly tools?: "none" | "summary" | "detail" }) => {
+    const params = new URLSearchParams()
+    if (options?.tools) params.set("tools", options.tools)
+    const query = params.toString()
+    return dataOf<SessionStatsInfo>(`/api/experimental/session/stats${query ? `?${query}` : ""}`)
+  },
 
   connectKey: (integrationID: string, key: string) =>
     request<null>(`/api/integration/${encodeURIComponent(integrationID)}/connect/key`, {

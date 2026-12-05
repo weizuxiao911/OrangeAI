@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
+import { hostname as osHostname } from "node:os"
 import { extname, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify"
@@ -542,6 +543,7 @@ const healthPayload = (config: AppConfig) => ({
   configDir: config.configDir,
   tasksDir: config.tasksDir,
   host: "embedded",
+  hostname: osHostname().split(".")[0] ?? osHostname(),
 })
 
 const isDirectory = async (path: string): Promise<boolean> => {

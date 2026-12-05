@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 到点播报：系统通知 + 提示音 + 播放预生成语音。
+# 到点提醒：系统通知 + 提示音 + 播放语音。
 #   remind.sh <wav> ["通知正文"] [--sound Glass] [--title "橙子🍊 提醒"] [--dialog]
-# 建议由 automation 的 shell action 调用，wav 提前生成好（见 SKILL.md）。
+# 通知与提示音复用 config/common/notify.sh，不重复实现 osascript/afplay。
 
 set -euo pipefail
 
@@ -9,10 +9,9 @@ WAV="${1:-}"
 MSG="${2:-时间到了，该走了。}"
 if [ $# -ge 2 ]; then shift 2; elif [ $# -eq 1 ]; then shift 1; fi
 
-SOUND="Glass"
 TITLE="橙子🍊 提醒"
+SOUND="Glass"
 DIALOG=""
-
 while [ $# -gt 0 ]; do
   case "$1" in
     --sound) SOUND="$2"; shift 2 ;;
@@ -27,16 +26,13 @@ if [ -z "$WAV" ] || [ ! -f "$WAV" ]; then
   exit 1
 fi
 
-notify() {
-  osascript -e "display notification \"$MSG\" with title \"$TITLE\" subtitle \"该走了\" sound name \"$SOUND\"" || true
-}
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NOTIFY_SH="$(cd "$SCRIPT_DIR/../../.." && pwd)/common/notify.sh"
 
-if [ -n "$DIALOG" ]; then
-  # 强弹窗：抢焦点，一定可见；45 秒无人处理自动消失
-  osascript -e "display dialog \"$MSG\" with title \"$TITLE\" buttons {\"再等 10 分钟\", \"知道了\"} default button \"知道了\" with icon caution giving up after 45" || true
-else
-  notify &
-fi
+# 系统通知 + 提示音（复用公共脚本）
+NOTIFY_ARGS=("$MSG" "--title" "$TITLE" "--sound" "$SOUND")
+[ -n "$DIALOG" ] && NOTIFY_ARGS+=(--dialog)
+bash "$NOTIFY_SH" "${NOTIFY_ARGS[@]}"
 
-afplay "/System/Library/Sounds/$SOUND.aiff" 2>/dev/null || true
+# 播放语音（remind 独有的部分）
 afplay "$WAV"

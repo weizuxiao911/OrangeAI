@@ -15,8 +15,6 @@ export interface SessionViewSwitcherProps {
   readonly session: SessionInfo | null
   readonly childSessions: readonly SessionInfo[]
   readonly statusOf: (sessionID: string) => SessionStatus | null
-  readonly currentStatus: SessionStatus | null
-  readonly elapsed: string
   readonly onOpenChild: (child: SessionInfo) => void
   readonly onBackToParent: () => void
   readonly onStop: (target: SessionInfo) => void
@@ -24,9 +22,6 @@ export interface SessionViewSwitcherProps {
 
 const titleOf = (session: SessionInfo): string =>
   session.title?.trim() ? session.title : "子代理"
-
-const statusText = (status: SessionStatus): string =>
-  status === "asking" ? "等待确认" : "运行中"
 
 const menuStateLabel = (status: SessionStatus | null): string =>
   status === "asking" ? "等待确认" : status === "working" ? "运行中" : "已完成"
@@ -108,27 +103,60 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
     return "idle"
   }
 
-  /** Asking first, then working, then finished; newest first inside each bucket. */
-  const orderedChildren = (): readonly SessionInfo[] => {
-    const rank = (child: SessionInfo): number => {
-      const status = props.statusOf(child.id)
-      if (status === "asking") return 0
-      if (status === "working") return 1
-      return 2
-    }
-    return [...props.childSessions].sort(
-      (left, right) =>
-        rank(left) - rank(right) ||
-        (right.time.updated ?? 0) - (left.time.updated ?? 0),
-    )
-  }
+  /** 活跃子会话（运行中/等待确认）优先，新的在前。 */
+  const activeChildren = (): readonly SessionInfo[] =>
+    [...props.childSessions]
+      .filter((child) => {
+        const status = props.statusOf(child.id)
+        return status === "asking" || status === "working"
+      })
+      .sort((left, right) => (right.time.updated ?? 0) - (left.time.updated ?? 0))
+
+  /** 已完成的子会话收进折叠区，新的在前。 */
+  const doneChildren = (): readonly SessionInfo[] =>
+    [...props.childSessions]
+      .filter((child) => props.statusOf(child.id) === null)
+      .sort((left, right) => (right.time.updated ?? 0) - (left.time.updated ?? 0))
 
   /** No empty flex item before the title when there is nothing to show. */
   const hasContent = (): boolean => {
     const current = props.session
     if (current === null) return false
     if (current.parentID !== undefined) return true
-    return props.childSessions.length > 0 || props.currentStatus !== null
+    // 只有存在运行/待确认的子会话时才显示入口，已完成的不再常驻占位。
+    return activeChildren().length > 0
+  }
+
+  const menuRow = (child: SessionInfo) => {
+    const status = (): SessionStatus | null => props.statusOf(child.id)
+    return (
+      <div class="session-view__menu-row" data-state={status() ?? "done"}>
+        <button
+          type="button"
+          class="session-view__menu-main"
+          role="menuitem"
+          title={`进入子会话：${titleOf(child)}`}
+          onClick={() => {
+            setMenuOpen(false)
+            props.onOpenChild(child)
+          }}
+        >
+          <span class="session-view__menu-dot" aria-hidden="true" />
+          <span class="session-view__menu-title">{titleOf(child)}</span>
+          <span class="session-view__menu-state">{menuStateLabel(status())}</span>
+        </button>
+        <Show when={status() !== null}>
+          <button
+            type="button"
+            class="session-view__stop"
+            title={`停止子代理：${titleOf(child)}`}
+            onClick={() => props.onStop(child)}
+          >
+            停止
+          </button>
+        </Show>
+      </div>
+    )
   }
 
   return (
@@ -163,9 +191,8 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
                         }}
                         aria-hidden="true"
                       />
-                      子会话 {props.childSessions.length}
-                      <Show when={activeChildLabel().length > 0}>
-                        <span class="session-view__children-count">· {activeChildLabel()}</span>
+                      <Show when={activeChildLabel().length > 0} fallback="子会话">
+                        <span class="session-view__children-count">{activeChildLabel()}</span>
                       </Show>
                       <svg class="session-view__chevron" viewBox="0 0 12 12" aria-hidden="true">
                         <path d="m3 4.5 3 3 3-3" />
@@ -173,52 +200,31 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
                     </button>
                     <Show when={menuOpen()}>
                       <div class="session-view__menu" role="menu">
-                        <div class="session-view__menu-head">子会话</div>
-                        <For each={orderedChildren()}>
-                          {(child) => {
-                            const status = (): SessionStatus | null => props.statusOf(child.id)
-                            return (
-                              <div class="session-view__menu-row" data-state={status() ?? "done"}>
-                                <button
-                                  type="button"
-                                  class="session-view__menu-main"
-                                  role="menuitem"
-                                  title={`进入子会话：${titleOf(child)}`}
-                                  onClick={() => {
-                                    setMenuOpen(false)
-                                    props.onOpenChild(child)
-                                  }}
-                                >
-                                  <span class="session-view__menu-dot" aria-hidden="true" />
-                                  <span class="session-view__menu-title">{titleOf(child)}</span>
-                                  <span class="session-view__menu-state">
-                                    {menuStateLabel(status())}
-                                  </span>
-                                </button>
-                                <Show when={status() !== null}>
-                                  <button
-                                    type="button"
-                                    class="session-view__stop"
-                                    title={`停止子代理：${titleOf(child)}`}
-                                    onClick={() => props.onStop(child)}
-                                  >
-                                    停止
-                                  </button>
-                                </Show>
-                              </div>
-                            )
-                          }}
+                        <div class="session-view__menu-head">
+                          子会话{activeChildren().length > 0 ? ` · ${activeChildren().length} 个进行中` : ""}
+                        </div>
+                        <For each={activeChildren()}>
+                          {(child) => menuRow(child)}
                         </For>
+                        <Show when={activeChildren().length === 0}>
+                          <div class="session-view__menu-empty">没有进行中的子会话</div>
+                        </Show>
+                        <Show when={doneChildren().length > 0}>
+                          <details class="session-view__done">
+                            <summary>
+                              历史 {doneChildren().length} 个
+                              <svg class="session-view__chevron" viewBox="0 0 12 12" aria-hidden="true">
+                                <path d="m3 4.5 3 3 3-3" />
+                              </svg>
+                            </summary>
+                            <For each={doneChildren()}>
+                              {(child) => menuRow(child)}
+                            </For>
+                          </details>
+                        </Show>
                       </div>
                     </Show>
                   </div>
-                </Show>
-                <Show when={props.currentStatus !== null}>
-                  <span class="session-view__status" data-state={props.currentStatus}>
-                    <span class="session-view__status-dot" aria-hidden="true" />
-                    {props.currentStatus === null ? "" : statusText(props.currentStatus)}
-                    <span class="session-view__status-time">{props.elapsed}</span>
-                  </span>
                 </Show>
               </>
             }

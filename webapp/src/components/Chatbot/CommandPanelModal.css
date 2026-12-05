@@ -1,0 +1,12 @@
+.command-panel {
+  width: min(640px, calc(100vw - 48px));
+  max-height: min(76vh, 700px);
+}
+
+.command-panel__head {
+  flex: 0 0 auto;
+}
+
+.command-panel__body {
+  padding-top: 4px;
+}

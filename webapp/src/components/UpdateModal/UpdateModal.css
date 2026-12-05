@@ -28,7 +28,7 @@
     linear-gradient(160deg, #fffefb 0%, #fff9f1 60%, #fff5ea 100%);
   box-shadow:
     0 34px 70px -32px rgba(70, 40, 10, 0.42),
-    0 2px 8px rgba(90, 55, 20, 0.08);
+    0 2px 8px color-mix(in srgb, var(--tone-ink) 8%, transparent);
   animation: update-modal-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -83,7 +83,7 @@
 }
 
 .update-modal__close:hover {
-  background: rgba(120, 80, 40, 0.07);
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
   color: var(--fg);
 }
 
@@ -125,7 +125,7 @@
   overflow-y: auto;
   margin: 10px -6px 0;
   padding: 0 8px 8px;
-  border-top: 1px solid rgba(120, 80, 40, 0.08);
+  border-top: 1px solid color-mix(in srgb, var(--tone-brown) 8%, transparent);
 }
 
 .update-modal__notes .markdown {
@@ -141,11 +141,18 @@
 
 .update-modal__foot {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
   gap: 8px;
   flex: none;
   padding-top: 12px;
-  border-top: 1px solid rgba(120, 80, 40, 0.08);
+  border-top: 1px solid color-mix(in srgb, var(--tone-brown) 8%, transparent);
+}
+
+.update-modal__foot-minor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .update-modal__later,
@@ -165,7 +172,7 @@
 }
 
 .update-modal__later:hover {
-  background: rgba(120, 80, 40, 0.07);
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
   color: var(--fg);
 }
 
@@ -177,4 +184,12 @@
 
 .update-modal__download:hover {
   box-shadow: 0 14px 26px -12px rgba(217, 105, 14, 0.7);
+}
+
+/* 顶栏里的「查看发布页」功能按钮 */
+.update-modal__release {
+  margin-left: auto;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
 }

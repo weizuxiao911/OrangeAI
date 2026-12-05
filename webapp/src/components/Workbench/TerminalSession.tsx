@@ -3,8 +3,57 @@ import { FitAddon } from "@xterm/addon-fit"
 import { Terminal as XTerm } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
 import { api } from "../../services/api"
+import { currentIsDark, THEME_CHANGE_EVENT } from "../../services/theme"
 
 export type TerminalState = "idle" | "connecting" | "connected" | "disconnected" | "exited" | "error"
+
+const lightTermTheme = {
+  background: "#fffdfb",
+  foreground: "#3b2f27",
+  cursor: "#e0771e",
+  cursorAccent: "#fffdfb",
+  selectionBackground: "rgba(224, 119, 30, 0.2)",
+  black: "#3b2f27",
+  red: "#c0392b",
+  green: "#217346",
+  yellow: "#a16207",
+  blue: "#2563eb",
+  magenta: "#6f42c1",
+  cyan: "#0f8b6c",
+  white: "#f5efe7",
+  brightBlack: "#8a8177",
+  brightRed: "#d14334",
+  brightGreen: "#2f8f5b",
+  brightYellow: "#b7791f",
+  brightBlue: "#3b82f6",
+  brightMagenta: "#8b5cf6",
+  brightCyan: "#14b8a6",
+  brightWhite: "#ffffff",
+}
+
+const darkTermTheme = {
+  background: "#1d1a17",
+  foreground: "#e8ded1",
+  cursor: "#f08b33",
+  cursorAccent: "#1d1a17",
+  selectionBackground: "rgba(240, 139, 51, 0.28)",
+  black: "#1d1a17",
+  red: "#e0695a",
+  green: "#5baf72",
+  yellow: "#e0b060",
+  blue: "#7aa2f7",
+  magenta: "#b98bea",
+  cyan: "#4fc9a4",
+  white: "#e8ded1",
+  brightBlack: "#847a70",
+  brightRed: "#f08a7c",
+  brightGreen: "#7fd095",
+  brightYellow: "#f0c464",
+  brightBlue: "#9dbcff",
+  brightMagenta: "#caa6f2",
+  brightCyan: "#6fe0c0",
+  brightWhite: "#f7f1e8",
+}
 
 export interface TerminalSessionProps {
   readonly directory?: string | undefined
@@ -215,29 +264,7 @@ export const TerminalSession = (props: TerminalSessionProps) => {
       lineHeight: 1.35,
       scrollback: 5000,
       allowTransparency: true,
-      theme: {
-        background: "#fffdfb",
-        foreground: "#3b2f27",
-        cursor: "#e0771e",
-        cursorAccent: "#fffdfb",
-        selectionBackground: "rgba(224, 119, 30, 0.2)",
-        black: "#3b2f27",
-        red: "#c0392b",
-        green: "#217346",
-        yellow: "#a16207",
-        blue: "#2563eb",
-        magenta: "#6f42c1",
-        cyan: "#0f8b6c",
-        white: "#f5efe7",
-        brightBlack: "#8a8177",
-        brightRed: "#d14334",
-        brightGreen: "#2f8f5b",
-        brightYellow: "#b7791f",
-        brightBlue: "#3b82f6",
-        brightMagenta: "#8b5cf6",
-        brightCyan: "#14b8a6",
-        brightWhite: "#ffffff",
-      },
+      theme: currentIsDark() ? darkTermTheme : lightTermTheme,
     })
     const addon = new FitAddon()
     instance.loadAddon(addon)

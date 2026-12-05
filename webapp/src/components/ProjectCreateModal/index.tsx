@@ -160,6 +160,18 @@ export const ProjectCreateModal = (props: {
           </div>
           <button
             type="button"
+            class="project-create__create-dir"
+            disabled={busy()}
+            onClick={() => {
+              setCreatingDir(true)
+              setDirError("")
+            }}
+          >
+            <PlusIcon />
+            创建目录
+          </button>
+          <button
+            type="button"
             class="project-create__close"
             aria-label="关闭"
             disabled={busy()}
@@ -294,25 +306,13 @@ export const ProjectCreateModal = (props: {
         <footer class="project-create__foot">
           <button
             type="button"
-            class="project-create__create-dir"
+            class="project-create__cancel"
             disabled={busy()}
-            onClick={() => {
-              setCreatingDir(true)
-              setDirError("")
-            }}
+            onClick={props.onClose}
           >
-            <PlusIcon />
-            创建目录
+            取消
           </button>
           <div class="project-create__actions">
-            <button
-              type="button"
-              class="project-create__cancel"
-              disabled={busy()}
-              onClick={props.onClose}
-            >
-              取消
-            </button>
             <button
               type="button"
               class="project-create__confirm"

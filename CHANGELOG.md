@@ -3,6 +3,134 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.2.1（dev 分支，2026-12-05）
+
+本地生图 MCP（DreamLite-mobile）、系统通知/语音独立 MCP、定时任务默认提醒、presets 走 fs.read、AGENTS 两原则（不设门禁/用户决策）、吉祥物 display 规则与素材修复、引用/回退图标调整等。
+
+## 2026-12-05（dev 分支，未提交）
+
+### 新增本地生图 MCP（端侧小模型 DreamLite-mobile）
+
+- 新增 `config/MCP/image/`：零依赖 MCP server，工具 `image_status`（探测 CLI/权重）/ `image_generate`（文生图，返回绝对路径）；注册到 `config/opencode.json` 的 `mcp.image`。
+- 模型用字节 DreamLite-mobile（0.39B UNet，4 步出图），经 mflux（Apple MLX）本地推理，仅 macOS Apple Silicon。JuZhou 1.0 权重尚未公开，未采用。
+- mflux 需从 GitHub main 源码装（`uv tool install --force mflux --from git+...`）：release 0.24.0 不含 `mflux-generate-dreamlite`。
+- 修复本机代理下 xet 协议大文件下载卡死：生图 env 加 `HF_HUB_DISABLE_XET=1` 走普通 HTTPS 断点续传；`image_status` 以 snapshot 符号链接（递归子目录）判断权重完整性，避免 `.incomplete` 残留误报。
+- 实测：本地直测出图（4 步 7 秒、峰值 3.65GB、1024×1024 PNG）；Code Mode `tools.image.image_generate` 端到端出图，产物 PNG 签名/尺寸校验通过。
+
+### 系统通知拆独立 MCP + 定时任务默认提醒
+
+- 新增 `config/common/notify.sh`（系统通知+提示音）与 `config/MCP/notify/`：工具 `notify_send` 只发通知不播语音；`remind.sh` 复用 notify.sh。
+- voice MCP 新增 `voice_remind`（通知+提示音+语音），强制 CosyVoice2 full 档；`voice_status`/`voice_speak` 只认 full、不降级 small。
+- 「任务执行」专家默认完成后用系统提醒+语音播报告知用户（配置热加载已验证）。
+
+### 生图可用性闭环（34100 实测）
+
+- AI助手 agent 补「能力工具」规则：生图必须第一时间调 `image_generate`，绝不用内置/在线图像工具（如 `generate_image`/`grok-imagine`，会报 Invalid credential），不说"不可用"。同步应用数据根后新会话热加载生效。
+- 修复 Markdown 图片渲染：AI 回复里的本机绝对路径（`/Users/...`）此前被当外链 `<img src="/Users/...">` 导致裂图，现走 fs.read 加载；Playwright 实测图片 blob 加载、naturalWidth 1024、视觉正常。
+- 端到端验证：新会话问"画一只小狗"，AI 直接调 `image_generate` 出图，未再触发 Invalid credential；"画橘猫"生成图 metadata 确认为 DreamLite-mobile（MFLUX 4 步 3.77s）。
+
+### 消息图片 thumb + 点击打开、生图落盘路径修复
+
+- Markdown 图片改为 thumb 模式（消息里限高 180px、点击放大提示），点击用 lightbox 打开大图；本地绝对路径与 http/data/blob 图片都走 thumb；链接仍走 target=_blank 新标签页。
+- `image_generate` 默认输出从应用数据根改到 `workspaces/generated-images`：官方 fs.read 只允许读会话工作目录内的文件，落在应用数据根会让前端图片 404 裂图。Playwright 实测新会话出图落 workspaces、thumb 加载（naturalWidth 1024）、点击弹 lightbox 大图。
+- 移除输入框右下角「转入后台」icon 入口，转入后台只保留 ⌘/Ctrl+B 快捷键与提示行。
+- 消息「引用上下文」按钮图标改为双引号，避免与回退箭头混淆；回退按钮改为纯回退箭头图标（无文字，保留 aria-label 与 title）。
+- 吉祥物 mood 素材补充：重新分组（18-hearts→happy、09-chat→working、12-smug→idle），生图补 3 张（sad 抱碗/掉泪、asking 好奇问号），`config/common/mascot_cutout.py` 按主体轮廓去背（保留白碗/黑五官等内容色，删背景与贴纸边），只改 MOOD_IMAGES URL；Playwright 实测新图 200×200 可加载。
+- 吉祥物定位：输入框右上角、88px、z-index -1、探出顶部 75%；workbench 模式单独覆盖定位值以抵消 wrap padding 差异，两种布局探出一致。
+- 暗色 `.composer`：背景 `--tone-white` 90%、边框 `--tone-brown` 65%。
+
+## 2026-12-04（dev 分支，未提交）
+
+### chatbot 能力对齐与交互优化（自研 UI 不阉割能力）
+
+- question 表单文本输入改为 textarea：Enter 提交/下一步、Shift·Alt+Enter 换行，与 chatbot 输入框一致；已回答卡片答案保留换行（`pre-wrap`）。
+- 新增 Ctrl/Cmd+B「转入后台」：接线 `session.background`，仅会话运行中显示（对齐 TUI：idle 为 no-op），输入框 sending 态提示快捷键，纯图标入口。
+- 终端按会话缓存：切会话隐藏而非杀 PTY，切回恢复标签与目录；浏览器实测切走再切回缓冲保留。
+- Markdown 列表改为递归解析，支持多层有序/无序嵌套与任务列表；修复 AI 改文件时刷新清空正在看的内容（soft 刷新 + 编辑态跳过）。
+- 消息抖动修复：流式期间不再用服务端快照全量替换消息，避免文字跳动/回退；结束后拉权威快照收敛。
+- 悬挂表单治理：工具中断遗留的 question form 会按 tool 状态判为孤儿并自动忽略，避免多窗口/多进程下永久悬挂、挡住点击。
+
+### 查询/管理命令改为独立可用面板（不再只读 tab modal）
+
+- `/usage`、`/status`、`/stats` 从 toast 改为统一信息面板：`/usage` 走 `session.stats` 展示 token/cost/工具/按模型/活跃度，`/status` 展示会话上下文，`/stats` 展示本会话统计。
+- `/skill`（别名）改为专用技能选择面板：搜索、按来源分组（内置/应用/项目）、可 @ 填入输入框，不再打开只读设置大面板。
+- `/mcp`、`/plugins` 改为独立面板，复用 McpPanel（启用/禁用）与 PluginsPanel 的完整能力，能力对标 TUI、UI 保持现有风格。
+- 顶栏右侧直接显示「运行状态」与「用量」徽标，点击分别打开对应面板；窄窗口（≤900px 隐藏用量、≤720px 全部隐藏）自动收起。
+- 子会话下拉精简：只列运行/待确认的活跃子会话，已完成收进默认折叠的「历史 N 个」。
+
+门禁：`bun run typecheck` / `test`（14 pass）/ `contract:check`（200 operations）全通过；webapp 构建通过，关键交互经 Playwright 实测。
+
+### 侧栏底栏与欢迎页
+
+- 侧栏底部新增设备/主题栏：左侧显示真实电脑名（`/health` 新增 `hostname` 字段，`os.hostname()` 去掉 `.local`），右侧单个主题切换按钮，图标随当前主题变化（暗色显示太阳、浅色显示月亮）；半透明磨砂、无 1px 边框；「最近」列表预留 52px 底部高度避免遮挡。
+- 移除空会话欢迎页对 `config/apps/dashboard.mdx` 的请求（该预设已删除，原会 404）：Welcome 不再展示任何欢迎内容，空会话主区留白。
+- 侧栏底部设备栏改为 absolute 贴底、与侧栏等宽（通栏）、半透明磨砂无边框；「最近」section 延伸到底，滚动列表 padding-bottom 预留底栏高度避免遮挡。
+
+### 弹窗按钮规范统一 / 工作区创建
+
+- 图片预览维持单图 modal（撤销了 ←/→ 跨会话切换，避免「只能看最近 2 张」的歧义：session.message.list 只返回最近 compaction 后的消息）。
+
+- 弹窗按钮统一规范（顶栏功能、中间表单列表、底栏交互）：InfoModal「刷新用量/刷新统计」从内容区移到顶栏；ModelPicker 空态「去模型管理/刷新」归位到顶栏；ProjectManager「新建项目」、ProjectCreateModal「创建目录」从底部/工具栏移到顶栏，footer 仅留交互按钮；UpdateModal「查看发布页」移到顶栏。共享面板工具栏的刷新/重试属跨组件边界，保持不变。
+- 工作区文件树新增「新建目录 / 新建文件」工具栏：内联输入名称（回车创建、Esc 取消），目录走 `api.createDirectory`、空文件走官方 `fs.write`，创建后刷新列表。工具栏为一行 flex 左右分布：左侧「上一级」、右侧纯 icon 按钮组（无中文）。
+- 亮色主题色差恢复：修正暗色适配时把多处不同浅色渐变合并成单一 tone 变量的错误，侧栏/选中态/.app__main/composer/ConfigPanel/UpdateModal/topbar 徽标等渐变恢复原始多色值；dark 覆盖独立保留。
+- 暗色消息块修复：`.message--assistant`/`.message--shell` 容器此前漏了 dark 覆盖、沿用亮色近白背景导致发灰，补深色低透明渐变（贴近主区域底色）。
+- 暗色主题右上角丝带光晕保留（调暗+羽化的暗色版 SVG），composer 浅色长阴影尾巴改短为深色，modal 顶部暖橙渐变保留但改用低饱和暖色避免突兀。
+- 修复暗色主题下 assistant / shell 消息块容器发灰：补全 `.message--assistant` 的 dark 覆盖，背景改为贴近主区域底色的深色极淡渐变。
+- 亮色主题恢复被 token 化合并的多处色差：侧栏三色渐变与选中态柔和暖色、composer / ConfigPanel / UpdateModal / topbar / Chatbot 工具条等多色渐变恢复原始值（暗色各有独立覆盖）。
+- 工作区细节：文件列表默认宽度固定 235px；分隔条改为 1px 细线（透明命中区保证可拖拽）；新建目录/文件按钮改为纯 icon（描边风格对齐侧栏 icon）、根目录时左侧显示「工作目录」。
+- 终端底栏：无终端时的「未连接」状态改为可点击的「+ 新建终端」按钮。
+- 侧栏「最近」头部去掉「N 个进行中/待确认」徽标及相关死代码；设备名字体放大到 12.5px。
+- 消息引用作为上下文：每条用户/助手消息 hover 出现引用按钮（复用复制按钮样式），点击把该消息文本正文（不含工具/思考）以 markdown 引用块插入输入框草稿并聚焦；超长截断至 400 字减少 token。Playwright 实测按钮显隐与插入均正常。
+- 回退 undo/redo 对齐 OpenCode TUI：rewind 改为 stage-only（消息按 `revert.messageID` 在 UI 层隐藏、不真删），下次发送由服务端自动 commit；stage 前对忙会话先 interrupt + experimental.session.wait；被回退的提问文本还原到草稿。undo 取回退边界之前那条用户消息、未送达消息走 inbox 撤回；redo 用 clear 真正恢复。api 新增 waitSession；revert 边界由 SSE 事件与 sessionInfo 双向同步。撤销提示按用户选择不做 toast、靠 /redo。
+- 吉祥物「橙橙」改用用户提供并去白底的 18 张 PNG（orange-01~18）：88px 嵌在输入框右上角圆角、z-index 低于所有组件；按 mood 分组轮播（idle 轮遍全部 18 张，其余用贴切图组），2.4s 换一张。favicon 与侧栏/落地页 logo 改用 orange-01-smile 裁切的 favicon.png，删除旧 favicon.svg；清理 dist/mascot 旧图残留。
+- 预设改走 server config：新增 `confPreset.ts` 读 `<configRoot>/conf/metadata.json`（URL pathname→MDX 路径映射），按 pathname 加载 MDX 到 chatbot 空态 slot；清单/文件缺失静默放行。`apps.ts` 路径 `apps/`→`conf/`，加载失败不再报错而是放行；删掉 `webapp/public/presets/`。
+- config/ 结构定为 11 项：agents/commands/plugins/skills/MCP/common/conf/RAG + opencode.json/AGENTS.md/README.md；`servers/`→`MCP/`、`lib/`→`common/` 并同步全部当前文档与 voice/env.sh 引用（CHANGELOG/release-notes 历史路径保留）。新增 RAG 领域地图骨架与 conf 配置目录骨架。
+- config/AGENTS.md 增补核心契约：自学习/自包含/自沉淀、自主更新 RAG（无需授权）、生产能力（专家/插件/技能）需用户授权、`question` 用于引导表达与对齐而非设门禁。
+- 工作区目录默认宽度 200→225px；终端底栏「+ 新建终端」去掉加号 span、文字居中。
+- 「当前状态」弹窗去掉 info-section 的白色边框/底色块。
+
+### 工作区路径与终端打开
+
+- 文件树 hover「复制路径」改为复制完整绝对路径（项目根 + 相对路径），标题改「复制完整路径」；无工作目录时提示。
+- 文件树新增「在终端打开」按钮：目录则打开该目录、文件则取其所在目录，以该目录作为新终端的 `cwd` 打开一个终端标签（复用官方 `pty.create` 的 cwd 参数 + `pty.connect` WS，不改 server）。Workbench 用 `terminalRequest` 信号在 FileWorkbench 与 TerminalDock 间传递；已有同目录标签则直接激活，避免重复建 PTY；行按钮预留宽度从 58px 加宽到 100px 容纳第 4 个按钮。
+
+### 暗色主题 + 跟随系统（完整改造）
+
+- 主题状态层：`webapp/src/services/theme.ts` 管理 `data-theme` / `color-scheme` / `theme-color`，复用落地页的 `localStorage.theme`，无存储值时跟随 `prefers-color-scheme`；`app/index.tsx` 挂载时初始化，`index.html` head 内联脚本首屏防闪烁。
+- 变量层：`base.css` 引入 `--tone-*` 基色（white/surface/brown/ink/accent/danger/success/warn/info/cyan/gold/page-glow），`html[data-theme="dark"]` 整体切深色。用脚本把 34 个 CSS 文件约 620 处硬编码暖白/棕线/深棕/橙/状态色按语义映射为 `color-mix(in srgb, var(--tone-*) …)`，浅色外观保持不变、暗色自动变深。
+- 装饰资产：生成暗色版 SVG（`app-aurora-dark` / `sidebar-silk-dark` / `workspace-silk-dark`），在 `shell.css` / `Workbench.css` 用 `html[data-theme="dark"]` 覆盖，消除浅色光晕。
+- 非 CSS 项：终端 xterm 明暗两套主题 + 订阅 `THEME_CHANGE_EVENT` 实时切换；Mermaid 按主题选 `neutral`/`dark` 并在主题变化时重渲染；代码高亮在 `FileWorkbench.css` 加暗色 `.hljs` 覆盖。
+- 设置面板新增「外观」tab：跟随系统 / 浅色 / 深色 三选一。
+- 暗色视觉精修（按逐条反馈）：侧栏用比主区域更深一档的背景形成区块色差；右上 aurora 暗色 SVG 压到接近底色并加边缘羽化 mask、消除矩形边；去掉 aurora 残留近白色 stop（白光）与 composer 上方亮色横条；composer/消息气泡/命令菜单改为半透明毛玻璃（backdrop-filter + 柔光描边 + 微边框），组件边界清晰；服务商 logo 暗色下统一转浅灰白（311/321 个为 currentColor 黑）；整体色阶：侧栏 < 主区域 < 浮起的毛玻璃卡片。
+- 落地页自带 `.dark` 规则未改动，主题偏好与主 app 共享 `theme` key。验证：typecheck / test（14 pass）/ contract:check（200 ops）通过；Playwright 深色模拟下侧栏、输入框、aurora、logo、毛玻璃边界均正确。
+
+### modal 底部按钮全局对齐
+
+- 全面审计全部 19 个 `role="dialog"` 弹窗，统一「操作按钮放底部 footer、取消靠左主操作靠右」的布局：
+  - ModelPicker key 视图「取消/继续」移入 footer；OAuth 授权码态的「完成登录」从滚动内容区也移入 footer，并把 footer 显示条件从仅 `keyAvailable()` 放宽为 key 视图（OAuth 纯 key-less 服务商也能登录），两态主按钮互斥。
+  - UpdateModal footer 改为左右分布：查看发布页/稍后在左、下载更新在右。
+  - Capabilities 的新增专家/技能/连接器三个表单 footer 由 `flex-end` 改 `space-between`，取消靠左、保存靠右。
+  - 其余弹窗为点选即关/头部工具栏，无弹窗级 footer 按钮，保持不变。
+- 修复一个竞态：原先用 scroll 事件读 runtime 的 `--open` 会因 rAF 更新延迟读到旧值、触发时灵时不灵，改为 MutationObserver 监听 stage 的 style 变化，精确复用进度信号。
+
+### 落地页瘦身与自然转场
+
+- 落地页只保留首屏 stage（hero + 笔记本展开动画），删除第二屏之后永不触达的 product/how-it-works/integrations/privacy/download/faq 七个 section 与 footer；body.html 由 1.96MB 降到 9.3KB。首屏自带「开始使用 → /dashboard」与「立即下载 → GitHub Releases」入口，不受影响。
+- 进入 dashboard：复用 landing runtime 的笔记本开合进度（`--open`），滚到第一屏与第二屏交界（屏幕完全展开）时，落地页停顿 500ms 后直接进入 `/dashboard`；移除了此前的暖色渐变放大覆盖层（用户反馈不要中间转场层）。不自定义 scrollY 阈值，用 MutationObserver 监听 stage 的 style 变化避免 rAF 竞态。
+
+### 对齐 OpenCode TUI 的呈现细节（自研 UI，能力来自 SDK）
+
+- Ctrl+B 后台：底层仍是官方 `session.background`；触发条件从“会话运行中”收紧为 TUI 的“前台有运行中的 shell/可后台化 execute 工具”；新增时间线内联“移到后台”提示行（带 ⌘/Ctrl+B 徽标），图标仅在有阻塞工具时显示。
+- 消息聚合从“只聚合探索工具”扩展为对齐 TUI 的三类活动折叠：explore（读取/搜索/目录）、work（命令/脚本/编辑/子任务/联网）、thoughts（连续思考），带计数文案，展开看明细。
+- 顶栏右侧直接显示“运行状态 + 用量”徽标，点击开面板；运行中状态与时长常态显示，时长改为中文完整格式（年/月/天/时/分/秒，缺单位省略）；状态面板会话 ID 置顶可复制。
+- 子会话：仅活跃（运行/待确认）时显示入口；输入框工具栏新增子会话按钮 + ⌘/Ctrl+↓ 快捷键查看。
+- 错误信息统一显示在输入框外层：单行、无背景、可复制、超长跑马灯、10 秒自动关闭（hover 暂停），仅接 SDK 的 `session.execution.failed` 等原生事件。
+- 回退对齐 TUI undo：用官方 `session.revert.stage/commit/clear`（含 files 参数），去掉自研的过度封装；tok/s 口径对齐 TUI（Σoutput+reasoning / Σstreamed-created）。
+- 命令面板化：`/usage`（session.stats 真实数据）、`/status`、`/stats`、`/skill`（专用技能选择）、`/mcp`、`/plugins` 均为独立面板，不再只读 tab modal。
+- 去掉模型变体“使用模型默认配置”描述；已回答问题卡片答案保留换行。
+
+门禁复跑：typecheck / test（14 pass）/ contract:check（200 operations）全通过。
+
 ## 2026-12-03
 
 ### 移除未接通的 apps/ 配置

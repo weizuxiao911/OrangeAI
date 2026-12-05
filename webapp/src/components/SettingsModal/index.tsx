@@ -1,10 +1,11 @@
 import { For, Match, Show, Switch, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import "./SettingsModal.css"
+import { setThemeMode, themeModeSignal, type ThemeMode } from "../../services/theme"
 
 interface SettingsModalProps {
   readonly onClose: () => void
   readonly onToast: (message: string) => void
-  readonly initialTab?: "mcp" | "skills" | "agents" | "permissions" | "plugins"
+  readonly initialTab?: "mcp" | "skills" | "agents" | "permissions" | "plugins" | "appearance"
 }
 
 const TABS = [
@@ -13,6 +14,7 @@ const TABS = [
   { id: "agents", label: "专家" },
   { id: "permissions", label: "权限" },
   { id: "plugins", label: "插件" },
+  { id: "appearance", label: "外观" },
 ] as const
 
 type TabID = (typeof TABS)[number]["id"]
@@ -420,6 +422,40 @@ export const SkillsPanel = () => {
   )
 }
 
+const APPEARANCE_OPTIONS: readonly { id: ThemeMode; label: string; hint: string }[] = [
+  { id: "system", label: "跟随系统", hint: "自动匹配系统的浅色 / 深色偏好" },
+  { id: "light", label: "浅色", hint: "始终使用浅色主题" },
+  { id: "dark", label: "深色", hint: "始终使用深色主题" },
+]
+
+const AppearancePanel = () => (
+  <section class="settings-pane" role="tabpanel">
+    <div class="settings-toolbar">
+      <span class="settings-count">主题外观</span>
+    </div>
+    <p class="settings-desc" style={{ "margin-bottom": "12px" }}>
+      选择工作台的配色主题；落地页的主题偏好与此同步。
+    </p>
+    <For each={APPEARANCE_OPTIONS}>
+      {(option) => (
+        <label class="appearance-option" classList={{ "is-active": themeModeSignal() === option.id }}>
+          <input
+            type="radio"
+            name="theme-mode"
+            value={option.id}
+            checked={themeModeSignal() === option.id}
+            onChange={() => setThemeMode(option.id)}
+          />
+          <span class="appearance-option__text">
+            <strong>{option.label}</strong>
+            <small>{option.hint}</small>
+          </span>
+        </label>
+      )}
+    </For>
+  </section>
+)
+
 const AgentsPanel = () => {
   const [items, setItems] = createSignal<readonly AgentItem[]>([])
   const [showHidden, setShowHidden] = createSignal(false)
@@ -686,7 +722,7 @@ const pluginItem = (raw: unknown): PluginItem | null => {
   }
 }
 
-const PluginsPanel = () => {
+export const PluginsPanel = () => {
   const [items, setItems] = createSignal<readonly PluginItem[]>([])
   const [loading, setLoading] = createSignal(true)
   const [error, setError] = createSignal<string | null>(null)
@@ -796,7 +832,7 @@ export const SettingsModal = (props: SettingsModalProps) => {
         <header class="settings-head">
           <div class="settings-head__text">
             <strong>设置</strong>
-            <span>连接、技能、专家与权限</span>
+            <span>连接、技能、专家、权限与外观</span>
           </div>
           <button
             class="settings-close"
@@ -841,6 +877,9 @@ export const SettingsModal = (props: SettingsModalProps) => {
             </Match>
             <Match when={tab() === "plugins"}>
               <PluginsPanel />
+            </Match>
+            <Match when={tab() === "appearance"}>
+              <AppearancePanel />
             </Match>
           </Switch>
         </div>

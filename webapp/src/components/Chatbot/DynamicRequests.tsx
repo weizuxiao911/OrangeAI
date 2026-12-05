@@ -132,8 +132,26 @@ const FormRequest = (props: {
     setActive(activeIndex() + 1)
   }
 
-  const handleEnter = (event: KeyboardEvent) => {
+  /**
+   * 与 chatbot 输入框一致：Enter 提交/下一步，Shift·Alt+Enter 在光标处插换行。
+   * question 的答案经 replyForm 提交，这里只负责把换行写进 string 字段。
+   */
+  const handleFieldKeyDown = (event: KeyboardEvent, field: FormField) => {
     if (event.key !== "Enter" || event.isComposing || submitting()) return
+    if (event.shiftKey || event.altKey) {
+      event.preventDefault()
+      const area = event.currentTarget as HTMLTextAreaElement
+      const value = area.value
+      const start = area.selectionStart ?? value.length
+      const end = area.selectionEnd ?? start
+      const next = `${value.slice(0, start)}\n${value.slice(end)}`
+      setAnswers(field.key, next)
+      requestAnimationFrame(() => {
+        area.selectionStart = start + 1
+        area.selectionEnd = start + 1
+      })
+      return
+    }
     event.preventDefault()
     if (!last()) {
       next()
@@ -246,12 +264,13 @@ const FormRequest = (props: {
                 <Show
                   when={field.type === "string" && field.options && field.options.length > 0}
                   fallback={
-                    <input
-                      class="text-input"
-                      type={field.type === "string" ? (field.format ?? "text") : "text"}
+                    <textarea
+                      class="text-input text-input--multiline"
+                      rows={2}
                       placeholder={field.type === "string" ? field.placeholder : ""}
                       value={String(valueOf(field))}
                       onInput={(event) => setAnswers(field.key, event.currentTarget.value)}
+                      onKeyDown={(event) => handleFieldKeyDown(event, field)}
                     />
                   }
                 >
@@ -278,11 +297,13 @@ const FormRequest = (props: {
                       }}
                     </For>
                     <Show when={field.type === "string" && field.custom}>
-                      <input
-                        class="text-input form-option__custom"
+                      <textarea
+                        class="text-input text-input--multiline form-option__custom"
+                        rows={2}
                         placeholder="其他答案…"
                         value={customValue(field)}
                         onInput={(event) => setAnswers(field.key, event.currentTarget.value)}
+                        onKeyDown={(event) => handleFieldKeyDown(event, field)}
                       />
                     </Show>
                   </div>

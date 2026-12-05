@@ -1,6 +1,7 @@
 import { Show, createEffect, createSignal, onCleanup } from "solid-js"
 import type { SidebarPanel } from "../Sidebar"
 import { Mdx } from "../Chatbot/Mdx"
+import { readConfAsset } from "../../services/confPreset"
 import "./PanelHost.css"
 
 type PanelID = Exclude<SidebarPanel, "chat">
@@ -16,17 +17,14 @@ export const PanelHost = (props: { readonly panel: PanelID }) => {
     setLoading(true)
     setError("")
     setSource("")
-    void fetch(`/presets/panels/${encodeURIComponent(panel)}.mdx`, {
-      headers: { accept: "text/markdown" },
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`${response.status} ${response.statusText}`)
-        return response.text()
-      })
+    void readConfAsset(`panels/${panel}.mdx`, "text/markdown, text/plain")
       .then((text) => {
         if (controller.signal.aborted) return
+        if (text === null) {
+          setSource("")
+          setLoading(false)
+          return
+        }
         setSource(text)
         setLoading(false)
       })

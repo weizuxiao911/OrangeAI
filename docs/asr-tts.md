@@ -17,7 +17,7 @@
 
 **一句话取舍**：这条路线能力、延迟、隐私都达标；真正要拍板的是「是否接受新增 speech 接口与原生依赖」「TTS 走系统 `say` 还是自带模型」「进程隔离级别」。
 
-> 本地资产落点：ASR/TTS 模型统一走 `config/lib/assets.sh` 的 kind 注册（`asr` / `tts`），共享登记在 `~/.config/橙子AI/assets/<kind>`；不要为单个模型写死数据目录。
+> 本地资产落点：ASR/TTS 模型统一走 `config/common/assets.sh` 的 kind 注册（`asr` / `tts`），共享登记在 `~/.config/橙子AI/assets/<kind>`；不要为单个模型写死数据目录。
 
 ## 2. 场景拆解
 

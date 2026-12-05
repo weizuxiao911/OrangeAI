@@ -9,8 +9,15 @@
   border-left: 0;
   background:
     url("/assets/workspace-silk.svg") no-repeat right top / 320px 290px,
-    linear-gradient(180deg, #fdf2e6 0%, #fff7ee 34%, #fffdfc 64%, #fffdfc 100%);
+    linear-gradient(180deg, #fdf2e6 0%, #fff7ee 34%, var(--tone-surface) 64%, var(--tone-surface) 100%);
   animation: workbench-panel-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 暗色主题：浅色丝绸与渐变换成暗色版 */
+html[data-theme="dark"] .workbench-panel {
+  background:
+    url("/assets/workspace-silk-dark.svg") no-repeat right top / 320px 290px,
+    linear-gradient(180deg, #26211c 0%, #221e19 34%, var(--tone-surface) 64%, var(--tone-surface) 100%);
 }
 
 @keyframes workbench-panel-in {
@@ -26,8 +33,8 @@
   align-items: center;
   gap: 10px;
   padding: 0 16px 0 20px;
-  border-bottom: 1px solid rgba(120, 80, 40, 0.07);
-  background: rgba(255, 252, 247, 0.42);
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
+  background: color-mix(in srgb, var(--tone-surface) 42%, transparent);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
 }
@@ -70,7 +77,7 @@
 }
 
 .workbench-panel__crumb:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 
@@ -92,7 +99,7 @@
   flex: none;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(224, 119, 30, 0.13);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 13%, transparent);
 }
 
 .workbench-panel__project {
@@ -100,7 +107,7 @@
   overflow: hidden;
   max-width: 240px;
   padding-left: 8px;
-  border-left: 1px solid rgba(120, 80, 40, 0.12);
+  border-left: 1px solid color-mix(in srgb, var(--tone-brown) 12%, transparent);
   color: var(--fg-muted);
   font-size: 12.5px;
   font-weight: 500;
@@ -145,7 +152,7 @@
 }
 
 .workbench-panel__refresh:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 
@@ -159,7 +166,7 @@
 }
 
 .workbench-panel__close:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 
@@ -229,10 +236,10 @@
   min-width: 0;
   padding: 15px 14px;
   border-radius: 15px;
-  background: rgba(255, 255, 255, 0.56);
+  background: color-mix(in srgb, var(--tone-white) 56%, transparent);
   box-shadow:
-    0 1px 2px rgba(90, 55, 20, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, 0.86);
+    0 1px 2px color-mix(in srgb, var(--tone-ink) 4%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 86%, transparent);
   color: var(--fg);
   text-align: left;
   transition:
@@ -242,10 +249,10 @@
 }
 
 .workbench-card:hover {
-  background: rgba(255, 255, 255, 0.78);
+  background: color-mix(in srgb, var(--tone-white) 78%, transparent);
   box-shadow:
-    0 10px 24px -14px rgba(90, 55, 20, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+    0 10px 24px -14px color-mix(in srgb, var(--tone-ink) 24%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 94%, transparent);
   transform: translateY(-1px);
 }
 
@@ -257,7 +264,7 @@
   display: grid;
   place-items: center;
   border-radius: 11px;
-  background: rgba(224, 119, 30, 0.09);
+  background: color-mix(in srgb, var(--tone-accent) 9%, transparent);
   color: var(--accent-active);
 }
 
@@ -332,7 +339,7 @@
 }
 
 .workbench-panel__back:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 
@@ -361,11 +368,11 @@
   place-items: center;
   min-height: 320px;
   margin-top: 20px;
-  border: 1px dashed rgba(120, 80, 40, 0.16);
+  border: 1px dashed color-mix(in srgb, var(--tone-brown) 16%, transparent);
   border-radius: 18px;
   background:
-    radial-gradient(70% 60% at 50% 0%, rgba(255, 236, 214, 0.35), transparent 70%),
-    rgba(255, 255, 255, 0.34);
+    radial-gradient(70% 60% at 50% 0%, color-mix(in srgb, var(--tone-surface) 35%, transparent), transparent 70%),
+    color-mix(in srgb, var(--tone-white) 34%, transparent);
   text-align: center;
 }
 
@@ -389,7 +396,7 @@
   left: 14px;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(224, 119, 30, 0.1);
+  background: color-mix(in srgb, var(--tone-accent) 10%, transparent);
   color: var(--accent-active);
   font-size: 10.5px;
   font-weight: 650;
@@ -433,15 +440,15 @@
   min-width: 110px;
   height: 30px;
   padding: 0 9px;
-  border: 1px solid rgba(120, 80, 40, 0.14);
+  border: 1px solid color-mix(in srgb, var(--tone-brown) 14%, transparent);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.6);
+  background: color-mix(in srgb, var(--tone-white) 60%, transparent);
   color: var(--fg-faint);
 }
 
 .workbench-panel__search:focus-within {
-  border-color: rgba(120, 80, 40, 0.3);
-  background: rgba(255, 255, 255, 0.85);
+  border-color: color-mix(in srgb, var(--tone-brown) 30%, transparent);
+  background: color-mix(in srgb, var(--tone-white) 85%, transparent);
 }
 
 .workbench-panel__search svg {
@@ -483,7 +490,7 @@
 
 .workbench-panel__search-toggle:hover,
 .workbench-panel__search-toggle.is-active {
-  background: rgba(120, 80, 40, 0.07);
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
   color: var(--fg);
 }
 

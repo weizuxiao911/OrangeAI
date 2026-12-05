@@ -88,7 +88,7 @@ FDE 在开发版里调试的对象，正是这套**绑定关系**；调试通过
 
 ### 4.3 配置同步是交付物流转的基础
 
-应用启动时的 `sync_builtin_config` 会把 bundle 内的 `plugins/ui-commands`、`lib`、`skills` 等同步到用户配置目录，同时保留用户自建内容。开发版里调好的能力，正是通过这套机制随升级进入客户环境。
+应用启动时的 `sync_builtin_config` 会把 bundle 内的 `plugins/ui-commands`、`common`、`skills` 等同步到用户配置目录，同时保留用户自建内容。开发版里调好的能力，正是通过这套机制随升级进入客户环境。
 
 ### 4.4 从调试态到交付态
 
@@ -117,5 +117,5 @@ FDE 在开发版里组合 / 调试 / 验证
 
 - 服务端与目录边界见 `AGENTS.md` 第 2、7 节。
 - 打包、发布与未发布版本重建规则见 `AGENTS.md` 第 8 节。
-- 共享能力解析约定见 `config/lib/README.md`。
+- 共享能力解析约定见 `config/common/README.md`。
 - 安装后回归与已知事项见 `docs/MAINTENANCE.md`。

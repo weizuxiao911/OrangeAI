@@ -26,6 +26,8 @@ interface MarkdownProps {
   readonly baseDirectory?: string | undefined
   /** Open a local file referenced by a link (absolute path). */
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+  /** Open an image in a lightbox (thumb click). */
+  readonly onOpenImage?: ((src: string, name: string) => void) | undefined
   /** Treat single newlines as spaces (CommonMark / GitHub). Default true for chat. */
   readonly softBreaks?: boolean
 }
@@ -81,6 +83,7 @@ const INLINE =
 interface LinkContext {
   readonly base?: string | undefined
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+  readonly onOpenImage?: ((src: string, name: string) => void) | undefined
 }
 
 const encodePath = (path: string): string =>
@@ -118,6 +121,7 @@ const LocalImage = (props: {
   readonly path: string
   readonly base?: string | undefined
   readonly alt: string
+  readonly onOpenImage?: ((src: string, name: string) => void) | undefined
 }) => {
   const [url, setUrl] = createSignal("")
   const [failed, setFailed] = createSignal(false)
@@ -152,8 +156,12 @@ const LocalImage = (props: {
     })
   })
 
+  const open = (): void => {
+    if (props.onOpenImage && url()) props.onOpenImage(url(), props.alt || "图片")
+  }
+
   return (
-    <span class="md-image">
+    <button type="button" class="md-image md-image--thumb" title="点击预览大图" onClick={open}>
       <Show
         when={url().length > 0}
         fallback={
@@ -164,14 +172,25 @@ const LocalImage = (props: {
       >
         <img src={url()} alt={props.alt} loading="lazy" />
       </Show>
-    </span>
+    </button>
   )
 }
 
 const imageNode = (rawSrc: string, alt: string, ctx?: LinkContext): JSX.Element | null => {
   const value = stripTitle(rawSrc)
   if (value.length === 0) return null
+  // 本机绝对路径走 fs.read，浏览器无法直接 <img src> 访问
+  if (/^(\/Users\/|\/home\/|\/private\/|\/Volumes\/|\/tmp\/|[A-Za-z]:[\\/])/.test(value)) {
+    return <LocalImage path={value} base={ctx?.base} alt={alt} onOpenImage={ctx?.onOpenImage} />
+  }
   if (/^(https?:\/\/|data:image\/|blob:|\/)/i.test(value)) {
+    if (ctx?.onOpenImage) {
+      return (
+        <button type="button" class="md-image md-image--thumb" title="点击预览大图" onClick={() => ctx.onOpenImage?.(value, alt || "图片")}>
+          <img src={value} alt={alt} loading="lazy" />
+        </button>
+      )
+    }
     return (
       <a class="md-image" href={value} target="_blank" rel="noreferrer">
         <img src={value} alt={alt} loading="lazy" />
@@ -180,7 +199,7 @@ const imageNode = (rawSrc: string, alt: string, ctx?: LinkContext): JSX.Element 
   }
   const absolute = resolveLocalPath(ctx?.base, value)
   if (!absolute) return null
-  return <LocalImage path={absolute} base={ctx?.base} alt={alt} />
+  return <LocalImage path={absolute} base={ctx?.base} alt={alt} onOpenImage={ctx?.onOpenImage} />
 }
 
 const linkNode = (label: string, rawTarget: string, ctx?: LinkContext): JSX.Element | null => {
@@ -323,6 +342,108 @@ const tableAlign = (line: string): ("left" | "center" | "right")[] =>
     return "left"
   })
 
+interface ParsedItem {
+  readonly text: string
+  readonly task: boolean
+  readonly checked: boolean
+  readonly number: number | undefined
+  readonly children: JSX.Element[]
+}
+
+const LIST_MARKER = /^(\s*)([-*+]|\d+\.)\s+(.*)$/
+const isOrderedMarker = (marker: string): boolean => /\d+\./.test(marker)
+
+/**
+ * 递归解析列表：按缩进层级构建嵌套 ul/ol，而不是把所有缩进行压平到一层。
+ * 返回首个列表节点与解析到的行位置，供 blocks() 的主循环续接。
+ */
+const parseList = (
+  lines: readonly string[],
+  start: number,
+  ctx?: LinkContext,
+): { readonly nodes: JSX.Element[]; readonly next: number } => {
+  const head = LIST_MARKER.exec(lines[start] ?? "")
+  if (!head) return { nodes: [], next: start }
+  const baseIndent = (head[1] ?? "").length
+  const ordered = isOrderedMarker(head[2] ?? "")
+  const items: ParsedItem[] = []
+  let i = start
+
+  while (i < lines.length) {
+    const line = lines[i] ?? ""
+    if (line.trim().length === 0) {
+      let j = i + 1
+      while (j < lines.length && (lines[j] ?? "").trim().length === 0) j += 1
+      const ahead = LIST_MARKER.exec(lines[j] ?? "")
+      if (ahead && (ahead[1] ?? "").length >= baseIndent) {
+        i = j
+        continue
+      }
+      break
+    }
+    const match = LIST_MARKER.exec(line)
+    if (!match) {
+      // 缩进的续行并入上一个条目的文本。
+      if (/^\s+/.test(line) && items.length > 0) {
+        const last = items[items.length - 1]!
+        items[items.length - 1] = { ...last, text: `${last.text}\n${line.trim()}` }
+        i += 1
+        continue
+      }
+      break
+    }
+    const indent = (match[1] ?? "").length
+    if (indent < baseIndent) break
+    if (indent > baseIndent) {
+      if (items.length === 0) break
+      const sub = parseList(lines, i, ctx)
+      const last = items[items.length - 1]!
+      items[items.length - 1] = { ...last, children: [...last.children, ...sub.nodes] }
+      i = sub.next
+      continue
+    }
+    // 同缩进但列表类型变了（有序↔无序），交给外层循环另起一个列表。
+    if (isOrderedMarker(match[2] ?? "") !== ordered) break
+    const raw = match[3] ?? ""
+    const task = /^\[([ xX])\]\s+(.*)$/.exec(raw)
+    items.push({
+      text: task ? (task[2] ?? "") : raw,
+      task: task !== null,
+      checked: task ? (task[1] ?? "").toLowerCase() === "x" : false,
+      number: ordered ? Number((match[2] ?? "").replace(".", "")) : undefined,
+      children: [],
+    })
+    i += 1
+  }
+
+  if (items.length === 0) return { nodes: [], next: start }
+  const renderItem = (item: ParsedItem): JSX.Element => (
+    <li classList={{ "task-item": item.task }}>
+      {item.task ? (
+        <>
+          <input type="checkbox" checked={item.checked} disabled />
+          <span>{inline(item.text, ctx)}</span>
+        </>
+      ) : (
+        inline(item.text, ctx)
+      )}
+      {item.children}
+    </li>
+  )
+  const nodes: JSX.Element[] = ordered
+    ? [
+        <ol start={items[0]!.number ?? 1}>
+          <For each={items}>{renderItem}</For>
+        </ol>,
+      ]
+    : [
+        <ul classList={{ "task-list": items.some((item) => item.task) }}>
+          <For each={items}>{renderItem}</For>
+        </ul>,
+      ]
+  return { nodes, next: i }
+}
+
 const blocks = (
   text: string,
   renderers: Readonly<Record<string, MarkdownRenderer>> | undefined,
@@ -460,91 +581,10 @@ const blocks = (
       continue
     }
 
-    if (/^\s*[-*+]\s+/.test(line)) {
-      const items: { text: string; task: boolean; checked: boolean }[] = []
-      while (index < lines.length && /^\s*[-*+]\s+/.test(lines[index] ?? "")) {
-        const raw = (lines[index] ?? "").replace(/^\s*[-*+]\s+/, "")
-        const task = /^\[([ xX])\]\s+(.*)$/.exec(raw)
-        if (task) {
-          items.push({ text: task[2] ?? "", task: true, checked: (task[1] ?? "").toLowerCase() === "x" })
-        } else {
-          items.push({ text: raw, task: false, checked: false })
-        }
-        index += 1
-      }
-      nodes.push(
-        <ul classList={{ "task-list": items.some((item) => item.task) }}>
-          <For each={items}>
-            {(item) => (
-              <li classList={{ "task-item": item.task }}>
-                {item.task ? (
-                  <>
-                    <input type="checkbox" checked={item.checked} disabled />
-                    <span>{inline(item.text, ctx)}</span>
-                  </>
-                ) : (
-                  inline(item.text, ctx)
-                )}
-              </li>
-            )}
-          </For>
-        </ul>,
-      )
-      continue
-    }
-
-    if (/^\d+\.\s+/.test(line)) {
-      const items: { number: number; text: string; children: string[] }[] = []
-      while (index < lines.length) {
-        const match = /^(\d+)\.\s+(.*)$/.exec(lines[index] ?? "")
-        if (!match) break
-        const number = Number(match[1])
-        const text = match[2] ?? ""
-        index += 1
-        const children: string[] = []
-        while (index < lines.length) {
-          const next = lines[index] ?? ""
-          if (/^\d+\.\s+/.test(next)) break
-          if (/^\s+[-*+]\s+/.test(next)) {
-            children.push(next.replace(/^\s*[-*+]\s+/, ""))
-            index += 1
-            continue
-          }
-          if (next.trim().length === 0) {
-            // 允许编号项之间有空行；仅当下一个非空行仍是编号项时才继续。
-            if (/^\d+\.\s+/.test(lines[index + 1] ?? "")) {
-              index += 1
-              break
-            }
-            break
-          }
-          if (/^\s+/.test(next)) {
-            children.push(next.trim())
-            index += 1
-            continue
-          }
-          break
-        }
-        items.push({ number, text, children })
-        if (!/^\d+\.\s+/.test(lines[index] ?? "")) break
-      }
-      const start = items[0]?.number ?? 1
-      nodes.push(
-        <ol start={start}>
-          <For each={items}>
-            {(item) => (
-              <li>
-                {inline(item.text, ctx)}
-                {item.children.length > 0 ? (
-                  <ul>
-                    <For each={item.children}>{(child) => <li>{inline(child, ctx)}</li>}</For>
-                  </ul>
-                ) : null}
-              </li>
-            )}
-          </For>
-        </ol>,
-      )
+    if (LIST_MARKER.test(line)) {
+      const list = parseList(lines, index, ctx)
+      nodes.push(...list.nodes)
+      index = list.next
       continue
     }
 
@@ -649,6 +689,7 @@ export const Markdown = (props: MarkdownProps) => {
       prefixNodes = blocks(head, props.renderers, false, {
         ...(props.baseDirectory ? { base: props.baseDirectory } : {}),
         ...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {}),
+        ...(props.onOpenImage ? { onOpenImage: props.onOpenImage } : {}),
       }, props.softBreaks !== false)
     }
     return {
@@ -660,6 +701,7 @@ export const Markdown = (props: MarkdownProps) => {
         {
           ...(props.baseDirectory ? { base: props.baseDirectory } : {}),
           ...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {}),
+          ...(props.onOpenImage ? { onOpenImage: props.onOpenImage } : {}),
         },
         props.softBreaks !== false,
       ),

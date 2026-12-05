@@ -6,7 +6,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-left: 1px solid rgba(120, 80, 40, 0.08);
+  border-left: 1px solid color-mix(in srgb, var(--tone-brown) 8%, transparent);
   background:
     linear-gradient(180deg, #fdf4e9 0%, #fffaf3 38%, #fffdfc 100%);
 }
@@ -17,7 +17,7 @@
   align-items: center;
   gap: 10px;
   padding: 0 12px 0 18px;
-  border-bottom: 1px solid rgba(120, 80, 40, 0.07);
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
 }
 
 .config-panel__title {
@@ -37,7 +37,7 @@
 .config-panel__title span {
   padding: 1px 7px;
   border-radius: 999px;
-  background: rgba(120, 80, 40, 0.07);
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
   color: var(--fg-faint);
   font-size: 10.5px;
 }
@@ -53,7 +53,7 @@
 }
 
 .config-panel__close:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 
@@ -74,9 +74,9 @@
   margin: 12px 14px 8px;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid rgba(120, 80, 40, 0.12);
+  border: 1px solid color-mix(in srgb, var(--tone-brown) 12%, transparent);
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.62);
+  background: color-mix(in srgb, var(--tone-white) 62%, transparent);
   color: var(--fg-faint);
 }
 
@@ -124,7 +124,7 @@
 }
 
 .config-panel__row:hover {
-  background: rgba(255, 255, 255, 0.62);
+  background: color-mix(in srgb, var(--tone-white) 62%, transparent);
 }
 
 .config-panel__meta {
@@ -174,7 +174,7 @@
 }
 
 .config-panel__action:hover {
-  background: rgba(120, 80, 40, 0.08);
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
   color: var(--fg);
 }
 
@@ -208,7 +208,7 @@
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(224, 119, 30, 0.12);
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
   color: var(--accent-active);
   font-size: 11px;
   white-space: nowrap;
@@ -230,9 +230,9 @@
   gap: 5px;
   height: 28px;
   padding: 0 10px;
-  border: 1px solid rgba(120, 80, 40, 0.14);
+  border: 1px solid color-mix(in srgb, var(--tone-brown) 14%, transparent);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.7);
+  background: color-mix(in srgb, var(--tone-white) 70%, transparent);
   color: var(--fg-muted);
   font-size: 11.5px;
   white-space: nowrap;
@@ -242,8 +242,8 @@
 
 .config-panel__open:hover {
   color: var(--fg);
-  border-color: rgba(224, 119, 30, 0.32);
-  background: rgba(224, 119, 30, 0.08);
+  border-color: color-mix(in srgb, var(--tone-accent) 32%, transparent);
+  background: color-mix(in srgb, var(--tone-accent) 8%, transparent);
 }
 
 .config-panel__open svg {
@@ -282,9 +282,9 @@
   width: 38px;
   height: 22px;
   padding: 0;
-  border: 1px solid rgba(120, 80, 40, 0.16);
+  border: 1px solid color-mix(in srgb, var(--tone-brown) 16%, transparent);
   border-radius: 999px;
-  background: rgba(120, 80, 40, 0.12);
+  background: color-mix(in srgb, var(--tone-brown) 12%, transparent);
   cursor: pointer;
   transition: background 180ms ease, border-color 180ms ease;
 }
@@ -301,7 +301,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--tone-white);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
   transition: transform 200ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
@@ -324,19 +324,19 @@
 
 .config-panel__mode[data-mode="builtin"] {
   background: rgba(15, 139, 108, 0.12);
-  color: #0f8b6c;
+  color: var(--tone-cyan);
 }
 
 .config-panel__mode[data-mode="subagent"] {
   background: rgba(91, 91, 214, 0.12);
-  color: #5b5bd6;
+  color: var(--tone-info);
 }
 
 .config-panel__tag {
   flex: none;
   padding: 2px 8px;
   border-radius: 6px;
-  background: rgba(120, 80, 40, 0.08);
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
   color: var(--fg-muted);
   font-size: 11px;
   font-weight: 600;
@@ -346,14 +346,14 @@
 
 .config-panel__tag[data-tone="primary"],
 .config-panel__tag[data-tone="on"] {
-  background: rgba(224, 119, 30, 0.14);
+  background: color-mix(in srgb, var(--tone-accent) 14%, transparent);
   color: #b85f18;
 }
 
 .config-panel__tag[data-tone="subagent"],
 .config-panel__tag[data-tone="local"] {
   background: rgba(91, 91, 214, 0.12);
-  color: #5b5bd6;
+  color: var(--tone-info);
 }
 
 .config-panel__tag[data-tone="all"],
@@ -364,7 +364,7 @@
 
 .config-panel__tag[data-tone="builtin"] {
   background: rgba(15, 139, 108, 0.12);
-  color: #0f8b6c;
+  color: var(--tone-cyan);
 }
 
 .config-panel__tag[data-tone="integrated"] {
@@ -373,6 +373,6 @@
 }
 
 .config-panel__tag[data-tone="off"] {
-  background: rgba(120, 80, 40, 0.1);
+  background: color-mix(in srgb, var(--tone-brown) 10%, transparent);
   color: var(--fg-faint);
 }

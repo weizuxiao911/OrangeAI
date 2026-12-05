@@ -1,7 +1,7 @@
 .config-welcome {
   width: 100%;
-  max-width: var(--content);
-  margin: 0 auto;
+  max-width: var(--content); /* 左右对齐 chatbot 输入框边框 */
+  margin: auto; /* 在可用区域内水平垂直居中 */
   padding: 12px 0 8px;
 }
 
@@ -47,10 +47,10 @@
   min-width: 0;
   padding: 16px 17px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.54);
+  background: color-mix(in srgb, var(--tone-white) 54%, transparent);
   box-shadow:
-    0 1px 2px rgba(90, 55, 20, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, 0.86);
+    0 1px 2px color-mix(in srgb, var(--tone-ink) 4%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 86%, transparent);
   text-align: left;
   transition:
     background 0.16s ease,
@@ -59,10 +59,10 @@
 }
 
 .config-welcome__card:hover {
-  background: rgba(255, 255, 255, 0.8);
+  background: color-mix(in srgb, var(--tone-white) 80%, transparent);
   box-shadow:
-    0 10px 24px -14px rgba(90, 55, 20, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+    0 10px 24px -14px color-mix(in srgb, var(--tone-ink) 24%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 94%, transparent);
   transform: translateY(-1px);
 }
 

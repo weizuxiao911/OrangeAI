@@ -1,0 +1,62 @@
+/* 橙子🍊 吉祥物：图片 + CSS 动画。情绪按 mood 分组，CSS 驱动动效。 */
+.orange-mascot {
+  /* 88px，和输入框同级；定位在输入框右上角 */
+  width: 88px;
+  height: 88px;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  z-index: -1;
+  position: absolute;
+  top: -38px;
+  right: 24px;
+}
+/* workbench 模式下 wrap padding 变小（20px 12px），抵消后维持与图2一致的探出量 */
+.app--workbench .orange-mascot {
+  top: -46px;
+  right: 8px;
+}
+.om-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  border-radius: 22% 26% 24% 28%;
+}
+
+/* 按 mood 的 CSS 动画 */
+.mood-idle .om-img { animation: om-peek 6.5s ease-in-out infinite; }
+.mood-working .om-img { animation: om-nod 2.6s ease-in-out infinite; }
+.mood-asking .om-img { animation: om-float 2.8s ease-in-out infinite; }
+.mood-happy .om-img { animation: om-bounce 0.9s ease-in-out infinite; }
+.mood-sad .om-img { animation: om-shiver 3.2s ease-in-out infinite; }
+
+@keyframes om-peek {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(-3px) rotate(-2deg); }
+}
+@keyframes om-nod {
+  0%, 100% { transform: rotate(0) translateY(0); }
+  50% { transform: rotate(6deg) translateY(2px); }
+}
+@keyframes om-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes om-bounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(-7px) scale(1.04); }
+  70% { transform: translateY(2px) scale(0.97); }
+}
+@keyframes om-shiver {
+  0%, 100% { transform: translateX(0) rotate(0); }
+  25% { transform: translateX(-2px) rotate(-1.5deg); }
+  75% { transform: translateX(2px) rotate(1.5deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orange-mascot, .om-img { animation: none !important; transition: none !important; }
+}
+@media (max-width: 720px) {
+  .orange-mascot { display: none; }
+}

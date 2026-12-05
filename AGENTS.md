@@ -2,6 +2,27 @@
 
 本文件是项目级协作约束。与用户级 `~/.config/opencode/AGENTS.md` 冲突时，以用户级为准。
 
+## 0. 总纲：config/ 是业务核心
+
+config/ 是开发创作者持续打磨业务的核心：专家、指令、插件、技能、MCP 连接器、公共依赖、系统配置、RAG 知识都在这里沉淀；webapp 是渲染层，按配置编排 UI 路由与组件，交付客户可用的 AI 工具。AI 需自包含、自学习、自沉淀，自主更新 RAG（无需授权）；生产专家/插件/技能必须经用户授权。交互以引导对齐、完成执行为目的，`question` 不是门禁。
+
+### 第一原则：交付可用，不设门禁
+
+- 开发创作的目的是**交付客户使用**，不是给客户设置门禁。任何让客户"用不了、看不到、点不动"的设计都是缺陷，不是特性。
+- **交互门禁**：能查清、能自主判断、低风险的事直接做，不反复弹窗确认。`question` 只用于消除真正的理解歧义，不是把决策成本转给客户。
+- **功能门禁**：工具/能力必须默认可用——不因授权提示、许可声明、路径限制、凭据缺失而在客户侧失效。若某能力有前置条件（安装、下载、权重），由开发/打包阶段解决，不让客户在使用时撞墙。
+- **实测为准**：写完代码不等于可用；必须端到端实测客户路径（新会话、真实交互、产物可见），没验证就不算交付。客户不会听解释，只会看到"不能用"。
+
+### 资产分层（决策 / 方法 / 手脚）
+
+- **专家（agents）= 决策**：业务怎么开展、做什么事。
+- **技能（skills）= 复用知识**：教 AI 怎么做某类事、怎么把工具组合复用；本身不执行。
+- **工具 = AI 的手脚**：实际执行动作。工具不属于技能，技能只是「如何复用工具」的知识。三种集成方式：
+  - **plugins**：进程内扩展 + hooks 事件，负责交互层通信（如 `ui-commands` 的 RPC、工具执行前后钩子）。
+  - **MCP**：稳定服务，能力接入。AI 直接按 tool 调用，不必维护探测 / 安装 / 路径——voice 已从 skill 迁到 MCP（`config/MCP/voice/`），正是这个范式。
+  - **skill/script**：一次性脚本，跑完即退出、不常驻（如 `say.sh`）。
+- 选哪种：需要稳定复用给 AI 的做 MCP；一次性任务用 script；交互 / 事件用 plugin；方法沉淀用 skill。
+
 ## 1. 项目目标
 
 单进程应用服务：在进程内嵌入 `@opencode/sdk`，对外暴露 OpenCode V2 HTTP/SSE 契约，同时托管 webapp。
@@ -99,8 +120,7 @@ bun run contract:check
 | `server/src/api/fs.ts` | OpenCode 缺失的通用文件原子能力，不含 UI/业务语义 |
 | `server/src/api/terminal.ts` | 官方 `pty.connect` 的 Fastify WebSocket 边缘，只做 PTY 桥接 |
 | `webapp/` | 正式 UI（Solid + Vite）；构建产物 `webapp/dist`，由 Fastify 同进程托管 |
-| `webapp/public/presets/` | webapp 预设资产（面板 MDX、任务中心 JSON），不进入 server API |
-| `config/` | 应用配置模板（agents / skills / commands / plugins / apps）；开发期直接作为配置根 |
+| `config/` | 业务与能力核心：agents / commands / plugins / skills / MCP / common / conf / RAG + opencode.json / AGENTS.md / README.md；开发期直接作为配置根，打包复制到应用数据根。预设 MDX 通过 conf/metadata.json 按 URL 映射，经 server fs.read 读取 |
 | `tasks/` | 定时任务入口的固定工作目录，由 server 创建并通过 `/health` 下发 |
 | `workspaces/` | 默认项目根；每个新对话在其下自动创建独立 `ws-*` 目录 |
 | `prototype/` | 交互主页评审稿，不是生产 UI；只能挂在 `/prototype/`，不得作为 `/` 的产物 |

@@ -2,8 +2,8 @@
   position: relative;
   flex: none;
   min-height: 0;
-  border-top: 1px solid rgba(120, 80, 40, 0.1);
-  background: #fffdfb;
+  border-top: 1px solid color-mix(in srgb, var(--tone-brown) 10%, transparent);
+  background: var(--tone-surface);
 }
 
 .terminal-dock__resize {
@@ -26,7 +26,7 @@
   height: 2px;
   margin-left: -22px;
   border-radius: 999px;
-  background: rgba(120, 80, 40, 0.14);
+  background: color-mix(in srgb, var(--tone-brown) 14%, transparent);
   opacity: 0;
   transition: opacity 0.14s ease;
 }
@@ -61,7 +61,7 @@
 }
 
 .terminal-dock__title:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 
@@ -118,7 +118,7 @@
 
 .terminal-dock__tab:hover,
 .terminal-dock__tab.is-active {
-  background: rgba(120, 80, 40, 0.07);
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
   color: var(--fg);
 }
 
@@ -143,7 +143,7 @@
 }
 
 .terminal-dock__tab[data-state="connected"] .terminal-dock__tab-dot {
-  background: #2f8f5b;
+  background: var(--tone-success);
   opacity: 1;
 }
 
@@ -154,7 +154,7 @@
 
 .terminal-dock__tab[data-state="error"] .terminal-dock__tab-dot,
 .terminal-dock__tab[data-state="disconnected"] .terminal-dock__tab-dot {
-  background: #a23f2f;
+  background: var(--tone-danger);
   opacity: 1;
 }
 
@@ -188,7 +188,7 @@
 }
 
 .terminal-dock__tab-close:hover {
-  background: rgba(120, 80, 40, 0.1);
+  background: color-mix(in srgb, var(--tone-brown) 10%, transparent);
   color: var(--fg);
 }
 
@@ -203,7 +203,7 @@
 }
 
 .terminal-dock__tab-add:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 
@@ -233,7 +233,7 @@
 }
 
 .terminal-dock__state[data-state="connected"] {
-  color: #2f8f5b;
+  color: var(--tone-success);
 }
 
 .terminal-dock__state[data-state="connecting"] {
@@ -242,7 +242,26 @@
 
 .terminal-dock__state[data-state="error"],
 .terminal-dock__state[data-state="disconnected"] {
-  color: #a23f2f;
+  color: var(--tone-danger);
+}
+
+/* 无终端时：可点击的「+」新建按钮 */
+.terminal-dock__state--add {
+  height: 24px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--fg-muted);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.terminal-dock__state--add:hover {
+  background: var(--accent-soft);
+  color: var(--accent-active);
 }
 
 .terminal-dock__actions {
@@ -265,7 +284,7 @@
 }
 
 .terminal-dock__actions button:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 
@@ -307,7 +326,7 @@
 .terminal-session__screen {
   height: 100%;
   padding: 6px 8px;
-  background: #fffdfb;
+  background: var(--tone-surface);
 }
 
 .terminal-session__screen .xterm {
@@ -327,7 +346,7 @@
   justify-content: center;
   gap: 6px;
   padding: 16px;
-  background: rgba(255, 253, 251, 0.92);
+  background: color-mix(in srgb, var(--tone-surface) 92%, transparent);
   text-align: center;
 }
 
@@ -359,7 +378,7 @@
   height: 26px;
   padding: 0 10px;
   border-radius: 7px;
-  background: rgba(224, 119, 30, 0.1);
+  background: color-mix(in srgb, var(--tone-accent) 10%, transparent);
   color: var(--accent-active);
   font-size: 11.5px;
   font-weight: 600;

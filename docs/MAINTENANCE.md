@@ -108,7 +108,7 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 - **macOS 目录权限**：打包应用访问 `~/Documents`、`~/Downloads` 等受保护目录，必须在 `desktop/src-tauri/Info.plist` 声明用途说明，并由系统弹窗授权。若 `/api/agent`、`/api/provider`、`/api/model` 等同时 500/403，先查「系统设置 → 隐私与安全性 → 完全磁盘访问」和 TCC 记录，不要先当成服务端 bug。
 - **ui-commands 会话隔离**：命令必须带 `sessionID`，且与 URL/当前会话一致；缺失或跨会话一律丢弃。修改这块必须覆盖三个用例：跨会话丢弃、无 `sessionID` 丢弃、当前会话执行。
 - **安装后回归**：不要只看 `/health`。至少确认版本号、`/api/agent` 200、Info.plist 的目录用途说明存在、`runtime.tar` 含本次新增文件；手工组装的 dmg 不能替代这条检查。
-- **共享资产回归**：新增/修改需要本地模型或工具的技能时，必须从非项目目录验证 `config/lib/assets.sh resolve <kind>` 与 `config/lib/assets.py resolve <kind>` 指向同一份资产；技能不得写死模型路径或自带 Python 解释器，统一按 `config/lib/README.md` 的 kind 约定解析。
+- **共享资产回归**：新增/修改需要本地模型或工具的技能时，必须从非项目目录验证 `config/common/assets.sh resolve <kind>` 与 `config/common/assets.py resolve <kind>` 指向同一份资产；技能不得写死模型路径或自带 Python 解释器，统一按 `config/common/README.md` 的 kind 约定解析。
 
 ## 8. 发布流程
 

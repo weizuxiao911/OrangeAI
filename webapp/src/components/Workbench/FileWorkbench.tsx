@@ -26,6 +26,8 @@ export interface FileWorkbenchProps {
   readonly onSelectProject: () => void
   readonly onToast: (message: string) => void
   readonly onSendToChat?: ((path: string, directory?: string) => void) | undefined
+  /** 在终端打开：传入目标绝对目录（文件取其所在目录）。 */
+  readonly onOpenTerminal?: ((directory: string) => void) | undefined
   readonly onPathChange?: ((path: string) => void) | undefined
   readonly onSelectChange?: ((path: string | undefined) => void) | undefined
   readonly navigateRequest?: { readonly path: string; readonly nonce: number; readonly file?: string } | undefined
@@ -140,6 +142,7 @@ const ARCHIVE_MAX_ENTRIES = 5000
 const HEX_PREVIEW_BYTES = 4096
 const LIST_WIDTH_KEY = "chengzi.file-workbench.list-width"
 const LIST_WIDTH_MIN = 180
+const LIST_WIDTH_DEFAULT = 225
 
 const megabytes = (bytes: number): string => `${Math.round(bytes / 1024 / 1024)}MB`
 
@@ -367,6 +370,23 @@ const FileTypeIcon = (props: { readonly kind: FileKind }) => (
   </svg>
 )
 
+/** 工具栏专用：简洁描边文件夹 + 号，风格对齐侧栏 icon（NewChatIcon/CapabilityIcon）。 */
+const NewFolderIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 18.5V8a2 2 0 0 1 2-2h3.3a2 2 0 0 1 1.5.7l1.1 1.3a2 2 0 0 0 1.5.7H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" />
+    <path d="M12 11v6M9 14h6" />
+  </svg>
+)
+
+/** 工具栏专用：简洁描边文件 + 号，风格对齐侧栏 icon。 */
+const NewFileIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M6 3.5h7l4.5 4.5v12.5H6Z" />
+    <path d="M13 3.5v4.5h4.5" />
+    <path d="M12 11v6M9 14h6" />
+  </svg>
+)
+
 const BackIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="m14 6-6 6 6 6" />
@@ -392,6 +412,23 @@ const DownloadIcon = () => (
     <path d="M12 4v10" />
     <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
     <path d="M5 19h14" />
+  </svg>
+)
+
+const TerminalIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <path d="m7 9 2.5 2.5L7 14" />
+    <path d="M12.5 14.5H17" />
+  </svg>
+)
+
+const TrashIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 7h16" />
+    <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+    <path d="M6 7l1 13h10l1-13" />
+    <path d="M10 11v6M14 11v6" />
   </svg>
 )
 
@@ -452,6 +489,12 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [truncated, setTruncated] = createSignal(false)
   const [saving, setSaving] = createSignal(false)
   const [downloading, setDownloading] = createSignal("")
+  // 删除走 modal 二次确认：点删除先记录目标，在 modal 里确认才真正删。
+  const [deleting, setDeleting] = createSignal<FileEntry | null>(null)
+  const [deleteBusy, setDeleteBusy] = createSignal(false)
+  const [creating, setCreating] = createSignal<"directory" | "file" | null>(null)
+  const [createName, setCreateName] = createSignal("")
+  const [createError, setCreateError] = createSignal("")
   const [sheetData, setSheetData] = createSignal<SpreadsheetData | undefined>(undefined)
   const [listWidth, setListWidth] = createSignal<number | null>(readListWidth())
   const [listResizing, setListResizing] = createSignal(false)
@@ -507,7 +550,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (!body) return
     listBodyWidth = body.getBoundingClientRect().width
     listStartX = event.clientX
-    listStartWidth = listWidth() ?? listBodyWidth * 0.24
+    listStartWidth = listWidth() ?? LIST_WIDTH_DEFAULT
     listMoved = false
     setListResizing(true)
     ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
@@ -542,7 +585,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     }
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
     event.preventDefault()
-    const current = listWidth() ?? total * 0.24
+    const current = listWidth() ?? LIST_WIDTH_DEFAULT
     const next = event.key === "ArrowLeft" ? current - step : current + step
     const value = clampListWidth(next, total)
     setListWidth(value)
@@ -624,6 +667,15 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const fullPathOf = (entry: FileEntry): string =>
     path().length > 0 ? `${path()}/${entry.path}` : entry.path
 
+  /** 把相对工作区根目录的路径拼成绝对路径（无工作目录时返回 undefined）。 */
+  const absoluteFromRelative = (relative: string): string | undefined => {
+    const root = props.directory
+    if (!root) return undefined
+    const base = root.replace(/\/+$/, "") || "/"
+    const clean = relative.replace(/^\/+/, "")
+    return clean.length === 0 ? base : `${base}/${clean}`
+  }
+
   const highlightText = async (text: string, extension: string): Promise<void> => {
     const version = ++highlightVersion
     setHighlighted("")
@@ -699,15 +751,23 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     spreadsheet = instance
   }
 
-  const openEntry = async (entry: FileEntry): Promise<void> => {
+  /**
+   * soft=true 用于 AI 改动命中当前预览文件时的"内容刷新"：只重新拉取内容，
+   * 不清空正在编辑的草稿、不改选中态、不抢焦点，避免用户看到的内容被重置。
+   */
+  const openEntry = async (entry: FileEntry, soft = false): Promise<void> => {
     const full = fullPathOf(entry)
     if (entry.type === "directory") {
       await load(full)
       return
     }
-    setSelected({ path: full, type: entry.type })
-    props.onSelectChange?.(full)
-    resetPreview()
+    if (soft) {
+      releaseMedia()
+    } else {
+      setSelected({ path: full, type: entry.type })
+      props.onSelectChange?.(full)
+      resetPreview()
+    }
     const directory = props.directory
     if (!directory) return
     setLoading(true)
@@ -962,13 +1022,15 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     }
     const currentPath = path()
     const current = selected()
+    // 用户正在编辑时，AI 的文件改动不刷新视图，避免覆盖未保存的草稿。
+    if (mode() === "edit") return
     if (current?.type === "file" && locals.includes(current.path)) {
       const currentPrefix = currentPath.length > 0 ? `${currentPath}/` : ""
       const name = current.path.startsWith(currentPrefix)
         ? current.path.slice(currentPrefix.length)
         : current.path
       if (name.length > 0 && !name.includes("/")) {
-        void openEntry({ path: name, type: "file" })
+        void openEntry({ path: name, type: "file" }, true)
         return
       }
     }
@@ -983,7 +1045,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       if (!current.path.startsWith(currentPrefix)) return
       const name = current.path.slice(currentPrefix.length)
       if (name.length === 0 || name.includes("/")) return
-      await openEntry({ path: name, type: "file" })
+      await openEntry({ path: name, type: "file" }, true)
     })
   })
 
@@ -1046,6 +1108,60 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       body: payload,
     })
     if (!response.ok) throw new Error(`保存失败：${response.status}`)
+  }
+
+  /** 在当前目录新建目录或空文件；名称校验后创建并刷新列表。 */
+  const submitCreate = async (): Promise<void> => {
+    const kind = creating()
+    const name = createName().trim()
+    if (!kind || name.length === 0) return
+    if (name.includes("/") || name === "." || name === "..") {
+      setCreateError("名称不能包含 / 或为 . / ..")
+      return
+    }
+    const relative = path().length > 0 ? `${path()}/${name}` : name
+    const absolute = absoluteFromRelative(relative)
+    if (!absolute) {
+      setCreateError("尚未选择工作目录")
+      return
+    }
+    setCreateError("")
+    try {
+      if (kind === "directory") await api.createDirectory(absolute)
+      else await writeRaw(absolute, "")
+      setCreating(null)
+      setCreateName("")
+      await load(path())
+      props.onToast(kind === "directory" ? "已创建目录" : "已创建文件")
+    } catch (cause) {
+      setCreateError(cause instanceof Error ? cause.message : "创建失败")
+    }
+  }
+
+  /** 删除文件或目录；目录用 recursive。删除后刷新列表，若删的是当前预览则清空。 */
+  const confirmDelete = async (entry: FileEntry): Promise<void> => {
+    const relative = fullPathOf(entry)
+    const absolute = absoluteFromRelative(relative)
+    if (!absolute) {
+      props.onToast("尚未选择工作目录")
+      return
+    }
+    setDeleteBusy(true)
+    try {
+      await api.removePath(absolute, entry.type === "directory")
+      const current = selected()
+      if (current && (current.path === relative || current.path.startsWith(`${relative}/`))) {
+        setSelected(null)
+        resetPreview()
+      }
+      setDeleting(null)
+      await load(path())
+      props.onToast(entry.type === "directory" ? "已删除目录" : "已删除文件")
+    } catch (cause) {
+      props.onToast(cause instanceof Error ? cause.message : "删除失败")
+    } finally {
+      setDeleteBusy(false)
+    }
   }
 
   const saveText = async (file: string): Promise<void> => {
@@ -1270,16 +1386,58 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       >
         <div class="file-workbench__body" style={listStyle()}>
           <aside class="file-workbench__list">
-            <Show when={path().length > 0}>
-              <div class="file-workbench__list-head">
+            <div class="file-workbench__new-bar">
+              <Show when={path().length > 0} fallback={<span class="file-workbench__new-root">工作目录</span>}>
                 <button
                   type="button"
-                  class="file-workbench__row file-workbench__row--up"
+                  class="file-workbench__new-btn file-workbench__new-btn--up"
+                  title="上一级"
+                  aria-label="上一级"
                   onClick={() => void load(parentOf(path()))}
                 >
                   <BackIcon />
                   <span>上一级</span>
                 </button>
+              </Show>
+              <div class="file-workbench__new-actions">
+                <button
+                  type="button"
+                  class="file-workbench__new-btn file-workbench__new-btn--icon"
+                  title="新建目录"
+                  aria-label="新建目录"
+                  onClick={() => { setCreating("directory"); setCreateName(""); setCreateError("") }}
+                >
+                  <NewFolderIcon />
+                </button>
+                <button
+                  type="button"
+                  class="file-workbench__new-btn file-workbench__new-btn--icon"
+                  title="新建文件"
+                  aria-label="新建文件"
+                  onClick={() => { setCreating("file"); setCreateName(""); setCreateError("") }}
+                >
+                  <NewFileIcon />
+                </button>
+              </div>
+            </div>
+            <Show when={creating()}>
+              <div class="file-workbench__new-input">
+                <input
+                  value={createName()}
+                  placeholder={creating() === "directory" ? "目录名称" : "文件名（含扩展名）"}
+                  aria-label={creating() === "directory" ? "新目录名称" : "新文件名"}
+                  autofocus
+                  onInput={(event) => { setCreateName(event.currentTarget.value); setCreateError("") }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void submitCreate()
+                    else if (event.key === "Escape") setCreating(null)
+                  }}
+                />
+                <button type="button" class="file-workbench__new-confirm" title="创建" aria-label="创建" onClick={() => void submitCreate()}>✓</button>
+                <button type="button" class="file-workbench__new-cancel" title="取消" aria-label="取消创建" onClick={() => setCreating(null)}>×</button>
+                <Show when={createError().length > 0}>
+                  <div class="file-workbench__new-error">{createError()}</div>
+                </Show>
               </div>
             </Show>
             <div class="file-workbench__entries">
@@ -1342,14 +1500,32 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                           <button
                             type="button"
                             class="file-workbench__row-action"
-                            title="复制路径"
-                            aria-label="复制路径"
+                            title="复制完整路径"
+                            aria-label="复制完整路径"
                             onClick={(event) => {
                               event.stopPropagation()
-                              void copyPath(fullPathOf(entry))
+                              const absolute = absoluteFromRelative(fullPathOf(entry))
+                              if (absolute) void copyPath(absolute)
+                              else props.onToast("尚未选择工作目录")
                             }}
                           >
                             <CopyIcon />
+                          </button>
+                          <button
+                            type="button"
+                            class="file-workbench__row-action"
+                            title="在终端打开"
+                            aria-label="在终端打开"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              const relative = fullPathOf(entry)
+                              const target = entry.type === "directory" ? relative : parentOf(relative)
+                              const absolute = absoluteFromRelative(target)
+                              if (absolute) props.onOpenTerminal?.(absolute)
+                              else props.onToast("尚未选择工作目录")
+                            }}
+                          >
+                            <TerminalIcon />
                           </button>
                           <Show when={props.onSendToChat}>
                             <button
@@ -1365,6 +1541,19 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                               <SendIcon />
                             </button>
                           </Show>
+                          <button
+                            type="button"
+                            class="file-workbench__row-action file-workbench__row-action--danger"
+                            title={entry.type === "directory" ? "删除目录" : "删除文件"}
+                            aria-label={entry.type === "directory" ? "删除目录" : "删除文件"}
+                            disabled={deleteBusy()}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              setDeleting(entry)
+                            }}
+                          >
+                            <TrashIcon />
+                          </button>
                         </div>
                       </div>
                     )}
@@ -1577,6 +1766,44 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
             </Show>
           </section>
         </div>
+      </Show>
+
+      <Show when={deleting()}>
+        {(entry) => (
+          <div class="modal-layer" role="presentation" onPointerDown={() => setDeleting(null)}>
+            <section
+              class="model-modal delete-confirm-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="删除确认"
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <header class="model-modal__head">
+                <strong>删除确认</strong>
+                <span class="grow" />
+                <button type="button" class="icon-button" aria-label="关闭" title="关闭" onClick={() => setDeleting(null)}>
+                  <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
+                </button>
+              </header>
+              <div class="model-modal__body">
+                <p class="delete-confirm-modal__text">
+                  确定删除 <b>{entry().path}</b>{entry().type === "directory" ? "（该目录及其全部内容）" : ""}？此操作不可撤销。
+                </p>
+                <div class="delete-confirm-modal__actions">
+                  <button type="button" onClick={() => setDeleting(null)}>取消</button>
+                  <button
+                    type="button"
+                    class="is-danger"
+                    disabled={deleteBusy()}
+                    onClick={() => void confirmDelete(entry())}
+                  >
+                    {deleteBusy() ? "删除中…" : "确认删除"}
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
       </Show>
     </div>
   )

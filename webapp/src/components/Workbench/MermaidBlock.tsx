@@ -1,4 +1,5 @@
-import { Match, Switch, createEffect, createSignal, onCleanup } from "solid-js"
+import { Match, Switch, createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import { currentIsDark, THEME_CHANGE_EVENT } from "../../services/theme"
 
 export interface MermaidBlockProps {
   readonly code: string
@@ -6,6 +7,7 @@ export interface MermaidBlockProps {
 }
 
 let initialized = false
+let activeTheme: "neutral" | "dark" | null = null
 // Mermaid keeps parser/rendering state on the module singleton, so concurrent
 // render() calls make diagrams flicker between "syntax error" and a real SVG.
 // Serialize every render through one queue.
@@ -24,13 +26,15 @@ const remember = (cache: Map<string, string>, key: string, value: string): void 
 
 const renderer = async () => {
   const mermaid = (await import("mermaid")).default
-  if (!initialized) {
+  const theme = currentIsDark() ? "dark" : "neutral"
+  if (!initialized || activeTheme !== theme) {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
-      theme: "neutral",
+      theme,
       fontFamily: "var(--font)",
     })
+    activeTheme = theme
     initialized = true
   }
   return mermaid
@@ -46,7 +50,9 @@ const enqueue = <T,>(task: () => Promise<T>): Promise<T> => {
 }
 
 export const MermaidBlock = (props: MermaidBlockProps) => {
-  const initialKey = props.code.trim()
+  const [themeVersion, setThemeVersion] = createSignal(0)
+  const cacheKey = () => `${currentIsDark() ? "dark" : "light"}:${props.code.trim()}`
+  const initialKey = cacheKey()
   const [svg, setSvg] = createSignal(svgCache.get(initialKey) ?? "")
   const [error, setError] = createSignal(
     svgCache.has(initialKey) ? "" : (errorCache.get(initialKey) ?? ""),
@@ -60,7 +66,8 @@ export const MermaidBlock = (props: MermaidBlockProps) => {
   let version = 0
 
   createEffect(() => {
-    const key = props.code.trim()
+    const key = cacheKey()
+    themeVersion() // 主题变化时重新渲染
     const streaming = props.streaming === true
     const retry = wasStreaming && !streaming
     const changed = first || key !== lastKey || retry
@@ -131,6 +138,12 @@ export const MermaidBlock = (props: MermaidBlockProps) => {
         setPending(false)
       }
     })
+  })
+
+  onMount(() => {
+    const onThemeChange = () => setThemeVersion((v) => v + 1)
+    window.addEventListener(THEME_CHANGE_EVENT, onThemeChange)
+    onCleanup(() => window.removeEventListener(THEME_CHANGE_EVENT, onThemeChange))
   })
 
   onCleanup(() => {

@@ -9,9 +9,10 @@ export interface RuntimeInfo {
   readonly projectRoot: string | null
   readonly configRoot: string | null
   readonly tasksRoot: string | null
+  readonly hostname: string | null
 }
 
-const EMPTY: RuntimeInfo = { projectRoot: null, configRoot: null, tasksRoot: null }
+const EMPTY: RuntimeInfo = { projectRoot: null, configRoot: null, tasksRoot: null, hostname: null }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -31,6 +32,7 @@ const readRuntimeInfo = async (): Promise<RuntimeInfo> => {
       projectRoot: stringOf(payload, "projectRoot") ?? stringOf(payload, "workspace"),
       configRoot: stringOf(payload, "configDir"),
       tasksRoot: stringOf(payload, "tasksDir"),
+      hostname: stringOf(payload, "hostname"),
     }
   } catch {
     return EMPTY

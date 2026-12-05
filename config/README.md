@@ -4,13 +4,17 @@
 
 ```text
 config/
-  opencode.json     全局配置（只使用 opencode.json，不使用 opencode.jsonc）
-  AGENTS.md         应用级公共指令，随配置分发，对所有专家生效
-  apps/             应用级 MDX（dashboard.mdx 等）
   agents/           专家
-  skills/           技能
-  commands/         命令
+  commands/         指令
   plugins/          插件
+  skills/           技能
+  mcp/              （本地）连接器
+  lib/              公共依赖包（跨技能复用的资产解析层）
+  conf/             系统配置（应用级 MDX 预设 + metadata.json 清单）
+  RAG/              领域知识（领域地图 README.md + 各领域子目录）
+  opencode.json     AI 运行时配置（按 OpenCode 标准）
+  AGENTS.md         AI 运行时契约（按 OpenCode 标准）
+  README.md         本文件：产品信息
 ```
 
 定义格式：
@@ -60,10 +64,10 @@ agent: contract-review
 
 ## 本地资产共享
 
-本地模型、工具和脚本不要各写一套路径。统一使用 `lib/assets.sh`：
+本地模型、工具和脚本不要各写一套路径。统一使用 `common/assets.sh`：
 
 ```bash
-. "$CONFIG_ROOT/lib/assets.sh"
+. "$CONFIG_ROOT/common/assets.sh"
 
 # 列出某类资产的候选路径（显式环境变量 → 共享登记 → 默认资产根 → 数据根 → 项目 .data/<kind>）
 asset_candidates tts
@@ -78,7 +82,7 @@ asset_register tts /path/to/tts
 - kind 由使用方定义，例如 `tts`、`asr`、`ffmpeg`、`whisper`；不要新增按产品写死的解析规则。
 - 共享登记放在 `~/.config/橙子AI/assets/<kind>`（或 `CHENGZI_ASSETS_REGISTRY`），内容是一行绝对路径。
 - 默认安装根：`CHENGZI_ASSETS_HOME`，否则数据根下 `assets/`，再否则按平台放到应用数据目录。
-- 技能只负责校验自己那类资产是否完整；路径解析交给 `lib/assets.sh`。
+- 技能只负责校验自己那类资产是否完整；路径解析交给 `common/assets.sh`。
 
 ## apps 目录
 

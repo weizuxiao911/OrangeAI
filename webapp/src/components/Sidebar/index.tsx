@@ -7,6 +7,8 @@ import {
   type SessionStatus,
 } from "../../services/sessionStatus"
 import { isSessionUnread, subscribeSessionUnread } from "../../services/sessionUnread"
+import { isDark, setThemeMode, type ThemeMode } from "../../services/theme"
+import { loadRuntimeInfo } from "../../services/runtimeInfo"
 import "./Sidebar.css"
 
 export type SidebarPanel = "chat" | "tasks" | "experts" | "skills" | "plugins" | "connectors"
@@ -554,6 +556,46 @@ const SidebarSessionRow = (props: {
   )
 }
 
+const SunIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  </svg>
+)
+
+const MoonIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" />
+  </svg>
+)
+
+const ThemeFooter = () => {
+  const [hostname, setHostname] = createSignal("本机")
+  onMount(() => {
+    void loadRuntimeInfo().then((info) => {
+      if (info.hostname) setHostname(info.hostname)
+    })
+  })
+  // 按钮图标表示「点它之后会切换到的主题」：当前暗色→太阳（切浅色），当前浅色→月亮（切深色）
+  const toggleTheme = (): void => setThemeMode(isDark() ? "light" : "dark")
+  return (
+    <div class="sidebar-theme-foot" role="group" aria-label="设备与主题">
+      <span class="sidebar-theme-foot__device" title={hostname()}>
+        {hostname()}
+      </span>
+      <button
+        type="button"
+        class="sidebar-theme-foot__toggle"
+        title={isDark() ? "切换到浅色主题" : "切换到深色主题"}
+        aria-label={isDark() ? "切换到浅色主题" : "切换到深色主题"}
+        onClick={toggleTheme}
+      >
+        {isDark() ? <SunIcon /> : <MoonIcon />}
+      </button>
+    </div>
+  )
+}
+
 export const Sidebar = (props: SidebarProps) => {
   const [query, setQuery] = createSignal("")
   const [recentQuery, setRecentQuery] = createSignal("")
@@ -607,31 +649,6 @@ export const Sidebar = (props: SidebarProps) => {
       })
       .slice(0, 30)
   })
-
-  /** Sessions the user needs to know about right now, even when not open. */
-  const runningSessions = createMemo(() => {
-    metaTick()
-    // 只统计可见列表里的会话，保证徽标数字与列表标记一致。
-    return sessions().filter((session) => {
-      const status = sessionStatusOf(session.id)
-      return status === "working" || status === "asking"
-    })
-  })
-
-  const askingCount = createMemo(() => {
-    metaTick()
-    return runningSessions().filter(
-      (session) => sessionStatusOf(session.id) === "asking",
-    ).length
-  })
-
-  const runningLabel = (): string => {
-    const total = runningSessions().length
-    const asking = askingCount()
-    if (asking === 0) return `${total} 个进行中`
-    if (asking === total) return `${total} 个待确认`
-    return `${total} 个进行中 · ${asking} 待确认`
-  }
 
   const panelActive = (panel: SidebarPanel) => props.activePanel === panel
 
@@ -733,18 +750,6 @@ export const Sidebar = (props: SidebarProps) => {
       <section class="side-section side-section--recent">
         <header class="side-section__head">
           <span>最近</span>
-          <Show when={runningSessions().length > 0}>
-            <span
-              class="side-section__running"
-              data-state={askingCount() > 0 ? "asking" : "working"}
-              title={runningSessions()
-                .map((session) => session.title || "未命名会话")
-                .join("\n")}
-            >
-              <span class="side-section__running-dot" aria-hidden="true" />
-              {runningLabel()}
-            </span>
-          </Show>
           <button
             type="button"
             class="side-section__refresh side-section__recycle"
@@ -790,6 +795,8 @@ export const Sidebar = (props: SidebarProps) => {
           </Show>
         </div>
       </section>
+
+      <ThemeFooter />
     </div>
   )
 }

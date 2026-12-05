@@ -9,7 +9,7 @@
   border-radius: 9px;
 }
 .choice-item:hover {
-  background: rgba(120, 80, 40, 0.055);
+  background: color-mix(in srgb, var(--tone-brown) 5.5%, transparent);
 }
 .choice-item.is-selected {
   background: var(--accent-soft);

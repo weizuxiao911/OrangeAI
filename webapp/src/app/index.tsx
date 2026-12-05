@@ -5,10 +5,12 @@ import "../styles/shell.css"
 import "../styles/modal.css"
 import { Chatbot } from "../components/Chatbot"
 import { Landing } from "../components/Landing"
+import { initTheme } from "../services/theme"
 
 const App = () => {
   const [landing, setLanding] = createSignal(window.location.pathname === "/")
   onMount(() => {
+    initTheme()
     const sync = (): void => {
       setLanding(window.location.pathname === "/")
     }

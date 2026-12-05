@@ -10,6 +10,8 @@ import "./Workbench.css"
 export interface WorkbenchProps {
   readonly project: string
   readonly session: string
+  /** 会话稳定标识，终端按此缓存标签（切会话不丢）。 */
+  readonly sessionKey: string
   readonly mode: "default" | "tasks"
   readonly directory?: string | undefined
   readonly onToast: (message: string) => void
@@ -85,6 +87,9 @@ export const Workbench = (props: WorkbenchProps) => {
         }
       : undefined,
   )
+  const [terminalRequest, setTerminalRequest] = createSignal<
+    { readonly directory: string; readonly nonce: number } | undefined
+  >(undefined)
 
   const syncURL = (path: string, file: string | undefined): void => {
     writeWorkbenchState({
@@ -263,6 +268,7 @@ export const Workbench = (props: WorkbenchProps) => {
               onSelectProject={props.onSelectProject}
               onToast={props.onToast}
               onSendToChat={props.onSendToChat}
+              onOpenTerminal={(directory) => setTerminalRequest({ directory, nonce: Date.now() })}
               request={props.fileRequest}
             />
           }
@@ -275,7 +281,12 @@ export const Workbench = (props: WorkbenchProps) => {
         </Show>
       </div>
       <Show when={props.mode !== "tasks"}>
-        <TerminalDock directory={props.directory} onToast={props.onToast} />
+        <TerminalDock
+          sessionKey={props.sessionKey}
+          directory={props.directory}
+          onToast={props.onToast}
+          openRequest={terminalRequest()}
+        />
       </Show>
     </aside>
   )

@@ -11,11 +11,16 @@ import type {
 } from "@opencode/client"
 import { ApiError, api, setApiDirectory, subscribeEvents, type PromptInboxUser, type ServerEvent } from "../../services/api"
 import { clearAttachments, loadAttachments, saveAttachments } from "../../services/attachmentStore"
+import { loadPresetForPath } from "../../services/confPreset"
 import { Chat, openImagePreview } from "./Chat"
+import { OrangeMascot } from "./OrangeMascot"
 import { Mdx } from "./Mdx"
 import { ChoiceModal, type ChoiceItem } from "./ChoiceModal"
 import { AgentModal } from "./AgentModal"
 import { DynamicRequests } from "./DynamicRequests"
+import { InfoModal, type InfoMode } from "./InfoModal"
+import { SkillPickerModal } from "./SkillPickerModal"
+import { CommandPanelModal, type CommandPanelKind } from "./CommandPanelModal"
 import { ModelPicker, ProviderLogo } from "./ModelPicker"
 import { SessionHistory } from "../SessionHistory"
 import { RecycleBin } from "../RecycleBin"
@@ -49,6 +54,7 @@ import {
   type SessionStatus,
 } from "../../services/sessionStatus"
 import { clearSessionUnread, markSessionUnread } from "../../services/sessionUnread"
+import { formatElapsedFull } from "../../services/duration"
 import {
   configSectionFromLocation,
   isConfigRoute,
@@ -369,6 +375,13 @@ const compareMessages = (left: SessionMessageInfo, right: SessionMessageInfo): n
   return left.id.localeCompare(right.id)
 }
 
+/** exactOptionalPropertyTypes：revert 为 undefined 时要删字段，不能显式写 undefined。 */
+const withRevert = (info: SessionInfo, revert: SessionInfo["revert"]): SessionInfo => {
+  if (revert !== undefined) return { ...info, revert }
+  const { revert: _removed, ...rest } = info
+  return rest
+}
+
 const mergeMessages = (
   current: readonly SessionMessageInfo[],
   next: readonly SessionMessageInfo[],
@@ -473,14 +486,62 @@ export const Chatbot = (props: ChatbotProps) => {
   const [settingsTab, setSettingsTab] = createSignal<
     "mcp" | "skills" | "agents" | "permissions" | "plugins"
   >("mcp")
+  const [infoOpen, setInfoOpen] = createSignal(false)
+  const [infoMode, setInfoMode] = createSignal<InfoMode>("status")
+  const [skillPickerOpen, setSkillPickerOpen] = createSignal(false)
+  const [commandPanelOpen, setCommandPanelOpen] = createSignal(false)
+  const [commandPanelKind, setCommandPanelKind] = createSignal<CommandPanelKind>("mcp")
+  const [childMenuOpen, setChildMenuOpen] = createSignal(false)
+  const [titleEditing, setTitleEditing] = createSignal(false)
+  const [titleDraft, setTitleDraft] = createSignal("")
   const [session, setSession] = createSignal<SessionInfo | null>(null)
   // 配置页专用会话的快照：进入配置页时保存日常会话，离开时恢复。
   let dailySessionSnapshot: SessionInfo | null = null
   const [messages, setMessages] = createSignal<readonly SessionMessageInfo[]>([])
+  // 对齐 TUI：revert boundary 之后的消息在 UI 层隐藏（服务端 message.list 返回全量）。
+  const revertBoundary = () => session()?.revert?.messageID
+  const visibleMessages = createMemo(() => {
+    const boundary = revertBoundary()
+    return boundary ? messages().filter((message) => message.id < boundary) : messages()
+  })
   const messageCount = createMemo(() => messages().length)
   const [inbox, setInbox] = createSignal<readonly SessionInboxInfo[]>([])
   const [permissions, setPermissions] = createSignal<readonly PermissionRequest[]>([])
   const [forms, setForms] = createSignal<readonly FormInfo[]>([])
+  // SDK SSE 失败事件的错误信息，显示在输入框外层（非引导式交互的错误统一在此）。
+  const [errorNotice, setErrorNotice] = createSignal("")
+  // 吉祥物情感状态：成功/完成是短暂态，由事件触发后定时回落。
+  const [mascotFlash, setMascotFlash] = createSignal<"happy" | null>(null)
+  let mascotFlashTimer: number | undefined
+  const flashMascot = (mood: "happy"): void => {
+    setMascotFlash(mood)
+    window.clearTimeout(mascotFlashTimer)
+    mascotFlashTimer = window.setTimeout(() => setMascotFlash(null), 2200)
+  }
+  const [errorOverflow, setErrorOverflow] = createSignal(false)
+  const [errorPaused, setErrorPaused] = createSignal(false)
+  let errorViewportEl: HTMLDivElement | undefined
+  let errorDismissTimer: number | undefined
+  const ERROR_DISMISS_MS = 10_000
+  const armErrorDismiss = (): void => {
+    window.clearTimeout(errorDismissTimer)
+    errorDismissTimer = window.setTimeout(() => {
+      errorDismissTimer = undefined
+      setErrorNotice("")
+    }, ERROR_DISMISS_MS)
+  }
+  createEffect(() => {
+    const text = errorNotice()
+    const paused = errorPaused()
+    queueMicrotask(() => {
+      const el = errorViewportEl
+      setErrorOverflow(el !== undefined && el.scrollWidth > el.clientWidth + 2)
+    })
+    window.clearTimeout(errorDismissTimer)
+    errorDismissTimer = undefined
+    if (text.length > 0 && !paused) armErrorDismiss()
+  })
+  onCleanup(() => window.clearTimeout(errorDismissTimer))
   const [sending, setSending] = createSignal(false)
   const [interruptArmed, setInterruptArmed] = createSignal(false)
   let interruptTimer: number | undefined
@@ -862,6 +923,13 @@ export const Chatbot = (props: ChatbotProps) => {
     refresh: (target) => refreshForAgent(target),
     requestCapture,
   }
+  // 按浏览器 pathname 从 conf/metadata.json 查清单加载 MDX；只在 chatbot 空态显示。
+  // 清单/文件缺失静默放行（loadPresetForPath 返回 null）。
+  const [urlPresetMdx, setUrlPresetMdx] = createSignal<string | null>(null)
+  void loadPresetForPath(window.location.pathname)
+    .then(setUrlPresetMdx)
+    .catch(() => setUrlPresetMdx(null))
+
   const emptyContent = createMemo(() => {
     const empty = props.empty
     if (empty === undefined) return undefined
@@ -1079,7 +1147,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const variantItems = (): ChoiceItem[] => [
-    { id: DEFAULT_VARIANT, label: "default", detail: "使用模型默认配置" },
+    { id: DEFAULT_VARIANT, label: "default" },
     ...(selected()?.variants ?? []).map((variant) => ({
       id: variant.id,
       label: variant.id,
@@ -1093,6 +1161,64 @@ export const Chatbot = (props: ChatbotProps) => {
       detail: [sessionTimeLabel(info.time.updated), info.agent].filter(Boolean).join(" · "),
     }))
 
+  /**
+   * 工具调用被中断后，question 创建的 form 会永久 pending（后端不会自动回收）。
+   * 判断依据：form.metadata.tool 关联一个 message+tool；若该 tool 已不在 running/
+   * streaming（中断→error，或结束→completed），说明没人会再回答它，是孤儿，自动忽略。
+   * 跨进程/多窗口下各自独立判断，不依赖 SSE 事件广播即可收敛。
+   */
+  const ORPHAN_FORM_GRACE_MS = 60_000
+  const formFirstSeen = new Map<string, number>()
+  const orphanCleanupInFlight = new Set<string>()
+
+  const isOrphanForm = (
+    form: FormInfo,
+    messages: readonly SessionMessageInfo[],
+  ): boolean => {
+    const toolRef = form.metadata?.["tool"]
+    if (!toolRef || typeof toolRef !== "object") return false
+    const rec = toolRef as Record<string, unknown>
+    const messageID = typeof rec["messageID"] === "string" ? rec["messageID"] : undefined
+    const toolID = typeof rec["id"] === "string" ? rec["id"] : undefined
+    if (!messageID || !toolID) return false
+    const owner = messages.find((message) => message.id === messageID)
+    if (!owner || owner.type !== "assistant") return true
+    const tool = owner.content.find(
+      (part) => part.type === "tool" && part.id === toolID,
+    )
+    if (!tool || tool.type !== "tool") return true
+    const status = tool.state.status
+    // 仍在等待回答时是 running/streaming；error=completed 说明调用已结束/中断。
+    return status !== "running" && status !== "streaming"
+  }
+
+  const sweepOrphanForms = (
+    sessionID: string,
+    forms: readonly FormInfo[],
+    messages: readonly SessionMessageInfo[],
+  ): void => {
+    const now = Date.now()
+    const live = new Set(forms.map((form) => form.id))
+    for (const key of formFirstSeen.keys()) {
+      if (!live.has(key)) formFirstSeen.delete(key)
+    }
+    for (const form of forms) {
+      if (!formFirstSeen.has(form.id)) formFirstSeen.set(form.id, now)
+      if (now - (formFirstSeen.get(form.id) ?? now) < ORPHAN_FORM_GRACE_MS) continue
+      if (orphanCleanupInFlight.has(form.id)) continue
+      if (!isOrphanForm(form, messages)) continue
+      orphanCleanupInFlight.add(form.id)
+      void api
+        .cancelForm(sessionID, form.id, "发起该问题的工具已中断，自动忽略。")
+        .catch(() => undefined)
+        .finally(() => {
+          orphanCleanupInFlight.delete(form.id)
+          formFirstSeen.delete(form.id)
+          void refreshSession(sessionID)
+        })
+    }
+  }
+
   const refreshSession = async (sessionID?: string) => {
     const id = sessionID ?? session()?.id
     if (!id) return
@@ -1102,16 +1228,23 @@ export const Chatbot = (props: ChatbotProps) => {
       api.forms(id).catch(() => []),
     ])
     if (session()?.id !== id) return
-    setMessages((current) =>
-      mergeMessages(
-        current,
-        [...nextMessages.data].sort(compareMessages),
-      ),
-    )
+    // 流式期间消息由 SSE delta 增量维护；此时用服务端快照全量替换会让文字
+    // 在气泡里跳动/回退（快照与 delta 的 part 顺序/时机不一致）。run 结束后
+    // finishRun 会把 sending 置回 false，scheduleRefresh 再拉一次权威快照收敛。
+    if (!(sending() && id === session()?.id)) {
+      setMessages((current) =>
+        mergeMessages(
+          current,
+          [...nextMessages.data].sort(compareMessages),
+        ),
+      )
+    }
     setPermissions(nextPermissions)
     setForms(nextForms)
     if (nextPermissions.length > 0 || nextForms.length > 0) markSessionAsking(id)
     else clearSessionAsking(id)
+    // 中断遗留的 form 由各窗口独立清理，不依赖跨进程的 SSE 事件广播。
+    sweepOrphanForms(id, nextForms, nextMessages.data)
   }
 
   const scheduleRefresh = () => {
@@ -1691,29 +1824,36 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
+  /**
+   * 对齐 TUI 的 rewind：只 stage 不 commit（消息从界面隐藏但没真删），下次发送
+   * prompt 时服务端自动 commit。这样 /redo 用 clear 能真正恢复被回退的消息。
+   * stage 忙会话会 409，所以先 interrupt + wait 等执行 settle。
+   */
   const revertTo = async (messageID: string, restoreFiles = false) => {
     const current = session()
     if (!current) return
-    if (sending()) {
-      toast("当前回复还在运行，请先停止再回退")
-      return
-    }
+    // 被回退的用户消息文本，stage 成功后放回输入框（对齐 TUI 的 draft.restoreMessage）。
+    const target = messages().find((message) => message.id === messageID && message.type === "user")
+    const restoredText = target?.type === "user" ? (target.text ?? "") : ""
     try {
-      await api.stageRevert(current.id, messageID, restoreFiles)
-      try {
-        await api.commitRevert(current.id)
-      } catch (error) {
-        // 提交失败时清掉暂存，避免文件已被还原但对话没回退。
-        await api.clearRevert(current.id).catch(() => undefined)
-        throw error
+      if (sending()) {
+        await api.interrupt(current.id)
+        await api.waitSession(current.id)
       }
-      // 回退会删除消息；先清空本地列表，避免 mergeMessages 把旧用户消息当成
-      // “刚发送、快照还没落库”的消息继续保留。
-      setMessages([])
+      await api.stageRevert(current.id, messageID, restoreFiles)
+      // 拉 session info 更新 revert 边界（UI 用它隐藏边界后的消息）。
+      const info = await api.sessionInfo(current.id).catch(() => null)
+      if (info && session()?.id === current.id) setSession(withRevert(session()!, info.revert))
       setPermissions([])
       setForms([])
       await refreshSession(current.id)
       await refreshInbox(current.id)
+      // 草稿还原：把被回退的提问放回输入框，用户可改完重发。
+      if (restoredText) {
+        saveDraft(restoredText)
+        setDraft(restoredText)
+        queueMicrotask(() => composerInput?.focus())
+      }
     } catch (error) {
       toast(friendlyError(error, "回退失败"))
     }
@@ -1758,6 +1898,34 @@ export const Chatbot = (props: ChatbotProps) => {
     // Ignore session-scoped events when no session is active (for example after
     // clicking 新会话 while the previous run is still streaming).
     if (sessionID !== undefined && sessionID !== session()?.id) return
+
+    // revert 边界由事件流同步（发送 prompt 后服务端自动 commit，本地需随之更新 UI 过滤）。
+    if (event.type === "session.revert.staged" || event.type === "session.revert.cleared" || event.type === "session.revert.committed") {
+      const staged = event.type === "session.revert.staged" ? (event.data?.revert as SessionInfo["revert"]) : undefined
+      setSession((current) => (current && current.id === sessionID ? withRevert(current, staged) : current))
+      if (event.type === "session.revert.committed") {
+        // commit 真删了 boundary 及之后的消息；先清空本地避免 mergeMessages 把被删的 user 消息当 pending 保留。
+        setMessages([])
+        scheduleRefresh()
+      } else if (event.type === "session.revert.cleared") {
+        scheduleRefresh()
+      }
+    }
+
+    // SDK 原生失败事件 → 输入框外层的错误条（引导式交互 question/permission 不在此）。
+    if (event.type === "session.execution.failed") {
+      const error = event.data?.error
+      const message =
+        error && typeof error === "object" && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "运行失败"
+      setErrorNotice(message)
+    } else if (event.type === "session.execution.succeeded") {
+      setErrorNotice("")
+      flashMascot("happy")
+    } else if (event.type === "session.execution.started" || event.type === "session.message.content.updated") {
+      setErrorNotice("")
+    }
 
     // AI 改完文件后通知工作区自动刷新预览/列表；只跟随当前会话，
     // 避免其他项目的编辑打断当前阅读。
@@ -1944,6 +2112,16 @@ export const Chatbot = (props: ChatbotProps) => {
       if (key === "n") {
         event.preventDefault()
         newSession()
+        return
+      }
+      if (key === "b") {
+        event.preventDefault()
+        backgroundCurrent()
+        return
+      }
+      if (event.key === "ArrowDown" && activePanel() === "chat" && runningChildren().length > 0) {
+        event.preventDefault()
+        setChildMenuOpen((open) => !open)
       }
     }
     window.addEventListener("keydown", onShortcut)
@@ -2428,6 +2606,34 @@ export const Chatbot = (props: ChatbotProps) => {
   const clearDraft = () => {
     saveDraft("")
     setDraft("")
+  }
+
+  /** 引用消息作为上下文：只取文本正文并截断，减少 token；以 markdown 引用块插入草稿。 */
+  const QUOTE_LIMIT = 400
+  const quoteAsContext = (text: string) => {
+    const clean = text.trim()
+    if (clean.length === 0) return
+    const clipped =
+      clean.length > QUOTE_LIMIT ? `${clean.slice(0, QUOTE_LIMIT - 1)}…` : clean
+    const quoted = clipped
+      .split("\n")
+      .map((line) => `> ${line}`)
+      .join("\n")
+    const insertion = `${quoted}\n\n`
+    const element = composerInput
+    const atFocus =
+      element && document.activeElement === element
+        ? { start: element.selectionStart, end: element.selectionEnd }
+        : { start: draft().length, end: draft().length }
+    const current = draft()
+    const next = `${current.slice(0, atFocus.start)}${insertion}${current.slice(atFocus.end)}`
+    saveDraft(next)
+    setDraft(next)
+    queueMicrotask(() => {
+      composerInput?.focus()
+      const pos = atFocus.start + insertion.length
+      composerInput?.setSelectionRange(pos, pos)
+    })
   }
 
   const send = async (mode: "steer" | "queue" = "steer") => {
@@ -3003,6 +3209,41 @@ export const Chatbot = (props: ChatbotProps) => {
   const lastUserMessage = () =>
     [...messages()].reverse().find((message) => message.type === "user")
 
+  /**
+   * 对齐 TUI 的 undo：取回退边界之前最后一条用户消息；边界即已 stage 的锚点，
+   * 连续 undo 会逐条往前退。未送达（还在 inbox）的消息走撤回而非 revert。
+   */
+  const undoLast = async () => {
+    const boundary = revertBoundary()
+    const eligible = messages().filter(
+      (message) => message.type === "user" && (!boundary || message.id < boundary),
+    )
+    const target = eligible.at(-1)
+    if (!target) {
+      toast("没有可撤销的消息")
+      return
+    }
+    const current = session()
+    if (!current) return
+    // 未送达的 prompt 没有历史可回退：撤回 inbox + 把文本放回草稿。
+    if (inbox().some((item) => item.id === target.id)) {
+      try {
+        await api.cancelInbox(current.id, target.id)
+        const text = target.type === "user" ? (target.text ?? "") : ""
+        if (text) {
+          saveDraft(text)
+          setDraft(text)
+        }
+        await refreshInbox(current.id)
+        queueMicrotask(() => composerInput?.focus())
+      } catch (error) {
+        toast(friendlyError(error, "撤回失败"))
+      }
+      return
+    }
+    void revertTo(target.id)
+  }
+
   const lastAssistantText = () => {
     for (let index = messages().length - 1; index >= 0; index -= 1) {
       const message = messages()[index]
@@ -3062,15 +3303,6 @@ export const Chatbot = (props: ChatbotProps) => {
     toast("浏览器阻止了自动关闭，请手动关闭标签页")
   }
 
-  const sessionStats = () => {
-    const current = session()
-    if (!current) return "当前没有会话"
-    const tokens = current.tokens
-    const total = (tokens?.input ?? 0) + (tokens?.output ?? 0) + (tokens?.reasoning ?? 0)
-    const cost = typeof current.cost === "number" ? `$${current.cost.toFixed(4)}` : "$0"
-    return `消息 ${messages().length} · tokens ${total} · 成本 ${cost}`
-  }
-
   const localCommands = (): readonly PaletteCommand[] => [
     {
       name: "connect",
@@ -3096,14 +3328,7 @@ export const Chatbot = (props: ChatbotProps) => {
       description: "撤销上一轮",
       detail: "回退最近一条用户消息",
       builtin: true,
-      run: () => {
-        const last = lastUserMessage()
-        if (!last) {
-          toast("没有可撤销的消息")
-          return
-        }
-        void revertTo(last.id)
-      },
+      run: () => void undoLast(),
     },
     {
       name: "redo",
@@ -3114,8 +3339,10 @@ export const Chatbot = (props: ChatbotProps) => {
         const current = session()
         if (!current) return
         void api.clearRevert(current.id).then(
-          () => {
-            void refreshSession(current.id)
+          async () => {
+            const info = await api.sessionInfo(current.id).catch(() => null)
+            if (info && session()?.id === current.id) setSession(withRevert(session()!, info.revert))
+            await refreshSession(current.id)
           },
           (error) => toast(friendlyError(error, "恢复失败")),
         )
@@ -3179,7 +3406,7 @@ export const Chatbot = (props: ChatbotProps) => {
       description: "MCP 服务",
       detail: "连接 / 断开 MCP",
       builtin: true,
-      run: () => openSettings("mcp"),
+      run: () => openCommandPanel("mcp"),
     },
     {
       name: "settings",
@@ -3220,12 +3447,7 @@ export const Chatbot = (props: ChatbotProps) => {
       description: "当前状态",
       detail: "查看会话、专家、模型、运行态",
       builtin: true,
-      run: () => {
-        const title = session()?.title ?? "新会话"
-        const agent = selectedAgent()?.name ?? "召唤专家"
-        const model = selected() ? modelName(selected()!) : "默认模型"
-        toast(`${title} · ${agent} · ${model} · ${sending() ? "运行中" : "空闲"}`)
-      },
+      run: () => openInfo("status"),
     },
     {
       name: "copy",
@@ -3347,9 +3569,10 @@ export const Chatbot = (props: ChatbotProps) => {
     {
       name: "skills",
       description: "技能",
-      detail: "查看已安装技能",
+      detail: "选择技能并填入输入框",
+      aliases: ["skill"],
       builtin: true,
-      run: () => openSettings("skills"),
+      run: () => setSkillPickerOpen(true),
     },
     {
       name: "mcps",
@@ -3361,16 +3584,23 @@ export const Chatbot = (props: ChatbotProps) => {
     {
       name: "plugins",
       description: "插件",
-      detail: "查看已加载插件",
+      detail: "查看与管理已加载插件",
       builtin: true,
-      run: () => openSettings("plugins"),
+      run: () => openCommandPanel("plugins"),
     },
     {
       name: "stats",
       description: "使用统计",
-      detail: "查看消息、用量与成本",
+      detail: "查看当前会话的消息、用量与成本",
       builtin: true,
-      run: () => toast(sessionStats()),
+      run: () => openInfo("stats"),
+    },
+    {
+      name: "usage",
+      description: "用量概览",
+      detail: "查看本地会话的 token、成本与活跃度",
+      builtin: true,
+      run: () => openInfo("usage"),
     },
     {
       name: "help",
@@ -3502,6 +3732,18 @@ export const Chatbot = (props: ChatbotProps) => {
     setSettingsOpen(true)
   }
 
+  const openInfo = (mode: InfoMode) => {
+    setInfoMode(mode)
+    setInfoOpen(true)
+    setCommandDismissed(true)
+  }
+
+  const openCommandPanel = (kind: CommandPanelKind) => {
+    setCommandPanelKind(kind)
+    setCommandPanelOpen(true)
+    setCommandDismissed(true)
+  }
+
   const mentionItems = createMemo<readonly MentionItem[]>(() => {
     const needle = mentionQuery().trim().toLowerCase()
     const matches = (text: string) => needle.length === 0 || text.toLowerCase().includes(needle)
@@ -3609,6 +3851,22 @@ export const Chatbot = (props: ChatbotProps) => {
     return sessionStatusOf(sessionID)
   }
 
+  /**
+   * 对齐 TUI：只有当前台有运行中的 shell / 可后台化 execute 工具时，
+   * “移到后台”才有意义（session.background 的描述：Background blocking tools）。
+   */
+  const hasBlockingTool = createMemo(() => {
+    for (const message of messages()) {
+      if (message.type !== "assistant") continue
+      for (const part of message.content) {
+        if (part.type !== "tool") continue
+        if (part.state.status !== "running") continue
+        if (part.name === "shell" || part.name === "bash" || part.name === "execute") return true
+      }
+    }
+    return false
+  })
+
   createEffect(() => {
     const current = session()
     statusTick()
@@ -3660,14 +3918,36 @@ export const Chatbot = (props: ChatbotProps) => {
     return null
   })
 
-  const elapsedLabel = (): string => {
-    const current = session()
-    if (!current) return "00:00"
-    const started = runStarts().get(current.id)
-    if (started === undefined) return "00:00"
-    const seconds = Math.max(0, Math.floor((clock() - started) / 1000))
-    return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`
+  /** 吉祥物情感：错误 > 成功闪现 > 等待 > 工作中 > 空闲。 */
+  const mascotMood = createMemo<"idle" | "working" | "asking" | "happy" | "sad">(() => {
+    if (errorNotice().length > 0) return "sad"
+    if (mascotFlash() === "happy") return "happy"
+    const status = currentStatus()
+    if (status === "asking") return "asking"
+    if (status === "working") return "working"
+    return "idle"
+  })
+
+  /** 顶栏用量徽标：本会话 token 总计，简洁显示（1.2M / 45K / 900）。 */
+  const topbarTokens = (): string => {
+    const tokens = session()?.tokens
+    if (!tokens) return "—"
+    const total = (tokens.input ?? 0) + (tokens.output ?? 0) + (tokens.reasoning ?? 0)
+    if (total >= 1_000_000) return `${(total / 1_000_000).toFixed(1)}M`
+    if (total >= 1_000) return `${(total / 1_000).toFixed(0)}K`
+    return String(total)
   }
+
+  /** 当前会话本次运行的毫秒数；无运行返回 0。 */
+  const elapsedMs = (): number => {
+    const current = session()
+    if (!current) return 0
+    const started = runStarts().get(current.id)
+    if (started === undefined) return 0
+    return Math.max(0, clock() - started)
+  }
+
+  const elapsedLabel = (): string => formatElapsedFull(elapsedMs())
 
   createEffect(() => {
     const current = session()
@@ -3768,15 +4048,57 @@ export const Chatbot = (props: ChatbotProps) => {
     toast("再按一次 Esc 中断当前回复")
   }
 
+  /**
+   * 对齐 OpenCode 终端 Ctrl+B：把当前会话前台运行的可后台化工具转入后台。
+   * 没有会话或空闲时后端是 no-op，这里只在有会话时调用并给出反馈。
+   */
+  const backgroundCurrent = (): void => {
+    const current = session()
+    if (!current) {
+      toast("没有可转入后台的会话")
+      return
+    }
+    void api
+      .backgroundSession(current.id)
+      .then(() => toast("已将该会话的前台任务转入后台"))
+      .catch((error: unknown) =>
+        toast(error instanceof Error ? error.message : "转入后台失败"),
+      )
+  }
+
   /** Keep the switcher next to the title so the hover edit button has a fixed slot. */
+  /** 顶栏标题就地编辑：Enter 保存、Esc 取消，走官方 renameSession。 */
+  const startTitleEdit = () => {
+    const current = session()
+    if (!current) return
+    setTitleDraft(current.title ?? "")
+    setTitleEditing(true)
+    queueMicrotask(() => titleInput?.focus())
+  }
+  const commitTitleEdit = async () => {
+    const current = session()
+    const next = titleDraft().trim()
+    setTitleEditing(false)
+    if (!current || next.length === 0 || next === (current.title ?? "")) return
+    try {
+      await api.renameSession(current.id, next)
+      setAllSessions((list) =>
+        list.map((item) => (item.id === current.id ? { ...item, title: next } : item)),
+      )
+      setSession({ ...current, title: next })
+      toast("已重命名会话")
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "重命名失败")
+    }
+  }
+  let titleInput: HTMLInputElement | undefined
+
   const renderSessionViewSwitcher = () => (
     <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
       <SessionViewSwitcher
         session={session()}
         childSessions={children()}
         statusOf={statusOf}
-        currentStatus={currentStatus()}
-        elapsed={elapsedLabel()}
         onOpenChild={openChild}
         onBackToParent={() => void backToParent()}
         onStop={(target) => {
@@ -3799,7 +4121,7 @@ export const Chatbot = (props: ChatbotProps) => {
           <div class="sidebar__inner">
             <header class="sidebar__head">
               <div class="brand">
-                <img class="brand-logo" src="/favicon.svg" alt="" aria-hidden="true" />
+                <img class="brand-logo" src="/favicon.png" alt="" aria-hidden="true" />
                 <span class="brand-name">橙子AI</span>
               </div>
               <button
@@ -3869,16 +4191,71 @@ export const Chatbot = (props: ChatbotProps) => {
             </svg>
           </button>
           <div class="topbar__title-wrap">
-            <strong class="topbar__title">
-              {isConfigSection(activePanel())
-                ? "应用中心"
-                : activePanel() === "tasks"
-                  ? "定时任务"
-                  : session()?.title || "开始对话"}
-            </strong>
+            <Show
+              when={titleEditing() && activePanel() === "chat" && session()}
+              fallback={
+                <strong
+                  class="topbar__title"
+                  classList={{ "is-editable": activePanel() === "chat" && session() !== null }}
+                  title={activePanel() === "chat" && session() ? "点击重命名会话" : undefined}
+                  onClick={() => {
+                    if (activePanel() === "chat" && session()) startTitleEdit()
+                  }}
+                >
+                  {isConfigSection(activePanel())
+                    ? "应用中心"
+                    : activePanel() === "tasks"
+                      ? "定时任务"
+                      : session()?.title || "开始对话"}
+                </strong>
+              }
+            >
+              <input
+                ref={titleInput}
+                class="topbar__title-input"
+                value={titleDraft()}
+                onInput={(event) => setTitleDraft(event.currentTarget.value)}
+                onBlur={() => void commitTitleEdit()}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault()
+                    void commitTitleEdit()
+                  } else if (event.key === "Escape") {
+                    event.preventDefault()
+                    setTitleEditing(false)
+                  }
+                }}
+              />
+            </Show>
             {renderSessionViewSwitcher()}
           </div>
           <div class="topbar__right">
+          <Show when={activePanel() === "chat"}>
+            <button
+              type="button"
+              class="topbar__info topbar__info--status"
+              classList={{ "is-live": sending() }}
+              title="查看当前状态（/status）"
+              aria-label="当前状态"
+              onClick={() => openInfo("status")}
+            >
+              <span class="topbar__info-dot" aria-hidden="true" />
+              <span class="topbar__info-label">{sending() ? "运行中" : "空闲"}</span>
+              <span class="topbar__info-time">{elapsedLabel()}</span>
+            </button>
+            <button
+              type="button"
+              class="topbar__info topbar__info--usage"
+              title="查看用量概览（/usage）"
+              aria-label="用量概览"
+              onClick={() => openInfo("usage")}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 19V9M10 19V5M16 19v-7M22 19H2" />
+              </svg>
+              <span class="topbar__info-label">{topbarTokens()}</span>
+            </button>
+          </Show>
           <Show
             when={
               activePanel() === "chat" ||
@@ -4031,8 +4408,12 @@ export const Chatbot = (props: ChatbotProps) => {
             onWheel={onChatWheel}
           >
             <Chat
-              messages={messages()}
+              messages={visibleMessages()}
               sending={sending()}
+              onBackground={backgroundCurrent}
+              onOpenImage={(src, name) => openImagePreview(src, name)}
+              onOpenFile={(path) => uiActions.openFile(path, undefined)}
+              hasBlockingTool={hasBlockingTool()}
               empty={
                 activePanel() === "tasks" && messages().length === 0 ? (
                   <TaskWelcome
@@ -4045,7 +4426,11 @@ export const Chatbot = (props: ChatbotProps) => {
                     onPick={applyTaskPrompt}
                   />
                 ) : activePanel() === "chat" && messages().length === 0 ? (
-                  emptyContent() ?? (
+                  urlPresetMdx() ? (
+                    <div class="empty-state__content message__text">
+                      <Mdx source={urlPresetMdx()!} />
+                    </div>
+                  ) : emptyContent() ?? (
                     <Welcome
                       onPick={applyTaskPrompt}
                       onOpenTasks={openTaskCenter}
@@ -4056,6 +4441,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 )
               }
               onRevert={(id, restoreFiles) => void revertTo(id, restoreFiles)}
+              onQuote={quoteAsContext}
             />
           </div>
           <Show when={jumpVisible()}>
@@ -4090,7 +4476,6 @@ export const Chatbot = (props: ChatbotProps) => {
           classList={{ "has-requests": forms().length > 0 || permissions().length > 0 }}
           hidden={activePanel() !== "chat" && activePanel() !== "tasks"}
         >
-
           <Show when={mentionOpen() && mentionItems().length > 0}>
             <div class="command-menu mention-menu" role="listbox" aria-label="提及" ref={(el) => (mentionMenuEl = el)}>
               <For each={mentionItems()}>
@@ -4148,6 +4533,52 @@ export const Chatbot = (props: ChatbotProps) => {
               </For>
             </div>
           </Show>
+          <Show when={errorNotice().length > 0}>
+            <div
+              class="composer-error"
+              role="alert"
+              onPointerEnter={() => setErrorPaused(true)}
+              onPointerLeave={() => setErrorPaused(false)}
+            >
+              <span class="composer-error__icon" aria-hidden="true">!</span>
+              <div class="composer-error__viewport" ref={(el) => (errorViewportEl = el)}>
+                <span
+                  class="composer-error__text"
+                  classList={{ "is-scrolling": errorOverflow() }}
+                  title={errorNotice()}
+                >
+                  {errorNotice()}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="composer-error__copy"
+                title="复制错误信息"
+                aria-label="复制错误信息"
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(errorNotice())
+                    .then(() => toast("已复制错误信息"))
+                    .catch(() => toast("复制失败"))
+                }}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="9" width="10" height="10" rx="2" />
+                  <path d="M15 9V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="composer-error__dismiss"
+                title="关闭"
+                aria-label="关闭错误提示"
+                onClick={() => setErrorNotice("")}
+              >
+                ×
+              </button>
+            </div>
+          </Show>
+          <OrangeMascot mood={mascotMood()} outputSeq={messageCount()} />
           <div
             class="composer"
             classList={{ "is-loading": sending() }}
@@ -4204,7 +4635,7 @@ export const Chatbot = (props: ChatbotProps) => {
               value={draft()}
               placeholder={
                 sending()
-                  ? "Enter 追加指令…"
+                  ? "Enter 追加指令…  ⌘/Ctrl+B 转入后台"
                   : forms().length > 0
                     ? "直接输入你的回答…"
                     : isConfigSection(activePanel())
@@ -4382,6 +4813,49 @@ export const Chatbot = (props: ChatbotProps) => {
                   <span>{selected() ? modelName(selected()!) : "选择模型"}</span>
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
+                <Show when={runningChildren().length > 0}>
+                  <div class="composer-child-wrap">
+                    <button
+                      class="context-button"
+                      title="查看子会话（⌘/Ctrl+↓）"
+                      aria-label="查看子会话"
+                      aria-haspopup="menu"
+                      aria-expanded={childMenuOpen()}
+                      onClick={() => setChildMenuOpen((open) => !open)}
+                    >
+                      <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="3.5" y="4.5" width="13" height="10" rx="2" />
+                        <path d="M7 18.5h10a2.5 2.5 0 0 0 2.5-2.5V9" />
+                      </svg>
+                      <span>子会话</span>
+                      <span class="context-count">{runningChildren().length}</span>
+                    </button>
+                    <Show when={childMenuOpen()}>
+                      <div class="composer-child-menu" role="menu">
+                        <div class="composer-child-menu__head">运行中的子会话</div>
+                        <For each={runningChildren()}>
+                          {(child) => (
+                            <button
+                              type="button"
+                              class="composer-child-menu__row"
+                              role="menuitem"
+                              onClick={() => {
+                                setChildMenuOpen(false)
+                                void openChild(child)
+                              }}
+                            >
+                              <span class="composer-child-menu__dot" data-state={statusOf(child.id) ?? "idle"} />
+                              <span class="composer-child-menu__title">{child.title ?? "子会话"}</span>
+                              <span class="composer-child-menu__state">
+                                {statusOf(child.id) === "asking" ? "待确认" : "运行中"}
+                              </span>
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </div>
+                </Show>
               </div>
               <span class="grow" />
               <button
@@ -4466,6 +4940,11 @@ export const Chatbot = (props: ChatbotProps) => {
           <Workbench
             project={selectedProject()?.label ?? "当前工作目录"}
             session={activePanel() === "tasks" ? "任务管理" : session()?.title || "新会话"}
+            sessionKey={
+              activePanel() === "tasks"
+                ? "__tasks__"
+                : (session()?.id ?? "__new_session__")
+            }
             mode={activePanel() === "tasks" ? "tasks" : "default"}
             directory={workbenchDirectory() ?? (session() ? sessionDirectory(session()!) : selectedProject()?.canonical)}
             onToast={toast}
@@ -4573,6 +5052,52 @@ export const Chatbot = (props: ChatbotProps) => {
         <SettingsModal
           initialTab={settingsTab()}
           onClose={() => setSettingsOpen(false)}
+          onToast={toast}
+        />
+      </Show>
+
+      <Show when={infoOpen()}>
+        <InfoModal
+          mode={infoMode()}
+          context={{
+            sessionID: session()?.id ?? "—",
+            title: session()?.title ?? "新会话",
+            agent: selectedAgent()?.name ?? "AI助手",
+            model: selected() ? modelName(selected()!) : "默认模型",
+            running: sending(),
+            elapsed: elapsedLabel(),
+            messages: messages().length,
+            ...(session()?.tokens
+              ? {
+                  tokens: {
+                    input: session()!.tokens?.input ?? 0,
+                    output: session()!.tokens?.output ?? 0,
+                    reasoning: session()!.tokens?.reasoning ?? 0,
+                  },
+                }
+              : {}),
+            ...(typeof session()?.cost === "number" ? { cost: session()!.cost } : {}),
+          }}
+          onClose={() => setInfoOpen(false)}
+          onToast={toast}
+        />
+      </Show>
+
+      <Show when={skillPickerOpen()}>
+        <SkillPickerModal
+          skills={skills()}
+          onPick={(skillID) => {
+            setDraft((current) => `${current}@${skillID} `)
+            queueMicrotask(() => composerInput?.focus())
+          }}
+          onClose={() => setSkillPickerOpen(false)}
+        />
+      </Show>
+
+      <Show when={commandPanelOpen()}>
+        <CommandPanelModal
+          kind={commandPanelKind()}
+          onClose={() => setCommandPanelOpen(false)}
           onToast={toast}
         />
       </Show>

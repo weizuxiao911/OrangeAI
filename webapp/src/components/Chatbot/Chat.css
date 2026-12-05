@@ -54,8 +54,8 @@
   -webkit-backdrop-filter: blur(18px) saturate(1.28);
   backdrop-filter: blur(18px) saturate(1.28);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.94),
-    0 8px 22px rgba(90, 55, 20, 0.08);
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 94%, transparent),
+    0 8px 22px color-mix(in srgb, var(--tone-ink) 8%, transparent);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -84,7 +84,7 @@
   max-height: 90vh;
   border-radius: 18px;
   overflow: hidden;
-  background: #fffdfa;
+  background: var(--tone-surface);
   box-shadow: 0 30px 90px rgba(40, 24, 10, 0.35);
 }
 .image-lightbox__head {
@@ -94,7 +94,7 @@
   gap: 16px;
   padding: 12px 16px;
   font-size: 13px;
-  border-bottom: 1px solid rgba(90, 55, 20, 0.1);
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-ink) 10%, transparent);
 }
 .image-lightbox__close {
   width: 28px;
@@ -103,7 +103,7 @@
   place-items: center;
   border: 0;
   border-radius: 8px;
-  background: rgba(90, 55, 20, 0.08);
+  background: color-mix(in srgb, var(--tone-ink) 8%, transparent);
   color: inherit;
   font-size: 20px;
   line-height: 1;
@@ -143,7 +143,7 @@
   gap: 6px;
   padding: 6px 10px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.58);
+  background: color-mix(in srgb, var(--tone-white) 58%, transparent);
   color: var(--fg-muted);
   font-size: 11.5px;
 }
@@ -164,8 +164,8 @@
   -webkit-backdrop-filter: blur(24px) saturate(1.32);
   backdrop-filter: blur(24px) saturate(1.32);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.88),
-    0 12px 30px rgba(90, 55, 20, 0.07);
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 88%, transparent),
+    0 12px 30px color-mix(in srgb, var(--tone-ink) 7%, transparent);
 }
 
 .message__head {
@@ -253,8 +253,8 @@
 .question-card {
   padding: 8px 10px;
   border-radius: 12px;
-  background: rgba(250, 243, 231, 0.5);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  background: color-mix(in srgb, var(--tone-surface) 50%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 78%, transparent);
   color: var(--fg-muted);
   font-size: 12px;
 }
@@ -298,7 +298,7 @@
 .question-card__item {
   padding: 8px 9px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.42);
+  background: color-mix(in srgb, var(--tone-white) 42%, transparent);
 }
 .question-card__item:first-child {
   padding-top: 8px;
@@ -318,7 +318,7 @@
 .question-card__option {
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(120, 80, 40, 0.07);
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
   color: var(--fg-muted);
   font-size: 11px;
 }
@@ -326,14 +326,15 @@
   margin-top: 6px;
   color: var(--fg-muted);
   font-size: 11.5px;
+  white-space: pre-wrap;
 }
 .reasoning {
   margin-bottom: 10px;
   border-radius: 12px;
-  background: rgba(250, 243, 231, 0.5);
+  background: color-mix(in srgb, var(--tone-surface) 50%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(1.16);
   backdrop-filter: blur(14px) saturate(1.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 78%, transparent);
   padding: 8px 11px;
   color: var(--fg-muted);
   font-size: 12px;
@@ -379,10 +380,10 @@
   border-radius: 999px;
   font-size: 11.5px;
   color: var(--fg-muted);
-  background: rgba(255, 255, 255, 0.44);
+  background: color-mix(in srgb, var(--tone-white) 44%, transparent);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.76), 0 3px 8px rgba(90, 55, 20, 0.04);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 76%, transparent), 0 3px 8px color-mix(in srgb, var(--tone-ink) 4%, transparent);
 }
 .tool-chip small {
   color: var(--fg-faint);
@@ -459,7 +460,7 @@
   font: inherit;
 }
 .tool-card__error {
-  color: #b54a38;
+  color: var(--tone-danger);
   white-space: pre-wrap;
 }
 .tool-card__empty {
@@ -467,7 +468,7 @@
 }
 .message__error {
   margin-top: 10px;
-  color: #b54a38;
+  color: var(--tone-danger);
   font-size: 12.5px;
 }
 .message--shell .message__model {
@@ -544,7 +545,7 @@
   opacity: 1;
 }
 .copy-button:hover {
-  background: rgba(120, 80, 40, 0.08);
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
   color: var(--fg);
 }
 .copy-button svg {
@@ -561,19 +562,31 @@
   margin-right: 6px;
 }
 .message__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   height: 20px;
   padding: 0 5px;
   border-radius: 5px;
   color: var(--fg-faint);
   font-size: 12px;
 }
+.message__action svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .message__action:hover {
-  background: rgba(120, 80, 40, 0.07);
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
   color: var(--fg);
 }
 .message__action--danger {
-  color: #b54a38;
-  background: rgba(181, 74, 56, 0.08);
+  color: var(--tone-danger);
+  background: color-mix(in srgb, var(--tone-danger) 8%, transparent);
 }
 .message__revert {
   display: flex;
@@ -584,7 +597,7 @@
   margin-top: 6px;
   padding: 7px 10px;
   border-radius: 10px;
-  background: rgba(120, 80, 40, 0.055);
+  background: color-mix(in srgb, var(--tone-brown) 5.5%, transparent);
   color: var(--fg-muted);
   font-size: 11.5px;
   text-align: left;
@@ -610,10 +623,10 @@
   font: 10.5px var(--mono);
 }
 .message__revert-stat .is-add {
-  color: #2f6d3a;
+  color: var(--tone-success);
 }
 .message__revert-stat .is-del {
-  color: #a84432;
+  color: var(--tone-danger);
 }
 .message__revert-restore {
   display: inline-flex;
@@ -644,7 +657,7 @@
   max-width: 100%;
   padding: 3px 10px;
   border-radius: 999px;
-  background: rgba(120, 80, 40, 0.05);
+  background: color-mix(in srgb, var(--tone-brown) 5%, transparent);
   color: var(--fg-faint);
   font-size: 11px;
   white-space: nowrap;
@@ -663,13 +676,13 @@
   opacity: 0.8;
 }
 .notice-line.is-error {
-  background: rgba(181, 74, 56, 0.1);
-  color: #b54a38;
+  background: color-mix(in srgb, var(--tone-danger) 10%, transparent);
+  color: var(--tone-danger);
 }
 .meta-card {
   align-self: stretch;
   border-radius: 12px;
-  background: rgba(250, 243, 231, 0.42);
+  background: color-mix(in srgb, var(--tone-surface) 42%, transparent);
   overflow: hidden;
 }
 .meta-card__head {
@@ -730,10 +743,10 @@
   gap: 5px;
   font: 10.5px var(--mono);
   font-variant-numeric: tabular-nums;
-  color: #2f6d3a;
+  color: var(--tone-success);
 }
 .tool-chip__diff b {
-  color: #a84432;
+  color: var(--tone-danger);
   font-weight: 500;
 }
 .todo-card {
@@ -761,7 +774,7 @@
   color: var(--accent);
 }
 .todo-card__item[data-status="completed"] .todo-card__mark {
-  color: #2f6d3a;
+  color: var(--tone-success);
 }
 .todo-card__item[data-status="completed"] .todo-card__text {
   color: var(--fg-faint);
@@ -773,8 +786,8 @@
 }
 .compaction {
   border-radius: 14px;
-  background: rgba(250, 243, 231, 0.55);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  background: color-mix(in srgb, var(--tone-surface) 55%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 80%, transparent);
   overflow: hidden;
 }
 .compaction > summary {
@@ -806,7 +819,7 @@
   flex: none;
   padding: 1px 7px;
   border-radius: 999px;
-  background: rgba(120, 80, 40, 0.07);
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
   color: var(--fg-faint);
   font-size: 10.5px;
   line-height: 16px;
@@ -816,8 +829,8 @@
   color: var(--accent-active);
 }
 .compaction__badge.is-failed {
-  background: rgba(181, 74, 56, 0.12);
-  color: #b54a38;
+  background: color-mix(in srgb, var(--tone-danger) 12%, transparent);
+  color: var(--tone-danger);
 }
 .compaction__reason {
   flex: none;
@@ -846,7 +859,7 @@
 }
 .compaction__body {
   padding: 0 12px 11px;
-  border-top: 1px solid rgba(120, 80, 40, 0.07);
+  border-top: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
   animation: compaction-body-in 0.18s ease-out;
 }
 @keyframes compaction-body-in {
@@ -871,7 +884,7 @@
 }
 .compaction__error {
   margin: 8px 0 0;
-  color: #b54a38;
+  color: var(--tone-danger);
   font-size: 11.8px;
   white-space: pre-wrap;
 }
@@ -906,6 +919,54 @@
     transform: translateY(-2px);
   }
 }
+.group-thought {
+  margin: 4px 0;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+/* 时间线内联“移到后台”提示行（对齐 TUI BackgroundMoveHint） */
+.background-hint-row {
+  display: flex;
+  justify-content: flex-start;
+  min-height: 24px;
+  padding: 2px 0;
+}
+.background-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.background-hint:hover {
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
+  color: var(--fg);
+}
+.background-hint__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.background-hint__key {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
+  color: var(--fg-faint);
+  font-family: inherit;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 @media (max-width: 720px) {
   .message__bubble {
     max-width: 92%;
@@ -919,3 +980,37 @@
     font-size: 20px;
   }
 }
+
+/* 暗色主题：消息气泡半透明毛玻璃 + 柔光描边，边界清晰又不过分突兀 */
+html[data-theme="dark"] .message__bubble {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--tone-white) 11%, transparent),
+    color-mix(in srgb, var(--tone-surface) 66%, transparent)
+  );
+  border: 1px solid color-mix(in srgb, var(--tone-brown) 14%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.24);
+  backdrop-filter: blur(18px) saturate(1.24);
+}
+html[data-theme="dark"] .message--user .message__bubble {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--tone-accent) 24%, transparent),
+    color-mix(in srgb, var(--tone-accent) 12%, transparent)
+  );
+  border-color: color-mix(in srgb, var(--tone-accent) 30%, transparent);
+}
+/* 暗色主题：assistant / shell 消息块容器用深色背景（否则沿用亮色近白值会发灰） */
+html[data-theme="dark"] .message--assistant,
+html[data-theme="dark"] .message--shell {
+  /* 背景贴近主区域底色，仅留极淡层次 */
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--tone-white) 4%, transparent),
+    color-mix(in srgb, var(--tone-surface) 16%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 4%, transparent),
+    0 12px 30px rgba(0, 0, 0, 0.24);
+}
+

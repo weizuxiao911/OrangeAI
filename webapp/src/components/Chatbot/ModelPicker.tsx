@@ -431,6 +431,7 @@ export const ModelPicker = (props: ModelPickerProps) => {
               {providerName(props.catalog, keyProvider() ?? "")}
             </span>
             <span class="grow" />
+            <button class="model-manage" onClick={() => void props.onReload()}>刷新</button>
           </header>
           <Show when={keyModels().length > 0}>
             <div class="model-modal__toolbar">
@@ -471,10 +472,7 @@ export const ModelPicker = (props: ModelPickerProps) => {
               <div class="model-state model-state--error">{props.catalog.error}</div>
             </Show>
             <Show when={props.catalog.status === "ready" && groups().length === 0}>
-              <div class="model-state">
-                没有匹配的模型
-                <button class="text-button" onClick={() => setView("manage")}>去模型管理</button>
-              </div>
+              <div class="model-state">没有匹配的模型</div>
             </Show>
             <For each={groups()}>
               {(group) => (
@@ -629,17 +627,11 @@ export const ModelPicker = (props: ModelPickerProps) => {
                         placeholder="粘贴授权码"
                         autocomplete="off"
                         spellcheck={false}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") void finishOAuth()
+                        }}
                       />
                     </label>
-                    <div class="key-actions">
-                      <button
-                        class="button button--primary"
-                        disabled={oauthBusy()}
-                        onClick={() => void finishOAuth()}
-                      >
-                        {oauthBusy() ? "完成中…" : "完成登录"}
-                      </button>
-                    </div>
                   </Show>
                 </Show>
                 <Show when={oauthError()}>
@@ -669,14 +661,6 @@ export const ModelPicker = (props: ModelPickerProps) => {
                 <Show when={keyError()}>
                   <p class="key-error">{keyError()}</p>
                 </Show>
-                <div class="key-actions">
-                  <button class="button button--ghost" onClick={() => setView(returnView())}>
-                    取消
-                  </button>
-                  <button class="button button--primary" disabled={saving()} onClick={() => void submitKey()}>
-                    {saving() ? "连接中…" : "继续"}
-                  </button>
-                </div>
               </Show>
               <Show when={!keyAvailable() && oauthMethods().length === 0}>
                 <p class="key-hint">
@@ -691,7 +675,6 @@ export const ModelPicker = (props: ModelPickerProps) => {
               <Show when={keyModels().length === 0}>
                 <div class="model-state">
                   {props.catalog.status === "loading" ? "正在加载模型…" : "该服务商暂无可用模型"}
-                  <button class="text-button" onClick={() => void props.onReload()}>刷新</button>
                 </div>
               </Show>
 
@@ -761,7 +744,6 @@ export const ModelPicker = (props: ModelPickerProps) => {
                 >
                   <span class="model-item__body">
                     <span class="model-item__name">default</span>
-                    <span class="model-item__desc">使用模型默认配置</span>
                   </span>
                 </button>
                 <For each={pendingModel()?.variants ?? []}>
@@ -792,6 +774,28 @@ export const ModelPicker = (props: ModelPickerProps) => {
             </div>
           </Show>
         </div>
+
+        <Show when={view() === "key"}>
+          <footer class="model-modal__footer">
+            <button class="button button--ghost" onClick={() => setView(returnView())}>
+              取消
+            </button>
+            <Show
+              when={oauthAttempt() && (oauthAttempt()!.mode === "code" || oauthAttempt()!.paste)}
+              fallback={
+                <Show when={keyAvailable()}>
+                  <button class="button button--primary" disabled={saving()} onClick={() => void submitKey()}>
+                    {saving() ? "连接中…" : "继续"}
+                  </button>
+                </Show>
+              }
+            >
+              <button class="button button--primary" disabled={oauthBusy()} onClick={() => void finishOAuth()}>
+                {oauthBusy() ? "完成中…" : "完成登录"}
+              </button>
+            </Show>
+          </footer>
+        </Show>
       </section>
     </div>
   )

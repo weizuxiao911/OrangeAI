@@ -74,8 +74,17 @@ export interface ChatProps {
   readonly messages: readonly SessionMessageInfo[]
   readonly sending: boolean
   readonly empty?: JSX.Element | undefined
+  /** 前台有可后台化工具时，在时间线显示“移到后台”提示行（对齐 TUI）。 */
+  readonly onBackground?: (() => void) | undefined
+  readonly hasBlockingTool?: boolean
   readonly onFork?: (messageID: string) => void
   readonly onRevert?: (messageID: string, restoreFiles: boolean) => void
+  /** 把某条消息的文本作为引用插入输入框草稿（hover 显示按钮）。 */
+  readonly onQuote?: (text: string) => void
+  /** 点击消息里的图片缩略图：用 lightbox 打开大图。 */
+  readonly onOpenImage?: ((src: string, name: string) => void) | undefined
+  /** 点击消息里的本地文件链接：在右侧工作区打开。 */
+  readonly onOpenFile?: ((absolutePath: string) => void) | undefined
 }
 
 const toolInput = (
@@ -357,6 +366,27 @@ const CopyButton = (props: { readonly text: string; readonly class?: string }) =
   )
 }
 
+/** 引用按钮：复用 copy-button 的 hover 显隐样式，点击把消息文本交给上层插入输入框。 */
+const QuoteButton = (props: { readonly text: string; readonly onQuote?: () => void }) => (
+  <button
+    type="button"
+    class="copy-button quote-button"
+    aria-label="引用为上下文"
+    title="引用为上下文"
+    disabled={props.text.length === 0}
+    onClick={(event) => {
+      event.stopPropagation()
+      props.onQuote?.()
+    }}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none">
+      {/* 双引号：引用语义，避免与回退箭头混淆 */}
+      <path d="M9.5 6.5c-2.2 0-3.8 1.7-3.8 3.9 0 .5.1 1 .3 1.4l2.2-.9c-.1-.3-.2-.6-.2-.9 0-.9.6-1.5 1.5-1.5v4.4c0 1.4-.9 2.4-2.2 2.4H6.2v2h1.1c2.5 0 4.3-1.7 4.3-4.2V6.5H9.5Z" fill="currentColor" />
+      <path d="M19 6.5c-2.2 0-3.8 1.7-3.8 3.9 0 .5.1 1 .3 1.4l2.2-.9c-.1-.3-.2-.6-.2-.9 0-.9.6-1.5 1.5-1.5v4.4c0 1.4-.9 2.4-2.2 2.4h-.6v2h1.1c2.5 0 4.3-1.7 4.3-4.2V6.5H19Z" fill="currentColor" />
+    </svg>
+  </button>
+)
+
 const formatDuration = (ms: number): string => {
   if (ms < 1000) return `${Math.round(ms)}ms`
   if (ms < 60_000) return `${(ms / 1000).toFixed(1)}秒`
@@ -366,9 +396,10 @@ const formatDuration = (ms: number): string => {
 }
 
 type AssistantPart = SessionMessageAssistant["content"][number]
+type ActivityGroup = "explore" | "work" | "thoughts"
 type PartBlock =
   | { readonly kind: "part"; readonly part: AssistantPart; readonly index: number }
-  | { readonly kind: "explore"; readonly parts: readonly SessionMessageAssistantTool[]; readonly index: number }
+  | { readonly kind: "group"; readonly group: ActivityGroup; readonly parts: readonly AssistantPart[]; readonly index: number }
 
 interface QuestionInfo {
   readonly question: string
@@ -516,32 +547,86 @@ const explorationLabel = (name: string): string => {
   }
 }
 
-const ExploreGroup = (props: { readonly parts: readonly SessionMessageAssistantTool[] }) => {
-  const summary = () => {
-    const counts = new Map<string, number>()
-    for (const part of props.parts) {
-      const label = explorationLabel(part.name)
-      counts.set(label, (counts.get(label) ?? 0) + 1)
-    }
-    return [...counts].map(([label, count]) => `${label} ${count}`).join(" · ")
+const workLabel = (name: string): string => {
+  switch (partName(name)) {
+    case "shell":
+    case "bash":
+      return "命令"
+    case "execute":
+      return "脚本"
+    case "edit":
+    case "write":
+    case "patch":
+    case "apply_patch":
+    case "applypatch":
+      return "编辑"
+    case "subagent":
+    case "task":
+      return "子任务"
+    case "webfetch":
+    case "websearch":
+      return "联网"
+    default:
+      return "工具"
   }
+}
+
+const asTool = (part: AssistantPart): SessionMessageAssistantTool | undefined =>
+  part.type === "tool" ? part : undefined
+const asThought = (part: AssistantPart): { readonly text: string } | undefined =>
+  part.type === "reasoning" ? part : undefined
+
+const ActivityGroupView = (props: {
+  readonly group: ActivityGroup
+  readonly parts: readonly AssistantPart[]
+}) => {
+  const label = () => groupLabel(props.group, props.parts)
   return (
     <details class="tool-card explore-card">
       <summary class="tool-chip">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 19h16M6 15l5-5 4 4 4-7" />
+          <Show when={props.group === "thoughts"} fallback={<path d="M4 19h16M6 15l5-5 4 4 4-7" />}>
+            <path d="M12 3a7 7 0 0 0-4 12.7V19h8v-3.3A7 7 0 0 0 12 3Z" />
+          </Show>
         </svg>
-        <span class="tool-chip__label">已探索</span>
-        <small>{summary()}</small>
+        <span class="tool-chip__label">{label().verb}</span>
+        <small>{label().detail}</small>
         <svg class="tool-card__chevron" viewBox="0 0 24 24" aria-hidden="true">
           <path d="m9 6 6 6-6 6" />
         </svg>
       </summary>
       <div class="tool-card__body explore-card__body">
-        <For each={props.parts}>{(part) => <AssistantTool tool={part} />}</For>
+        <For each={props.parts}>
+          {(part) => (
+            <>
+              <Show when={asTool(part)}>
+                {(tool) => <AssistantTool tool={tool()} />}
+              </Show>
+              <Show when={asThought(part)}>
+                {(thought) => <p class="group-thought">{thought().text}</p>}
+              </Show>
+            </>
+          )}
+        </For>
       </div>
     </details>
   )
+}
+
+/** 可折叠为“工作”的工具：执行命令、改文件、起子任务等（对齐 TUI toolRule 的 line/file/event）。 */
+const WORK_TOOLS = new Set([
+  "shell", "bash", "execute",
+  "edit", "write", "patch", "apply_patch", "applypatch",
+  "subagent", "task", "webfetch", "websearch",
+])
+
+const activityKind = (part: AssistantPart): ActivityGroup | undefined => {
+  if (part.type === "reasoning") return "thoughts"
+  if (part.type !== "tool") return undefined
+  const name = partName(part.name)
+  if (EXPLORATION_TOOLS.has(name)) return "explore"
+  if (WORK_TOOLS.has(name)) return "work"
+  return undefined
 }
 
 const groupParts = (parts: readonly AssistantPart[]): readonly PartBlock[] => {
@@ -549,17 +634,18 @@ const groupParts = (parts: readonly AssistantPart[]): readonly PartBlock[] => {
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index]
     if (part === undefined) continue
-    if (part.type === "tool" && EXPLORATION_TOOLS.has(partName(part.name))) {
-      const group: SessionMessageAssistantTool[] = [part]
+    const kind = activityKind(part)
+    if (kind !== undefined) {
+      const group: AssistantPart[] = [part]
       let cursor = index + 1
       while (cursor < parts.length) {
         const next = parts[cursor]
-        if (next === undefined || next.type !== "tool" || !EXPLORATION_TOOLS.has(partName(next.name))) break
+        if (next === undefined || activityKind(next) !== kind) break
         group.push(next)
         cursor += 1
       }
       if (group.length > 1) {
-        blocks.push({ kind: "explore", parts: group, index })
+        blocks.push({ kind: "group", group: kind, parts: group, index })
         index = cursor - 1
         continue
       }
@@ -569,10 +655,25 @@ const groupParts = (parts: readonly AssistantPart[]): readonly PartBlock[] => {
   return blocks
 }
 
+/** TUI 风格折叠标题：按主模式命名（编辑/运行/探索/思考）+ 计数。 */
+const groupLabel = (group: ActivityGroup, parts: readonly AssistantPart[]): { verb: string; detail: string } => {
+  if (group === "thoughts") return { verb: "思考过程", detail: `${parts.length} 段` }
+  const counts = new Map<string, number>()
+  for (const part of parts) {
+    if (part.type !== "tool") continue
+    const label = group === "explore" ? explorationLabel(part.name) : workLabel(part.name)
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+  }
+  const detail = [...counts].map(([label, count]) => `${label} ${count}`).join(" · ")
+  return { verb: group === "explore" ? "已探索" : "已工作", detail }
+}
+
 const PartView = (props: {
   readonly part: Accessor<AssistantPart>
   readonly streaming: Accessor<boolean>
   readonly cursor: Accessor<boolean>
+  readonly onOpenImage?: ((src: string, name: string) => void) | undefined
+  readonly onOpenFile?: ((absolutePath: string) => void) | undefined
 }) => {
   const text = () => {
     const value = props.part()
@@ -594,6 +695,8 @@ const PartView = (props: {
           text={text() ?? ""}
           streaming={props.streaming()}
           cursor={props.cursor()}
+          onOpenImage={props.onOpenImage}
+          onOpenFile={props.onOpenFile}
         />
       </Match>
       <Match when={reasoning() !== undefined}>
@@ -613,7 +716,12 @@ const PartView = (props: {
   )
 }
 
-const Assistant = (props: { readonly messages: readonly SessionMessageAssistant[] }) => {
+const Assistant = (props: {
+  readonly messages: readonly SessionMessageAssistant[]
+  readonly onQuote?: ((text: string) => void) | undefined
+  readonly onOpenImage?: ((src: string, name: string) => void) | undefined
+  readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+}) => {
   const parts = createMemo(() => props.messages.flatMap((message) => message.content))
   const blocks = createMemo(() => groupParts(parts()))
   const streaming = createMemo(() =>
@@ -642,12 +750,23 @@ const Assistant = (props: { readonly messages: readonly SessionMessageAssistant[
     )
     if (streaming()) return undefined
     const duration = Math.max(0, completedAt - created)
-    const output = props.messages.reduce((total, message) => {
-      const tokens = message.tokens
-      return total + (tokens?.output ?? 0) + (tokens?.reasoning ?? 0)
-    }, 0)
-    const streamMs = Math.max(0, completedAt - created)
-    const speed = output > 0 && streamMs > 0 ? output / (streamMs / 1000) : undefined
+    // 对齐 OpenCode TUI（@opencode/util/session-turn 的 tokensPerSecond）：
+    // tok/s = Σ(output+reasoning) / Σ(streamed - (firstToken ?? created))。
+    // 分母从首个 token 起算，不含首 token 延迟；step 缺 streamed 则整体不显示。
+    let output = 0
+    let streamMs = 0
+    let complete = true
+    for (const message of props.messages) {
+      output += (message.tokens?.output ?? 0) + (message.tokens?.reasoning ?? 0)
+      const streamed = message.time.streamed
+      if (streamed === undefined) {
+        complete = false
+        continue
+      }
+      const start = message.time.firstToken ?? message.time.created
+      streamMs += Math.max(0, streamed - start)
+    }
+    const speed = complete && output > 0 && streamMs > 0 ? output / (streamMs / 1000) : undefined
     return { duration, speed }
   }
 
@@ -665,9 +784,9 @@ const Assistant = (props: { readonly messages: readonly SessionMessageAssistant[
       <div class="assistant-flow">
         <Index each={blocks()}>
           {(block) => {
-            const explore = () => {
+            const group = () => {
               const value = block()
-              return value.kind === "explore" ? value : undefined
+              return value.kind === "group" ? value : undefined
             }
             const part = () => {
               const value = block()
@@ -679,7 +798,7 @@ const Assistant = (props: { readonly messages: readonly SessionMessageAssistant[
             }
             return (
               <Show
-                when={explore()}
+                when={group()}
                 fallback={
                   <Show when={part()}>
                     {(value) => (
@@ -687,12 +806,16 @@ const Assistant = (props: { readonly messages: readonly SessionMessageAssistant[
                         part={value}
                         streaming={streaming}
                         cursor={cursor}
+                        onOpenImage={props.onOpenImage}
+                        onOpenFile={props.onOpenFile}
                       />
                     )}
                   </Show>
                 }
               >
-                {(value) => <ExploreGroup parts={value().parts} />}
+                {(value) => (
+                  <ActivityGroupView group={value().group} parts={value().parts} />
+                )}
               </Show>
             )
           }}
@@ -705,11 +828,12 @@ const Assistant = (props: { readonly messages: readonly SessionMessageAssistant[
         <div class="message__meta">
           <Show when={text().length > 0}>
             <CopyButton text={text()} />
+            <QuoteButton text={text()} onQuote={() => props.onQuote?.(text())} />
           </Show>
           <span>{formatDuration(meta()!.duration)}</span>
           <Show when={meta()!.speed !== undefined}>
             <span>·</span>
-            <span>{meta()!.speed!.toFixed(1)} token/s</span>
+            <span>{meta()!.speed!.toFixed(1)} tok/s</span>
           </Show>
         </div>
       </Show>
@@ -812,6 +936,7 @@ const UserCard = (props: {
   readonly messages: readonly SessionMessageInfo[]
   readonly onFork?: ((messageID: string) => void) | undefined
   readonly onRevert?: ((messageID: string, restoreFiles: boolean) => void) | undefined
+  readonly onQuote?: ((text: string) => void) | undefined
 }) => {
   const [revertArmed, setRevertArmed] = createSignal(false)
   const [restoreFiles, setRestoreFiles] = createSignal(false)
@@ -872,13 +997,19 @@ const UserCard = (props: {
         <Show when={text().length > 0}>
           <div class="message__meta message__meta--user">
             <CopyButton text={text()} />
+            <QuoteButton text={text()} onQuote={() => props.onQuote?.(text())} />
             <Show when={props.onRevert && !props.message.id.startsWith("local-")}>
               <button
                 class="message__action"
                 classList={{ "message__action--danger": revertArmed() }}
+                aria-label="回退"
+                title="回退到这条提问"
                 onClick={() => setRevertArmed(!revertArmed())}
               >
-                回退
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none">
+                  <path d="M9 14 4 9l5-5" />
+                  <path d="M4 9h10a6 6 0 0 1 6 6v1" />
+                </svg>
               </button>
             </Show>
           </div>
@@ -1188,11 +1319,19 @@ export const Chat = (props: ChatProps) => {
                       messages={props.messages}
                       onFork={props.onFork}
                       onRevert={props.onRevert}
+                      onQuote={props.onQuote}
                     />
                   )}
                 </Match>
                 <Match when={assistant()}>
-                  {(value) => <Assistant messages={value().messages} />}
+                  {(value) => (
+                    <Assistant
+                      messages={value().messages}
+                      onQuote={props.onQuote}
+                      onOpenImage={props.onOpenImage}
+                      onOpenFile={props.onOpenFile}
+                    />
+                  )}
                 </Match>
                 <Match when={shell()}>
                   {(value) => <Shell message={value().message} />}
@@ -1228,6 +1367,14 @@ export const Chat = (props: ChatProps) => {
             )
           }}
         </Index>
+        <Show when={props.hasBlockingTool && props.onBackground}>
+          <div class="background-hint-row">
+            <button type="button" class="background-hint" onClick={() => props.onBackground?.()}>
+              <span class="background-hint__label">移到后台</span>
+              <kbd class="background-hint__key">⌘/Ctrl+B</kbd>
+            </button>
+          </div>
+        </Show>
         <Show when={props.sending && !blocks().some((block) => block.kind === "assistant")}>
           <article class="message message--assistant pending-assistant">
             <div class="message__bubble">

@@ -12,6 +12,33 @@
         "PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin; for v in $(ls -1 \"$HOME/.nvm/versions/node\" 2>/dev/null | sort -Vr); do d=\"$HOME/.nvm/versions/node/$v/bin\"; if [ -x \"$d/npx\" ]; then PATH=\"$d:$PATH\"; break; fi; done; for d in \"$HOME/.volta/bin\"; do [ -x \"$d/npx\" ] && PATH=\"$d:$PATH\"; done; exec npx -y @playwright/mcp@0.0.86"
       ],
       "enabled": true
+    },
+    "voice": {
+      "type": "local",
+      "command": [
+        "/bin/sh",
+        "-c",
+        "exec \"$HOME/.bun/bin/bun\" \"$HOME/Library/Application Support/橙子AI/.config/opencode/MCP/voice/server.mjs\""
+      ],
+      "enabled": true
+    },
+    "notify": {
+      "type": "local",
+      "command": [
+        "/bin/sh",
+        "-c",
+        "exec \"$HOME/.bun/bin/bun\" \"$HOME/Library/Application Support/橙子AI/.config/opencode/MCP/notify/server.mjs\""
+      ],
+      "enabled": true
+    },
+    "image": {
+      "type": "local",
+      "command": [
+        "/bin/sh",
+        "-c",
+        "exec \"$HOME/.bun/bin/bun\" \"$HOME/Library/Application Support/橙子AI/.config/opencode/MCP/image/server.mjs\""
+      ],
+      "enabled": true
     }
   },
   "compaction": {

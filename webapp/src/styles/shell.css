@@ -63,8 +63,8 @@
 .app--workbench .topbar {
   padding: 0 16px 0 20px;
   gap: 10px;
-  border-bottom: 1px solid rgba(120, 80, 40, 0.07);
-  background: rgba(255, 252, 247, 0.42);
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
+  background: color-mix(in srgb, var(--tone-surface) 42%, transparent);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
 }
@@ -81,6 +81,60 @@
   gap: 4px;
   flex: none;
 }
+.topbar__info {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tone-white) 56%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 78%, transparent);
+  color: var(--fg-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
+}
+.topbar__info:hover {
+  background: color-mix(in srgb, var(--tone-white) 86%, transparent);
+  color: var(--fg);
+}
+.topbar__info svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.topbar__info-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--fg-faint);
+  opacity: 0.6;
+}
+.topbar__info--status.is-live {
+  background: color-mix(in srgb, var(--tone-surface) 82%, transparent);
+  color: var(--accent-active);
+}
+.topbar__info--status.is-live .topbar__info-dot {
+  background: var(--accent);
+  opacity: 1;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 13%, transparent);
+  animation: session-view-pulse 1.4s ease-in-out infinite;
+}
+.topbar__info-time {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
 .topbar__task-new {
   display: inline-flex;
   align-items: center;
@@ -97,7 +151,7 @@
     color 0.14s ease;
 }
 .topbar__task-new:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 .topbar__task-new svg {
@@ -121,11 +175,11 @@
     color 0.14s ease;
 }
 .topbar__workbench-toggle:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 .topbar__workbench-toggle.is-active {
-  background: rgba(224, 119, 30, 0.12);
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
   color: var(--accent-active);
 }
 .topbar__workbench-toggle svg {
@@ -140,7 +194,7 @@
 .topbar__divider {
   width: 1px;
   height: 18px;
-  background: rgba(120, 80, 40, 0.12);
+  background: color-mix(in srgb, var(--tone-brown) 12%, transparent);
 }
 
 .shell {
@@ -224,7 +278,7 @@
   transition: background 0.14s ease, color 0.14s ease;
 }
 .sidebar__action:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 .sidebar__action svg {
@@ -246,7 +300,7 @@
   transition: background 0.14s ease, color 0.14s ease;
 }
 .topbar__sidebar-toggle:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 .topbar__sidebar-toggle svg {
@@ -274,6 +328,31 @@
   font-size: 14px;
   font-weight: 650;
 }
+.topbar__title.is-editable {
+  cursor: text;
+  border-radius: 6px;
+  padding: 1px 4px;
+  margin-left: -4px;
+  transition: background 0.14s ease;
+}
+.topbar__title.is-editable:hover {
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
+}
+.topbar__title-input {
+  min-width: 0;
+  width: 180px;
+  max-width: 40vw;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  outline: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tone-white) 82%, transparent);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--tone-ink) 8%, transparent);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 650;
+}
 .topbar__title-wrap {
   flex: 0 1 auto;
   display: flex;
@@ -289,7 +368,7 @@
   flex: none;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(224, 119, 30, 0.13);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 13%, transparent);
 }
 
 .app--workbench .topbar__dot {
@@ -303,7 +382,7 @@
   font-size: 11.5px;
 }
 .topbar__link:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 @keyframes app-enter {
@@ -364,7 +443,7 @@
   color: var(--fg-faint);
   padding: 2px 6px;
   border-radius: 999px;
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   transition:
     color 0.14s ease,
     background 0.14s ease;
@@ -375,7 +454,7 @@
 }
 
 .brand-version.has-update {
-  color: #b9560a;
+  color: var(--tone-accent);
   background: rgba(240, 160, 60, 0.16);
   font-weight: 650;
 }
@@ -396,7 +475,7 @@
   transition: background 0.14s ease, color 0.14s ease;
 }
 .new-session:hover {
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 .new-session svg {
@@ -461,7 +540,7 @@
 }
 .config-chat__back:hover {
   color: var(--accent-active);
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
 }
 .config-chat__back svg {
   width: 14px;
@@ -493,17 +572,17 @@
   display: grid;
   place-items: center;
   color: var(--fg-muted);
-  background: rgba(255, 253, 250, 0.92);
+  background: color-mix(in srgb, var(--tone-surface) 92%, transparent);
   box-shadow:
-    0 0 0 1px rgba(120, 80, 40, 0.1),
-    0 6px 18px rgba(90, 55, 20, 0.14);
+    0 0 0 1px color-mix(in srgb, var(--tone-brown) 10%, transparent),
+    0 6px 18px color-mix(in srgb, var(--tone-ink) 14%, transparent);
   -webkit-backdrop-filter: blur(12px) saturate(1.2);
   backdrop-filter: blur(12px) saturate(1.2);
   animation: jump-latest-in 0.16s ease-out both;
 }
 .jump-latest:hover {
   color: var(--accent-active);
-  background: rgba(255, 250, 244, 0.98);
+  background: color-mix(in srgb, var(--tone-surface) 98%, transparent);
 }
 .jump-latest svg {
   width: 15px;
@@ -548,10 +627,10 @@
   font-size: 13px;
   font-weight: 550;
   box-shadow:
-    0 18px 40px -18px rgba(90, 55, 20, 0.28),
-    0 4px 12px -6px rgba(90, 55, 20, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+    0 18px 40px -18px color-mix(in srgb, var(--tone-ink) 28%, transparent),
+    0 4px 12px -6px color-mix(in srgb, var(--tone-ink) 10%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 95%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--tone-white) 40%, transparent);
   transform: translateX(-50%);
   animation: toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -572,7 +651,7 @@
   margin-top: 7px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(224, 119, 30, 0.16);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 16%, transparent);
 }
 .toast__text {
   flex: 1;
@@ -593,11 +672,11 @@
   place-items: center;
   border-radius: 8px;
   color: var(--fg-muted);
-  background: rgba(255, 255, 255, 0.42);
+  background: color-mix(in srgb, var(--tone-white) 42%, transparent);
   transition: background 140ms ease, color 140ms ease;
 }
 .toast__copy:hover {
-  background: rgba(224, 119, 30, 0.12);
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
   color: var(--accent-active);
 }
 .toast__copy svg {
@@ -624,6 +703,10 @@
   .topbar {
     padding: 0 16px;
   }
+  /* 窄窗口先隐藏用量徽标，状态徽标保留 */
+  .topbar__info--usage {
+    display: none;
+  }
   .chat-scroll {
     padding: 22px 18px 56px;
   }
@@ -642,7 +725,7 @@
     width: 100%;
     min-width: 0;
     border-left: 0;
-    border-top: 1px solid rgba(120, 80, 40, 0.08);
+    border-top: 1px solid color-mix(in srgb, var(--tone-brown) 8%, transparent);
   }
   .app__splitter {
     display: none;
@@ -653,6 +736,10 @@
   .topbar {
     padding: 0 12px;
     gap: 8px;
+  }
+  /* 更窄时全部信息徽标隐藏，标题区优先 */
+  .topbar__info {
+    display: none;
   }
   .topbar .new-session > span {
     display: none;
@@ -712,8 +799,8 @@
   inset: -18%;
   pointer-events: none;
   background:
-    radial-gradient(34% 30% at 30% 28%, rgba(255, 253, 247, 0.34), transparent 72%),
-    radial-gradient(30% 26% at 68% 34%, rgba(255, 236, 214, 0.26), transparent 74%),
+    radial-gradient(34% 30% at 30% 28%, color-mix(in srgb, var(--tone-surface) 34%, transparent), transparent 72%),
+    radial-gradient(30% 26% at 68% 34%, color-mix(in srgb, var(--tone-surface) 26%, transparent), transparent 74%),
     radial-gradient(38% 32% at 52% 74%, rgba(246, 222, 194, 0.16), transparent 76%);
   filter: blur(30px);
   opacity: 0.42;
@@ -722,9 +809,9 @@
 }
 .boot__mist--b {
   background:
-    radial-gradient(30% 26% at 62% 18%, rgba(255, 255, 255, 0.28), transparent 72%),
-    radial-gradient(34% 30% at 34% 66%, rgba(255, 226, 194, 0.2), transparent 74%),
-    radial-gradient(28% 24% at 78% 78%, rgba(255, 244, 230, 0.16), transparent 76%);
+    radial-gradient(30% 26% at 62% 18%, color-mix(in srgb, var(--tone-white) 28%, transparent), transparent 72%),
+    radial-gradient(34% 30% at 34% 66%, color-mix(in srgb, var(--tone-accent) 20%, transparent), transparent 74%),
+    radial-gradient(28% 24% at 78% 78%, color-mix(in srgb, var(--tone-surface) 16%, transparent), transparent 76%);
   animation: boot-mist-b 34s ease-in-out infinite alternate;
   opacity: 0.34;
 }
@@ -746,9 +833,9 @@
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: radial-gradient(circle,
-    rgba(255, 255, 255, 0.3) 0%,
-    rgba(255, 245, 230, 0.14) 42%,
-    rgba(255, 240, 220, 0) 70%);
+    color-mix(in srgb, var(--tone-white) 30%, transparent) 0%,
+    color-mix(in srgb, var(--tone-surface) 14%, transparent) 42%,
+    color-mix(in srgb, var(--tone-surface) 0%, transparent) 70%);
   filter: blur(12px);
   animation: boot-glow 7.5s ease-in-out infinite;
   pointer-events: none;
@@ -791,7 +878,7 @@
   width: 160px;
   height: 1.5px;
   border-radius: 1px;
-  background: rgba(120, 80, 40, 0.2);
+  background: color-mix(in srgb, var(--tone-brown) 20%, transparent);
   overflow: hidden;
   transition: opacity 280ms ease, transform 280ms ease;
 }
@@ -838,7 +925,7 @@
   50% { opacity: 1; transform: translateY(-2px); }
 }
 .boot.is-ready .boot__track { opacity: 0; transform: scaleX(0.65); }
-.boot.is-ready .boot__label { color: #b45d00; }
+.boot.is-ready .boot__label { color: var(--tone-accent); }
 .boot.is-ready .boot__dots { opacity: 0; }
 .boot.is-leaving .boot__status {
   opacity: 0;
@@ -867,7 +954,7 @@
   flex: none;
   padding: 3px;
   border-radius: 10px;
-  background: rgba(120, 80, 40, 0.06);
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
 }
 
 .topbar__config-tab-pill {
@@ -877,10 +964,10 @@
   left: 3px;
   width: calc(25% - 3px);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.95);
+  background: color-mix(in srgb, var(--tone-white) 95%, transparent);
   box-shadow:
-    0 1px 3px rgba(90, 55, 20, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 1px 3px color-mix(in srgb, var(--tone-ink) 10%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 90%, transparent);
   transform: translateX(calc(var(--tab-index, 0) * 100%));
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
@@ -912,4 +999,25 @@
   .topbar__config-tab-pill {
     transition: none;
   }
+}
+
+/* 暗色主题：保留右上角的丝带光晕装饰，用调暗+羽化的暗色版 SVG，贴近背景色不突兀 */
+html[data-theme="dark"] .app__main {
+  background:
+    url("/assets/app-aurora-dark.svg") no-repeat right top / 52% auto,
+    #1a1613;
+}
+html[data-theme="dark"] .app--workbench .app__main {
+  background:
+    url("/assets/app-aurora-dark.svg") no-repeat right top / 76% auto,
+    #1a1613;
+}
+/* 侧栏比主区域更深一档，形成清晰的区块色差 */
+html[data-theme="dark"] .sidebar {
+  background-image:
+    radial-gradient(70% 26% at 0% 0%, color-mix(in srgb, var(--tone-white) 28%, transparent), transparent 74%),
+    linear-gradient(180deg, #171411 0%, #15120f 60%, #13100d 100%);
+}
+html[data-theme="dark"] .sidebar__silk {
+  background: url("/assets/sidebar-silk-dark.svg") no-repeat left bottom / 100% 225px;
 }

@@ -1,0 +1,6 @@
+{
+  "/panel/capabilities": "panels/capabilities.mdx",
+  "/panel/tasks": "panels/tasks.mdx",
+  "/panel/workbench": "panels/workbench.mdx",
+  "/workbench/task-center": "workbenches/task-center.json"
+}
