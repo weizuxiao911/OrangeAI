@@ -1,8 +1,10 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "model": "opencode-go/deepseek-v4.1-flash",
-  "default_agent": "AI助手",
-  "plugins": ["./plugins/ui-commands"],
+  "default_agent": "橙子助理",
+  "plugins": [
+    "./plugins/ui-commands"
+  ],
   "mcp": {
     "playwright": {
       "type": "local",

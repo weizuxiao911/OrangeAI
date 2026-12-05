@@ -56,7 +56,7 @@ agent: contract-review
 3. webapp 面板、侧栏等静态资源放在 `webapp/public/presets/`；应用级 MDX 放在 `config/apps/`。
 4. 开发环境 `config.directory` 直接指向本目录，修改即时生效。
 5. 打包时复制到 `~/Library/Application Support/橙子AI/.config/opencode/`。
-6. 默认专家由 `opencode.json` 的 `default_agent` 指定；当前默认是 `AI助手`。
+6. 默认专家由 `opencode.json` 的 `default_agent` 指定；当前默认是 `橙子助理`。
 7. `build` 与 `plan` 已在 `opencode.json` 中禁用。
 8. 付费与防复制机制暂不实现；当前按 OpenCode 原生明文文件交付。
 9. 技能的目录名用短英文 ID；`SKILL.md` 的 `name` 是用户可见名称，必须用普通人能理解的中文，不暴露内部模块名或技术缩写。
@@ -99,7 +99,7 @@ asset_register tts /path/to/tts
 ```mdx
 export const conf = {
   groups: [
-    { id: "coding", label: "编程开发", agents: ["AI助手"] },
+    { id: "coding", label: "编程开发", agents: ["橙子助理"] },
     { id: "video", label: "视频创作", agents: [] },
   ],
 }

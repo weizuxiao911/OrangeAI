@@ -96,13 +96,13 @@ const CONFIG_SECTION_LABEL: Record<ConfigSection, string> = {
 }
 /** 内置用途的 agent（SDK 自带 + 应用预置），不给用户在「召唤专家」里选择：
  *  - SDK 自带：general/explore/compaction/title/summary/build/plan
- *  - 应用预置：AI助手（默认兜底）、任务管理/任务执行（定时任务）、配置管理（配置入口）
+ *  - 应用预置：橙子助理（默认兜底）、任务管理/任务执行（定时任务）、配置管理（配置入口）
  * 这些通过各自的功能入口使用，不作为可召唤的业务专家。 */
 const SDK_BUILTIN_AGENTS = new Set([
   "general", "explore", "compaction", "title", "summary", "build", "plan",
 ])
 
-const AGENT_ORDER = ["AI助手", "任务管理", "配置管理", "任务执行"]
+const AGENT_ORDER = ["橙子助理", "任务管理", "配置管理", "任务执行"]
 const agentRank = (id: string): number => {
   const index = AGENT_ORDER.indexOf(id)
   return index === -1 ? AGENT_ORDER.length : index
@@ -1374,7 +1374,7 @@ export const Chatbot = (props: ChatbotProps) => {
         (agent) => agent.mode === "primary" || agent.mode === "all",
       )
       const current = selectedAgent()
-      // 默认专家是「AI助手」：配置/任务专家只属于各自入口，不能残留在普通对话里。
+      // 默认专家是「橙子助理」：配置/任务专家只属于各自入口，不能残留在普通对话里。
       if (!current || !mapped.some((agent) => agent.id === current.id)) {
         const fallback = mapped.find((agent) => agent.id === DEFAULT_AGENT.id) ?? DEFAULT_AGENT
         setSelectedAgent(fallback)
@@ -1723,7 +1723,7 @@ export const Chatbot = (props: ChatbotProps) => {
     else newSession()
   }
 
-  const DEFAULT_AGENT: AgentChoice = { id: "AI助手", name: "AI助手", mode: "primary" }
+  const DEFAULT_AGENT: AgentChoice = { id: "橙子助理", name: "橙子助理", mode: "primary" }
   const defaultAgent = (): AgentChoice =>
     agents().find((item) => item.id === DEFAULT_AGENT.id) ?? DEFAULT_AGENT
 
@@ -5062,7 +5062,7 @@ export const Chatbot = (props: ChatbotProps) => {
           context={{
             sessionID: session()?.id ?? "—",
             title: session()?.title ?? "新会话",
-            agent: selectedAgent()?.name ?? "AI助手",
+            agent: selectedAgent()?.name ?? "橙子助理",
             model: selected() ? modelName(selected()!) : "默认模型",
             running: sending(),
             elapsed: elapsedLabel(),

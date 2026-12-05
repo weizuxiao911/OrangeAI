@@ -734,7 +734,7 @@ const Assistant = (props: {
     })
     return index
   })
-  const agent = () => props.messages.find((message) => message.agent)?.agent ?? "AI助手"
+  const agent = () => props.messages.find((message) => message.agent)?.agent ?? "橙子助理"
   const model = () => props.messages.find((message) => message.model)?.model.id ?? ""
   const text = () =>
     parts()

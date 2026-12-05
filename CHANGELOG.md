@@ -7,6 +7,8 @@
 
 本地生图 MCP（DreamLite-mobile）、系统通知/语音独立 MCP、定时任务默认提醒、presets 走 fs.read、AGENTS 两原则（不设门禁/用户决策）、吉祥物 display 规则与素材修复、引用/回退图标调整等。
 
+- 默认专家「AI助手」更名为「橙子助理」：源码 agent 文件、opencode.json 的 default_agent、AGENTS/README 引用、webapp 的 AGENT_ORDER/DEFAULT_AGENT/兜底名全部同步。
+
 ## 2026-12-05（dev 分支，未提交）
 
 ### 新增本地生图 MCP（端侧小模型 DreamLite-mobile）
