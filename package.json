@@ -1,6 +1,6 @@
 {
   "name": "chengzi-ai",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "Embedded OpenCode host and web workbench, organized as Bun workspaces.",
