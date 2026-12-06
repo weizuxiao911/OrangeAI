@@ -2665,6 +2665,10 @@ export const Chatbot = (props: ChatbotProps) => {
     void reportInteraction({ kind: "prompt", sessionID: session()?.id ?? null, length: text.length }).catch(
       () => undefined,
     )
+    // 必须先取附件快照：ensureSession 新建会话时会清空 composer 的附件（草稿转移到本条消息），
+    // 若在其后再读 attachments() 会得到空数组，导致首条消息只留下 [Image N] 文本、图片丢失。
+    const attached = attachments()
+
     const busy = sending()
     const current = busy ? session() : await ensureSession(text, model).catch((error) => {
       finishRun()
@@ -2673,7 +2677,6 @@ export const Chatbot = (props: ChatbotProps) => {
     })
     if (!current) return
 
-    const attached = attachments()
     const files = attached.map((file) => ({
       uri: file.uri,
       name: file.name,

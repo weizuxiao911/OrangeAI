@@ -17,6 +17,7 @@
 
 - 生图 MCP 新增 `image_control`（Z-Image-Turbo + ControlNet Union）：按参考图 canny/hed/depth/pose/mlsd 控制轮廓生成，`-q 8`、`--low-ram`，峰值约 12GB、8 步约 33 秒。实测 canny 用不透明参考图能严格跟随轮廓（透明底小图效果差，需不透明清晰参考图）。首次下载约 50GB（Turbo 44G + ControlNet 6.3G）。
 - 恢复视频创作体系（原 WIP 存于 stash）：主专家「视频创作专家」+ 8 个子专家（选题策划/编剧/导演/制片/配音师/渲染师/合成师/质检员），7 个技能（视频制作管线为唯一执行管线，含风格抽取/脚本分镜/画面渲染/合成交付/交付自检/素材地图），`design/video-delivery/design.md` 设计文档。仓库 config 与运行时配置根均已同步；`/api/agent` 18 个、`/api/skill` 12 个。
+- 修复首条消息附件丢失：`ensureSession` 新建会话时清空 composer 附件，而发送逻辑在其后才读 `attachments()`，导致首条消息只落 `[Image N]` 文本、图片不落库。改为先取附件快照再建会话；气泡展示时整行剔除 `[Image N]/[File N]` 占位符（缩略图表达即可），复制/引用用净化文本。Playwright 实测新会话贴图发送：气泡图片 naturalWidth 200、库中 `files` 含 base64。
 - 生图 MCP 自包含：权重缓存与 CLI 路径由 MCP 自己钉到应用数据根（`HF_HOME` / `XDG_DATA_HOME` 缺省也不受影响），任何会话调用都命中同一份缓存、不会重复下载 50GB；`image_status` 覆盖 DreamLite / Z-Image / ControlNet 三个仓库并报告就绪状态。干净环境实测：8 步控图 44.8s 命中缓存、无下载。
 - 修复 toast 垂直居中：`.toast` align-items 由 flex-start 改 center，去圆点 margin-top。
 - 源码进程 34100 与安装应用 34096 的 webapp/dist、agents 配置同步一致。

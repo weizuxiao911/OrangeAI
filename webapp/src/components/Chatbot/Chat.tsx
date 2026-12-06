@@ -1056,12 +1056,31 @@ const UserCard = (props: {
     }
     return count
   }
+  // 附件占位符（[Image N]/[File N]）是给模型定位用的，气泡里由缩略图表达，
+  // 展示时整行剔除，避免出现「一串占位符 + 缩略图」的冗余。
+  const displayText = (): string => {
+    const raw = text()
+    if (files().length === 0) return raw
+    const tokens = new Set(
+      files().map((file) =>
+        (file.mime ?? "").startsWith("image/")
+          ? `[Image ${ordinal(file, true)}]`
+          : `[File ${ordinal(file, false)}]`,
+      ),
+    )
+    return raw
+      .split("\n")
+      .filter((line) => !tokens.has(line.trim()))
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+  }
   return (
     <article class="message message--user">
       <div class="message__stack">
         <div class="message__bubble">
-          <Show when={text().length > 0}>
-            <div class="message__user-text">{text()}</div>
+          <Show when={displayText().length > 0}>
+            <div class="message__user-text">{displayText()}</div>
           </Show>
           <Show when={files().length > 0}>
             <div class="message__files">
@@ -1092,10 +1111,10 @@ const UserCard = (props: {
             </div>
           </Show>
         </div>
-        <Show when={text().length > 0}>
+        <Show when={displayText().length > 0}>
           <div class="message__meta message__meta--user">
-            <CopyButton text={text()} />
-            <QuoteButton text={text()} onQuote={() => props.onQuote?.(text())} />
+            <CopyButton text={displayText()} />
+            <QuoteButton text={displayText()} onQuote={() => props.onQuote?.(displayText())} />
             <Show when={props.onRevert && !props.message.id.startsWith("local-")}>
               <button
                 class="message__action"
