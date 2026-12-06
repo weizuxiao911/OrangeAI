@@ -108,31 +108,73 @@
   color: var(--fg-muted);
 }
 
-/* 项目列表 */
+/* 项目列表：封面卡 */
 .vstudio__list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
-  padding: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
+  gap: 14px;
+  padding: 18px;
   overflow: auto;
+  align-content: start;
 }
 .vcard {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  align-items: flex-start;
-  padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
   background: var(--surface);
   color: var(--fg);
   cursor: pointer;
   text-align: left;
+  overflow: hidden;
+  padding: 0;
 }
 .vcard:hover {
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
-.vcard__dir {
+.vcard__cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  background: #0b0908;
+  overflow: hidden;
+}
+.vcard__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.vcard__cover-ph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%);
+}
+.vcard__duration {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+}
+.vcard__body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 13px 13px;
+}
+.vcard__title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vcard__meta {
   font-size: 11px;
   color: var(--fg-faint);
 }
@@ -146,38 +188,39 @@
   min-height: 0;
 }
 
-/* tab 栏（与工作区头部同体量） */
-.vstudio__tabs {
+/* 顶栏中部的胶囊切换 */
+.vstudio__seg {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 54px;
-  padding: 0 16px 0 20px;
-  border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
-  background: color-mix(in srgb, var(--surface) 70%, transparent);
-  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
 }
-.vstudio__tabs button {
-  height: 30px;
-  padding: 0 14px;
-  border-radius: 9px;
-  border: 1px solid transparent;
+.vstudio__seg button {
+  height: 26px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 999px;
   background: transparent;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: pointer;
 }
-.vstudio__tabs button.is-active {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  color: var(--fg);
+.vstudio__seg button.is-active {
+  background: var(--accent);
+  color: #fff;
   font-weight: 600;
 }
-.vstudio__fold {
-  font-size: 11px;
-  color: var(--fg-faint);
-  padding-right: 4px;
+.vstudio__actions {
+  flex: 1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
+
 
 /* 内容区：显式网格区域 */
 .vstudio__content {
@@ -415,8 +458,9 @@
 .vviewer__bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
+  gap: 9px;
+  padding: 6px 12px;
+  flex-wrap: wrap;
   border-top: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
   background: var(--surface);
   flex: none;
@@ -555,9 +599,9 @@
 /* ---------- 底部时间轴 ---------- */
 .vtimeline {
   flex: none;
-  height: clamp(176px, 30vh, 290px);
+  height: auto;
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
+  grid-template-columns: 58px minmax(0, 1fr);
   border-top: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
   background: var(--surface);
 }
@@ -710,7 +754,7 @@
 .vtimeline__playhead {
   position: absolute;
   top: 0;
-  bottom: 8px;
+  bottom: 0;
   width: 2px;
   background: #e05a2b;
   pointer-events: none;
@@ -800,4 +844,213 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+
+/* 播放控制条：与系统其他面板同一套底色与控件（不透明表面，不出现灰带） */
+.vviewer__bar {
+  display: flex !important;
+  align-items: center !important;
+  gap: 14px !important;
+  min-height: 42px !important;
+  padding: 6px 14px !important;
+  flex-wrap: nowrap !important;
+  background: var(--bg) !important;
+  border-top: 1px solid color-mix(in srgb, var(--fg) 10%, transparent) !important;
+}
+.vbar__group { gap: 10px !important; }
+.vbar__sep {
+  width: 1px;
+  height: 18px;
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.vstage__play {
+  width: 28px !important;
+  height: 28px !important;
+  background: var(--accent) !important;
+  color: #fff !important;
+}
+.vstage__time {
+  font-family: var(--mono, ui-monospace, monospace) !important;
+  font-size: 12px !important;
+  font-weight: 600;
+  color: var(--fg) !important;
+  letter-spacing: 0.02em;
+}
+.vstage__chip {
+  font-size: 11px !important;
+  color: var(--fg-muted) !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+}
+.vstage__chip::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+.vstage__meta {
+  font-size: 10px !important;
+  color: var(--fg-faint) !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vbar__actions button {
+  height: 26px !important;
+  padding: 0 10px !important;
+  font-size: 11px !important;
+  border-radius: 8px !important;
+}
+
+/* 预览右上角浮动工具（替代原来挤在底栏的两个按钮） */
+.vstage__tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+  z-index: 2;
+}
+.vstage__tools button {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+  background: color-mix(in srgb, var(--surface-strong) 88%, transparent);
+  color: var(--fg-muted);
+  font-size: 10px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+.vstage__tools button:hover {
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* 补齐：轨道标签 / 轨道色 / 列表页 / 场景信息 */
+.vstudio--list {
+  height: 100%;
+}
+.vtimeline__rulerpad {
+  height: 24px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.vtl-chip {
+  width: 100%;
+  height: 38px;
+  margin-bottom: 6px;
+  box-sizing: border-box;
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 6%, transparent);
+  background: transparent;
+  color: var(--fg-faint);
+  font-size: 10px;
+  cursor: pointer;
+}
+.vtl-chip:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.vtrack--video .vclip--scene,
+.vclip--scene {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+.vclip--audio {
+  background: color-mix(in srgb, #5b8def 26%, transparent);
+  border-color: color-mix(in srgb, #5b8def 40%, transparent);
+  padding: 0;
+}
+.vclip--subtitle {
+  background: color-mix(in srgb, #7f6ad8 22%, transparent);
+  border-color: color-mix(in srgb, #7f6ad8 34%, transparent);
+  font-size: 10px;
+}
+.vclip--music {
+  background: color-mix(in srgb, #2f9e7a 24%, transparent);
+  border-color: color-mix(in srgb, #2f9e7a 38%, transparent);
+  font-size: 10px;
+}
+.vbar__scene {
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* 空间利用：收紧列表/控制条/预览留白，把宽度让给画面 */
+.vstudio__content {
+  grid-template-columns: 200px minmax(0, 1fr) !important;
+}
+.vstudio__content.vstudio__content--deliver {
+  grid-template-columns: 200px minmax(0, 1fr) 216px !important;
+}
+.vside__body {
+  padding: 4px 6px 8px !important;
+}
+.vviewer__stage {
+  padding: 8px !important;
+}
+.vviewer__bar {
+  min-height: 34px !important;
+  padding: 4px 12px !important;
+}
+.vtimeline .vtrack:last-child {
+  margin-bottom: 0 !important;
+}
+
+/* 控制条固定紧凑高度，避免被子项撑高 */
+.vviewer__bar {
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 12px !important;
+  overflow: hidden;
+}
+.vviewer__bar > * {
+  height: 28px !important;
+  flex: none;
+}
+.vstage__play {
+  width: 26px !important;
+  height: 26px !important;
+}
+.vstage__time {
+  line-height: 26px !important;
+}
+.vbar__group {
+  height: 28px !important;
+}
+
+/* 控制条高度保持紧凑，但不要裁掉时间码 */
+.vviewer__bar {
+  overflow: visible !important;
+}
+.vbar__group {
+  flex: 0 0 auto !important;
+  white-space: nowrap;
+}
+.vstage__time {
+  display: inline-block !important;
+}
+
+/* 时间码必须可见：取消 Older block 的 overflow:hidden */
+.vviewer__bar {
+  overflow: visible !important;
+}
+
+/* 预览区与工作区一致：媒体铺满可用区域，等比 contain */
+.vviewer__stage video,
+.vviewer__stage img {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #111;
+}
+.vviewer__stage audio {
+  width: min(520px, 100%);
 }

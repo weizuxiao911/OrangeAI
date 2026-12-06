@@ -236,52 +236,122 @@ const stageStatusOf = (project: Project | null, stage: string): "done" | "runnin
   project ? stageStatus(project, stage) : "pending"
 
 const VideoList = (props: { readonly onOpen: (sessionID: string) => void }) => {
-  const [items, setItems] = createSignal<readonly { id: string; title: string; directory: string }[]>([])
+  type Item = {
+    id: string
+    directory: string
+    title: string
+    duration: number
+    clips: number
+    cover: string | null
+    updated: number
+  }
+  const [items, setItems] = createSignal<readonly Item[]>([])
   const [loading, setLoading] = createSignal(true)
 
-  onMount(() => {
-    void (async () => {
+  const load = async (): Promise<void> => {
       try {
-        const response = await fetch("/api/session?limit=60&order=desc")
+        const response = await fetch("/api/session?limit=80&order=desc")
         const payload = (await response.json()) as {
-          data?: readonly { id: string; title?: string; location?: { directory?: string } }[]
+          data?: readonly {
+            id: string
+            title?: string
+            time?: { updated?: number }
+            location?: { directory?: string }
+          }[]
         }
-        const probes = (payload.data ?? [])
-          .filter((session) => Boolean(session.location?.directory))
-          .map((session) => async () => {
-            const directory = session.location!.directory!
-            const raw = await readText(directory, ".video/script.json")
-            if (raw === null) return undefined
-            const script = parseJSON<Script>(raw)
-            return { id: session.id, title: script?.title || session.title || "未命名视频", directory }
-          })
-        const found: { id: string; title: string; directory: string }[] = []
-        for (let index = 0; index < probes.length; index += 8) {
-          const batch = await Promise.all(probes.slice(index, index + 8).map((run) => run()))
-          for (const item of batch) if (item) found.push(item)
+        const sessions = (payload.data ?? []).filter((session) => Boolean(session.location?.directory))
+        const found: Item[] = []
+        const seen = new Set<string>()
+
+        for (let index = 0; index < sessions.length; index += 6) {
+          const batch = await Promise.all(
+            sessions.slice(index, index + 6).map(async (session) => {
+              const directory = session.location!.directory!
+              const [scriptRaw, timelineRaw, dist, frames] = await Promise.all([
+                readText(directory, ".video/script.json"),
+                readText(directory, ".video/build/timeline.json").then(
+                  (value) => value ?? readText(directory, ".video/timeline.json"),
+                ),
+                listDir(directory, ".video/dist"),
+                listDir(directory, ".video/frames"),
+              ])
+              if (scriptRaw === null && timelineRaw === null) return undefined
+              const script = parseJSON<Script>(scriptRaw)
+              const timeline = parseJSON<Timeline>(timelineRaw)
+              const files = dist.filter((entry) => entry.type === "file")
+              const coverFile = files.find((entry) => /\.(png|jpe?g)$/i.test(entry.name))
+              return {
+                id: session.id,
+                directory,
+                title: script?.title || session.title || "未命名视频",
+                duration: timeline?.total ?? 0,
+                clips: files.length,
+                // 没有封面图时用首帧当封面
+                cover: coverFile
+                  ? mediaURL(directory, `.video/dist/${coverFile.name}`)
+                  : frames.some((entry) => entry.type === "file")
+                    ? mediaURL(directory, ".video/frames/f00000.jpg")
+                    : null,
+                updated: session.time?.updated ?? 0,
+              } satisfies Item
+            }),
+          )
+          for (const item of batch) {
+            if (!item) continue
+            // 同目录多个会话：只留最近的一个，避免刷屏
+            if (seen.has(item.directory)) continue
+            seen.add(item.directory)
+            found.push(item)
+          }
         }
         setItems(found)
       } finally {
         setLoading(false)
       }
-    })()
+  }
+
+  onMount(() => {
+    void load()
   })
+
+  const day = (ms: number): string => {
+    if (!ms) return "—"
+    const date = new Date(ms)
+    return `${date.getMonth() + 1}月${date.getDate()}日`
+  }
 
   return (
     <div class="vstudio vstudio--list">
       <header class="vstudio__topbar">
-        <div class="vstudio__title-row"><strong class="vstudio__title">视频创作</strong></div>
-        <span class="vstudio__grow" />
-        <span class="vstudio__hint">{items().length} 个项目</span>
+        <strong class="vstudio__title">视频创作</strong>
+        <div class="vstudio__actions">
+          <span class="vstudio__hint">{items().length} 个项目</span>
+          <button type="button" class="vstudio__ghost" onClick={() => void load()}>
+            刷新
+          </button>
+        </div>
       </header>
       <div class="vstudio__list">
         <Show when={!loading()} fallback={<p class="vstudio__empty">正在查找视频项目…</p>}>
-          <Show when={items().length > 0} fallback={<p class="vstudio__empty">还没有视频项目。在对话里让「视频创作专家」做一个视频。</p>}>
+          <Show
+            when={items().length > 0}
+            fallback={<p class="vstudio__empty">还没有视频项目。在对话里让「视频创作专家」做一个视频。</p>}
+          >
             <For each={items()}>
               {(item) => (
                 <button type="button" class="vcard" onClick={() => props.onOpen(item.id)}>
-                  <strong class="vcard__title">{item.title}</strong>
-                  <span class="vcard__dir">{item.directory.replace(/^.*\/workspaces\//, "workspaces/")}</span>
+                  <span class="vcard__cover">
+                    <Show when={item.cover} fallback={<span class="vcard__cover-ph" />}>
+                      <img src={item.cover!} alt="" loading="lazy" />
+                    </Show>
+                    <span class="vcard__duration">{clock(item.duration)}</span>
+                  </span>
+                  <span class="vcard__body">
+                    <strong class="vcard__title">{item.title}</strong>
+                    <span class="vcard__meta">
+                      交付 {item.clips} · 更新 {day(item.updated)}
+                    </span>
+                  </span>
                 </button>
               )}
             </For>
@@ -298,6 +368,8 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
   const [note, setNote] = createSignal<string | null>(null)
   const [sideTab, setSideTab] = createSignal<"scenes" | "assets" | "deliver">("scenes")
   const [viewer, setViewer] = createSignal<ViewerState>({ kind: "none" })
+  // 非视频产物交给「素材」里的工作区编辑器打开（复用它，而不是自造预览）
+  const [assetsRequest, setAssetsRequest] = createSignal<{ path: string; nonce: number } | undefined>(undefined)
   const [selected, setSelected] = createSignal<
     | { kind: "scene"; sceneID: string }
     | { kind: "line"; sceneID: string; lineID: string }
@@ -533,15 +605,18 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     const first = list[0]
     if (!first) return undefined
     const t = playhead()
-    // 片头（早于第一镜）与片尾都夹到最近的镜头，不能一律回落到最后一镜
     if (t < first.start) return first
-    return list.find((scene) => t >= scene.start && t < scene.end) ?? list[list.length - 1] ?? first
+    // 镜头区间真实重叠：与渲染页保持同一规则——重叠时取「后开始」的镜头。
+    const hits = list.filter((scene) => t >= scene.start && t < scene.end)
+    return hits[hits.length - 1] ?? list[list.length - 1] ?? first
   }
 
   const selectScene = (sceneID: string): void => {
     setSelected({ kind: "scene", sceneID })
     const scene = scenes().find((item) => item.id === sceneID)
-    if (scene) seekTo(scene.start + 0.02)
+    if (!scene) return
+    // 与渲染页同一规则：重叠区间由后开始的镜头接管，跳到本镜起点即可。
+    seekTo(scene.start + 0.05)
   }
   const selectLine = (sceneID: string, lineID: string, options?: { readonly seek?: boolean }): void => {
     setSelected({ kind: "line", sceneID, lineID })
@@ -641,6 +716,25 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
 
   const [past, setPast] = createSignal<readonly (readonly OverlayClip[])[]>([])
   const [future, setFuture] = createSignal<readonly (readonly OverlayClip[])[]>([])
+
+  const rerunScene = async (): Promise<void> => {
+    const scene = selectedScene() ?? sceneAt()
+    if (!scene) {
+      setNote("先选一个镜头")
+      return
+    }
+    const prompt = `请按 video-production 管线只重跑「${scene.chip ?? scene.id}」这一镜（${clock(scene.start)}–${clock(scene.end)}）：timeline.py build → render.py --start ${scene.start} --end ${scene.end} → assemble → audit；每步 state.py set 回写，收尾 state.py sync。`
+    try {
+      await fetch(`/api/session/${encodeURIComponent(props.sessionID)}/prompt`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: prompt }),
+      })
+      setNote("已让 AI 重跑这一镜")
+    } catch (cause) {
+      setNote(String(cause))
+    }
+  }
 
   const persist = async (next: readonly OverlayClip[]): Promise<void> => {
     const directory = project()?.directory
@@ -885,16 +979,29 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
             </span>
           </div>
         </div>
-        <span class="vstudio__grow" />
-        <Show when={videoFile()}>
-          <a
-            class="vstudio__primary"
-            href={mediaURL(project()!.directory, `.video/dist/${videoFile()!.name}`)}
-            download={videoFile()!.name}
-          >
-            导出成片
-          </a>
-        </Show>
+        <div class="vstudio__seg" role="tablist" aria-label="视频创作视图">
+          <button type="button" role="tab" classList={{ "is-active": sideTab() === "scenes" }} onClick={() => openTab("scenes")}>
+            分镜
+          </button>
+          <button type="button" role="tab" classList={{ "is-active": sideTab() === "assets" }} onClick={() => openTab("assets")}>
+            素材
+          </button>
+          <button type="button" role="tab" classList={{ "is-active": sideTab() === "deliver" }} onClick={() => openTab("deliver")}>
+            成片
+          </button>
+        </div>
+
+        <div class="vstudio__actions">
+          <Show when={videoFile()}>
+            <a
+              class="vstudio__primary"
+              href={mediaURL(project()!.directory, `.video/dist/${videoFile()!.name}`)}
+              download={videoFile()!.name}
+            >
+              导出成片
+            </a>
+          </Show>
+        </div>
       </header>
 
       <Show when={!loading()} fallback={<p class="vstudio__empty">正在读取 .video 产物…</p>}>
@@ -904,21 +1011,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
         >
           {/* 2. 编辑区：顶部 tab，内容区按 tab 切换（均为「列表 + 预览」） */}
           <div class="vstudio__body">
-            <div class="vstudio__tabs">
-              <button type="button" classList={{ "is-active": sideTab() === "scenes" }} onClick={() => openTab("scenes")}>
-                分镜
-              </button>
-              <button type="button" classList={{ "is-active": sideTab() === "assets" }} onClick={() => openTab("assets")}>
-                素材
-              </button>
-              <button type="button" classList={{ "is-active": sideTab() === "deliver" }} onClick={() => openTab("deliver")}>
-                成片
-              </button>
-              <span class="vstudio__grow" />
-              <span class="vstudio__fold">
-                {sideTab() === "assets" ? "工作目录" : sideTab() === "deliver" ? `交付物 ${project()?.dist.length ?? 0}` : `分镜 ${scenes().length}`}
-              </span>
-            </div>
+
 
             {/* 素材：复用工作区「工作目录」组件（文件树 + 多格式预览） */}
             <Show
@@ -954,7 +1047,15 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                               class="vfile"
                               classList={{ "is-active": viewerPath() === `.video/dist/${file.name}` }}
                               title={file.name}
-                              onClick={() => void openFile(`.video/dist/${file.name}`, file.name)}
+                              onClick={() => {
+                                if (/\.(mp4|mov|webm)$/i.test(file.name)) {
+                                  setViewer({ kind: "video", path: `.video/dist/${file.name}`, name: file.name })
+                                  return
+                                }
+                                // 相对工作区根，工作区编辑器按目录解析
+                                setAssetsRequest({ path: `.video/dist/${file.name}`, nonce: Date.now() })
+                                setSideTab("assets")
+                              }}
                             >
                               <span class="vfile__name">{file.name}</span>
                               <span class="vfile__size">{sizeLabel(file.size)}</span>
@@ -1004,12 +1105,13 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                         <video
                           ref={videoEl}
                           src={mediaURL(project()!.directory, (viewer() as { path: string }).path)}
+                          controls
                           preload="metadata"
                           onTimeUpdate={(event) => setPlayhead(event.currentTarget.currentTime)}
                           onPlay={() => setPlaying(true)}
                           onPause={() => setPlaying(false)}
-                          onClick={togglePlay}
                         />
+
                         <Show when={activeVisual().length > 0}>
                           <div class="vstage__overlay" aria-hidden="true">
                             <For each={activeVisual()}>
@@ -1024,16 +1126,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                           </div>
                         </Show>
                       </div>
-                      <div class="vviewer__bar">
-                        <button type="button" class="vstage__play" onClick={togglePlay} aria-label={playing() ? "暂停" : "播放"}>
-                          <Show when={playing()} fallback={<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l11 7-11 7z" /></svg>}>
-                            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
-                          </Show>
-                        </button>
-                        <span class="vstage__time">{clock(playhead())} / {clock(total())}</span>
-                        <span class="vstudio__grow" />
-                        <span class="vstage__chip">{selectedScene()?.chip ?? sceneAt()?.chip ?? "—"}</span>
-                      </div>
+
                     </Show>
 
                     <Show when={viewer().kind === "audio"}>
@@ -1077,24 +1170,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                             {composing() ? "合成中…" : "合成插入素材"}
                           </button>
                         </Show>
-                        <ul class="vstages">
-                          <For each={STAGES}>
-                            {(stage) => (
-                              <li
-                                classList={{
-                                  "is-done": stageStatusOf(project(), stage.name) === "done",
-                                  "is-running": stageStatusOf(project(), stage.name) === "running",
-                                  "is-failed": stageStatusOf(project(), stage.name) === "failed",
-                                }}
-                                title={stageStatusOf(project(), stage.name)}
-                              >
-                                <span class="vstages__dot" />
-                                <span class="vstages__name">{stage.name}</span>
-                                <span class="vstages__art">{stage.artifact}</span>
-                              </li>
-                            )}
-                          </For>
-                        </ul>
+
                       </aside>
                     </Show>
                 </div>
@@ -1103,6 +1179,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
               <div class="vstudio__files">
                 <FileWorkbench
                   directory={project()!.directory}
+                  request={assetsRequest()}
                   onSelectProject={() => setNote("工作目录由当前会话决定")}
                   onToast={(message) => setNote(message)}
                   onSendToChat={() => setNote("已在对话中切换目录；素材可插入到时间轴")}
@@ -1115,23 +1192,17 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
           {/* 3. 活动栏：时间轴四轨 */}
           <div class="vtimeline">
             <div class="vtimeline__labels">
-              <div class="vtimeline__rulerlabel">总长 {total().toFixed(1)}s</div>
+              <div class="vtimeline__rulerpad" />
               <For each={TRACKS}>
                 {(track) => (
-                  <div class="vtl-label">
-                    <span>{track}</span>
-                    <button
-                      type="button"
-                      class="vtl-add"
-                      title={`向「${track}」插入素材`}
-                      onClick={() => pickMedia(track)}
-                    >
-                      +
-                    </button>
-                  </div>
+                  <button type="button" class="vtl-chip" title={`向「${track}」插入素材`} onClick={() => pickMedia(track)}>
+                    + {track}
+                  </button>
                 )}
               </For>
             </div>
+
+
 
             <div
               class="vtimeline__scroll"

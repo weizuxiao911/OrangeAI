@@ -29,22 +29,24 @@
 .app__splitter {
   position: relative;
   z-index: 20;
-  /* 3px 太细抓不住：给 9px 命中区，视觉仍是 1px 细线 */
-  flex: 0 0 9px;
+  /* 保留 2px 呼吸间隔，但不画线；两侧再外扩出 8px 命中区 */
+  flex: 0 0 2px;
   align-self: stretch;
   cursor: col-resize;
   touch-action: none;
+  background: transparent;
 }
-
-.app__splitter::before {
+.app__splitter::after {
   content: "";
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 4px;
-  width: 1px;
-  background: color-mix(in srgb, var(--tone-ink) 16%, transparent);
-  opacity: 1;
+  left: -4px;
+  right: -4px;
+}
+
+.app__splitter::before {
+  display: none;
   transition: opacity 0.14s ease, left 0.14s ease, width 0.14s ease;
 }
 

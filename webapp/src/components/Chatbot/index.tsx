@@ -343,7 +343,7 @@ const readPreference = (key: string): string | null => {
 
 const readSplitRatio = (): number => {
   const value = Number(readPreference(SPLIT_STORAGE_KEY))
-  return Number.isFinite(value) && value >= 0.2 && value <= 0.8 ? value : 0.65
+  return Number.isFinite(value) && value >= 0.2 && value <= 0.8 ? value : 0.7
 }
 
 const savePreference = (key: string, value: string | null): void => {
@@ -732,7 +732,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setSplitRatio(clampSplit(Math.min(max, Math.max(min, splitStartRatio - delta))))
   }
   const resetSplit = (): void => {
-    setSplitRatio(0.65)
+    setSplitRatio(0.7)
     try {
       localStorage.removeItem(SPLIT_STORAGE_KEY)
     } catch {
@@ -755,7 +755,7 @@ export const Chatbot = (props: ChatbotProps) => {
     let next = splitRatio()
     if (event.key === "ArrowLeft") next += step
     else if (event.key === "ArrowRight") next -= step
-    else if (event.key === "Home") next = 0.65
+    else if (event.key === "Home") next = 0.7
     else return
     event.preventDefault()
     const value = clampSplit(next)
