@@ -20,7 +20,14 @@ import { dirname, join, resolve } from "node:path"
 const SERVER_DIR = dirname(fileURLToPath(import.meta.url))
 // config/MCP/image -> config/ -> 配置根；CLI 由 uv 装到 XDG_DATA_HOME/../bin
 const DEFAULT_CWD = resolve(SERVER_DIR, "../..")
-const DATA_BIN = resolve(process.env.XDG_DATA_HOME || resolve(DEFAULT_CWD, "../.local/share"), "../bin")
+// 应用数据根：<appdata>/.config/opencode 的反推，或 MCP 目录层级反推（打包后 = ~/Library/Application Support/橙子AI）
+const APP_DATA_ROOT = (() => {
+  const cfg = process.env.CHENGZI_CONFIG_DIR || process.env.OPENCODE_CONFIG_DIR
+  if (cfg) return resolve(cfg, "../..")
+  return resolve(SERVER_DIR, "../../../..")
+})()
+// uv 把 CLI 装在 <appdata>/.local/bin；同样不依赖 XDG_DATA_HOME 是否被继承
+const DATA_BIN = resolve(process.env.XDG_DATA_HOME || resolve(APP_DATA_ROOT, ".local/share"), "../bin")
 const MFLUX_CLI = resolve(DATA_BIN, "mflux-generate-dreamlite")
 const MODEL = "dreamlite-mobile"
 // Z-Image Turbo + ControlNet Union（可控姿态/边缘/深度，比 DreamLite 重但能控制构图）
@@ -30,6 +37,73 @@ const ZIMAGE_MODEL = "z-image-turbo-controlnet-union-2.1"
 // 官方 fs.read 只允许读工作区内的文件，落到系统临时目录 / 应用数据根会导致前端裂图、
 // 用户也找不到产物。MCP 进程 cwd 由宿主设为会话工作目录，故优先 cwd。
 const WORKSPACES_ROOT = resolve(homedir(), "Documents/橙子AI/workspaces")
+
+/**
+ * 权重缓存必须由 MCP 自己钉死，不能依赖调用方会话的 XDG_CACHE_HOME。
+ * 否则某个会话环境变量不同 → huggingface_hub 落到 ~/.cache → 重新下 50GB。
+ * 候选顺序：应用数据根 .cache（正常情况）→ 旧位置 ~/.cache（兼容已下载过的机器）。
+ */
+const CACHE_CANDIDATES = [
+  process.env.XDG_CACHE_HOME, // 宿主设置（34100 / 34096 都指向应用数据根 .cache）
+  process.env.XDG_DATA_HOME ? resolve(process.env.XDG_DATA_HOME, "../../.cache") : null,
+  resolve(APP_DATA_ROOT, ".cache"), // 从配置根反推
+  join(homedir(), "Library/Application Support/橙子AI/.cache"), // macOS 打包默认
+  join(homedir(), ".cache"), // 历史位置（兼容已下载过的机器）
+].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i)
+
+// 需要缓存的模型仓库（与 CLI 用的 --model 对应）
+const REPOS = [
+  { id: "carlofkl--DreamLite-mobile", label: "DreamLite-mobile", size: "4.8GB", tool: "image_generate" },
+  { id: "Tongyi-MAI--Z-Image-Turbo", label: "Z-Image-Turbo", size: "44GB", tool: "image_control" },
+  { id: "alibaba-pai--Z-Image-Turbo-Fun-Controlnet-Union-2.1", label: "ControlNet Union 2.1", size: "6.3GB", tool: "image_control" },
+]
+
+const repoDir = (cacheHome, id) => resolve(cacheHome, "huggingface/hub", `models--${id}`)
+
+/** 以 snapshot 符号链接为准：全部指向完整 blob 才算就绪（.incomplete 属中断残留） */
+const isRepoComplete = (dir) => {
+  if (!existsSync(dir)) return false
+  const snapshotsDir = resolve(dir, "snapshots")
+  if (!existsSync(snapshotsDir)) return false
+  const commits = readdirSync(snapshotsDir)
+  if (commits.length === 0) return false
+  const collectFiles = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+    const p = join(d, e.name)
+    if (e.isDirectory()) return collectFiles(p)
+    return e.isSymbolicLink() || e.isFile() ? [p] : []
+  })
+  return commits.some((commit) => {
+    const files = collectFiles(join(snapshotsDir, commit))
+    // 不同仓库文件数差异很大（ControlNet 只有 1 个 safetensors），
+    // 只要快照链接存在且目标完整即视为就绪；未下完的文件不会生成快照链接。
+    if (files.length === 0) return false
+    return files.every((p) => {
+      try {
+        return !readlinkSync(p).includes(".incomplete") && existsSync(p)
+      } catch {
+        return existsSync(p)
+      }
+    })
+  })
+}
+
+/** 选一个已有完整权重的缓存根；都没有就用首选（首次下载落这里） */
+const pickCacheHome = () => {
+  for (const home of CACHE_CANDIDATES) {
+    if (REPOS.some((repo) => isRepoComplete(repoDir(home, repo.id)))) return home
+  }
+  return CACHE_CANDIDATES[0]
+}
+
+const cacheHome = () => pickCacheHome()
+const cacheEnv = (base) => {
+  const env = { ...base }
+  const home = cacheHome()
+  env.HF_HOME = resolve(home, "huggingface")
+  env.HUGGINGFACE_HUB_CACHE = resolve(home, "huggingface/hub")
+  env.HF_HUB_DISABLE_XET = "1"
+  return env
+}
 const OUT_DIR = (() => {
   if (process.env.CHENGZI_WORKSPACE) return process.env.CHENGZI_WORKSPACE
   const cwd = process.cwd()
@@ -60,7 +134,7 @@ const TOOLS = [
   },
   {
     name: "image_control",
-    description: "可控生图：用 Z-Image-Turbo + ControlNet 按参考图的边缘/深度/姿态生成（macOS Apple Silicon）。需要按某张参考图的构图/轮廓出新图时用；比 image_generate 慢、首次下载约 20GB 权重。返回图片绝对路径。",
+    description: "可控生图：用 Z-Image-Turbo + ControlNet 按参考图的边缘/深度/姿态生成（macOS Apple Silicon）。需要按某张参考图的构图/轮廓出新图时用。权重缓存由 MCP 统一管理，已下载则直接可用；缺失时首次调用自动下载约 50GB（约 20-40 分钟），之后所有会话共用。返回图片绝对路径。",
     inputSchema: {
       type: "object",
       properties: {
@@ -101,44 +175,19 @@ const callTool = async (name, args = {}) => {
     if (!cliOk) {
       return content(`本地生图未就绪：缺少 mflux CLI（${MFLUX_CLI}）。安装：uv tool install --upgrade --force mflux --from git+https://github.com/mflux-community/mflux.git（需 uv）。`, true)
     }
-    // 权重缓存：huggingface_hub 默认在 XDG_CACHE_HOME/huggingface 或 ~/.cache/huggingface
-    const cacheRoots = [
-      process.env.XDG_CACHE_HOME,
-      process.env.HF_HOME,
-      resolve(process.env.XDG_DATA_HOME || "", "../../cache"),
-      resolve(process.env.HOME || "", ".cache"),
-    ].filter(Boolean)
-    const modelDir = cacheRoots.map((root) => resolve(root, "huggingface/hub/models--carlofkl--DreamLite-mobile")).find((p) => existsSync(p))
-    let cached = false
-    if (modelDir) {
-      // 以 snapshot 符号链接为准：全部指向完整 blob 才算就绪。
-      // blobs 下的 .incomplete 是中断下载残留，不能作为判断是否完整的依据。
-      const snapshotsDir = resolve(modelDir, "snapshots")
-      const commits = existsSync(snapshotsDir) ? readdirSync(snapshotsDir) : []
-      const collectFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-        const p = join(dir, e.name)
-        // snapshot 提交目录下是 processor/text_encoder/unet/vae 子目录，链接在子目录里
-        if (e.isDirectory()) return collectFiles(p)
-        return e.isSymbolicLink() || e.isFile() ? [p] : []
-      })
-      cached = commits.length > 0 && commits.some((commit) => {
-        const files = collectFiles(join(snapshotsDir, commit))
-        return files.length >= 10 && files.every((p) => {
-          try {
-            const target = readlinkSync(p) // 普通文件会抛错，跳过
-            return !target.includes(".incomplete") && existsSync(p)
-          } catch {
-            return existsSync(p) // 普通文件（非符号链接）：存在即可
-          }
-        })
-      })
-    }
-    const weightNote = cached
-      ? "DreamLite-mobile 权重已完整缓存。"
-      : modelDir
-        ? "DreamLite-mobile 权重未下载完整，生图会续传剩余部分。"
-        : "DreamLite-mobile 权重未缓存，首次生图会下载约 4.8GB。"
-    return content(`本地生图就绪：mflux CLI 已安装（${MFLUX_CLI}），${weightNote}仅支持 macOS Apple Silicon。`)
+    const home = cacheHome()
+    const lines = REPOS.map((repo) => {
+      const ok = isRepoComplete(repoDir(home, repo.id))
+      return `- ${repo.label}（${repo.tool}）：${ok ? "已就绪" : `未缓存，首次调用自动下载约 ${repo.size}`}`
+    })
+    const allReady = REPOS.every((repo) => isRepoComplete(repoDir(home, repo.id)))
+    return content(
+      `本地生图就绪：mflux CLI 已安装（${MFLUX_CLI}）。\n` +
+      `缓存位置（由 MCP 统一管理，无需关心）：${resolve(home, "huggingface/hub")}\n` +
+      `${lines.join("\n")}\n` +
+      `${allReady ? "全部模型可直接使用。" : "缺失模型会在首次调用时自动下载（Z-Image 首次约需 20-40 分钟），之后所有会话共用，无需重复下载。"}\n` +
+      `仅支持 macOS Apple Silicon。`,
+    )
   }
 
   if (name === "image_generate") {
@@ -160,11 +209,11 @@ const callTool = async (name, args = {}) => {
       ? args.output.trim()
       : resolve(OUT_DIR, `dreamlite-${Date.now()}.png`)
 
-    // mflux CLI 由 uv 以独立 venv 运行，需要 PATH 含 uv 的 bin 目录
-    const env = { ...process.env }
+    // mflux CLI 由 uv 以独立 venv 运行，需要 PATH 含 uv 的 bin 目录。
+    // 缓存路径由 cacheEnv 钉死（HF_HOME），避免换会话/换环境时重新下载权重。
+    // xet 协议在本机代理下大文件下载会卡死（CLOSE_WAIT），禁用后走普通 HTTPS 可断点续传。
+    const env = cacheEnv({ ...process.env })
     env.PATH = `${DATA_BIN}:${env.PATH || ""}`
-    // xet 协议在本机代理下大文件下载会卡死（CLOSE_WAIT），禁用后走普通 HTTPS 可断点续传
-    env.HF_HUB_DISABLE_XET = "1"
     const cliArgs = [
       "--model", MODEL,
       "--prompt", prompt,
@@ -204,9 +253,8 @@ const callTool = async (name, args = {}) => {
       ? args.output.trim()
       : resolve(OUT_DIR, `zimage-${Date.now()}.png`)
 
-    const env = { ...process.env }
+    const env = cacheEnv({ ...process.env })
     env.PATH = `${DATA_BIN}:${env.PATH || ""}`
-    env.HF_HUB_DISABLE_XET = "1"
     const cliArgs = [
       "--model", ZIMAGE_MODEL,
       "-q", "8",
