@@ -74,6 +74,8 @@ export interface ChatProps {
   readonly messages: readonly SessionMessageInfo[]
   readonly sending: boolean
   readonly empty?: JSX.Element | undefined
+  /** 当前工作目录：本机 file:// 图片走 fs.read 时作为允许读取的根。 */
+  readonly base?: string | undefined
   /** 前台有可后台化工具时，在时间线显示“移到后台”提示行（对齐 TUI）。 */
   readonly onBackground?: (() => void) | undefined
   readonly hasBlockingTool?: boolean
@@ -931,9 +933,107 @@ const revertPreview = (
   }
 }
 
+const encodePath = (path: string): string =>
+  path.split("/").map((part) => encodeURIComponent(part)).join("/")
+
+/** file:// 提及是给模型读的，浏览器不能直接当 <img src>：取出本机绝对路径。 */
+const localImagePath = (uri: string): string | undefined => {
+  if (!uri.startsWith("file://")) return undefined
+  try {
+    const pathname = decodeURIComponent(new URL(uri).pathname)
+    return pathname.length > 0 ? pathname : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 消息里的图片文件。
+ *
+ * 手动上传的附件是 data: URL，可以直接渲染；@ 提及的图片是 file:// URI，必须
+ * 经官方 fs.read 取字节再转 blob URL，否则浏览器渲染成裂图。取不到时退回文件
+ * 卡片，不再显示一张打不开的图片预览。
+ */
+const MessageFileImage = (props: {
+  readonly uri: string
+  readonly name: string
+  readonly label: string
+  readonly base?: string | undefined
+  readonly onOpenImage?: ((src: string, name: string) => void) | undefined
+}) => {
+  const [url, setUrl] = createSignal("")
+  const [failed, setFailed] = createSignal(false)
+
+  createEffect(() => {
+    const uri = props.uri
+    setUrl("")
+    setFailed(false)
+    if (uri.length === 0) {
+      setFailed(true)
+      return
+    }
+    if (!uri.startsWith("file://")) {
+      setUrl(uri)
+      return
+    }
+    const path = localImagePath(uri)
+    if (!path) {
+      setFailed(true)
+      return
+    }
+    let cancelled = false
+    let objectURL: string | undefined
+    const controller = new AbortController()
+    const headers: Record<string, string> = {}
+    if (props.base) headers["x-opencode-directory"] = encodeURIComponent(props.base)
+    fetch(`/api/fs/read/${encodePath(path)}`, { headers, signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return response.blob()
+      })
+      .then((blob) => {
+        if (cancelled) return
+        objectURL = URL.createObjectURL(blob)
+        setUrl(objectURL)
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true)
+      })
+    onCleanup(() => {
+      cancelled = true
+      controller.abort()
+      if (objectURL) URL.revokeObjectURL(objectURL)
+    })
+  })
+
+  const fallback = (
+    <span class="message__file">
+      <strong>{props.label}</strong>
+      {props.name}
+    </span>
+  )
+
+  return (
+    <Show when={!failed()} fallback={fallback}>
+      <Show when={url().length > 0} fallback={fallback}>
+        <button
+          type="button"
+          class="message__image"
+          title="点击预览大图"
+          onClick={() => props.onOpenImage?.(url(), props.name)}
+        >
+          <img src={url()} alt={props.name} onError={() => setFailed(true)} />
+          <span class="message__image-tag">{props.label}</span>
+        </button>
+      </Show>
+    </Show>
+  )
+}
+
 const UserCard = (props: {
   readonly message: UserMessage
   readonly messages: readonly SessionMessageInfo[]
+  readonly base?: string | undefined
   readonly onFork?: ((messageID: string) => void) | undefined
   readonly onRevert?: ((messageID: string, restoreFiles: boolean) => void) | undefined
   readonly onQuote?: ((text: string) => void) | undefined
@@ -968,21 +1068,19 @@ const UserCard = (props: {
               <For each={files()}>
                 {(file) => {
                   const src = () => {
+                    // 会话消息里已经带回内联字节，直接用；老消息缺字节时再回退 file:// 经 fs.read 读。
+                    if (file.data) return `data:${file.mime};base64,${file.data}`
                     if (file.source.type === "uri") return file.source.uri
-                    return `data:${file.mime};base64,${file.data}`
+                    return ""
                   }
                   return (file.mime ?? "").startsWith("image/") ? (
-                    <button
-                      type="button"
-                      class="message__image"
-                      title="点击预览大图"
-                      onClick={() => openImagePreview(src(), file.name ?? `Image ${ordinal(file, true)}`)}
-                    >
-                      <img src={src()} alt={file.name ?? "图片附件"} />
-                      <span class="message__image-tag">
-                        Image {ordinal(file, true)}
-                      </span>
-                    </button>
+                    <MessageFileImage
+                      uri={src()}
+                      name={file.name ?? "图片附件"}
+                      label={`Image ${ordinal(file, true)}`}
+                      base={props.base}
+                      onOpenImage={openImagePreview}
+                    />
                   ) : (
                     <span class="message__file">
                       <strong>File {ordinal(file, false)}</strong>
@@ -1317,6 +1415,7 @@ export const Chat = (props: ChatProps) => {
                     <UserCard
                       message={value().message}
                       messages={props.messages}
+                      base={props.base}
                       onFork={props.onFork}
                       onRevert={props.onRevert}
                       onQuote={props.onQuote}

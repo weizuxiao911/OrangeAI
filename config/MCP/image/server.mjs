@@ -23,10 +23,19 @@ const DEFAULT_CWD = resolve(SERVER_DIR, "../..")
 const DATA_BIN = resolve(process.env.XDG_DATA_HOME || resolve(DEFAULT_CWD, "../.local/share"), "../bin")
 const MFLUX_CLI = resolve(DATA_BIN, "mflux-generate-dreamlite")
 const MODEL = "dreamlite-mobile"
-// 生成图默认落盘目录。
-// 必须在当前会话工作目录（workspaces）内：官方 fs.read 只允许读工作区内的文件，
-// 落在应用数据根会导致前端 Markdown 图片 404 裂图。
-const OUT_DIR = process.env.CHENGZI_WORKSPACE || resolve(homedir(), "Documents/橙子AI/workspaces/generated-images")
+// Z-Image Turbo + ControlNet Union（可控姿态/边缘/深度，比 DreamLite 重但能控制构图）
+const ZIMAGE_CLI = resolve(DATA_BIN, "mflux-generate-z-image-controlnet")
+const ZIMAGE_MODEL = "z-image-turbo-controlnet-union-2.1"
+// 生成图默认落盘目录：**必须在会话工作区内**（硬规则）。
+// 官方 fs.read 只允许读工作区内的文件，落到系统临时目录 / 应用数据根会导致前端裂图、
+// 用户也找不到产物。MCP 进程 cwd 由宿主设为会话工作目录，故优先 cwd。
+const WORKSPACES_ROOT = resolve(homedir(), "Documents/橙子AI/workspaces")
+const OUT_DIR = (() => {
+  if (process.env.CHENGZI_WORKSPACE) return process.env.CHENGZI_WORKSPACE
+  const cwd = process.cwd()
+  if (cwd && cwd.startsWith(WORKSPACES_ROOT)) return resolve(cwd, "generated-images")
+  return resolve(WORKSPACES_ROOT, "generated-images")
+})()
 
 const TOOLS = [
   {
@@ -47,6 +56,25 @@ const TOOLS = [
         output: { type: "string", description: "输出图片绝对路径，默认 generated-images/ 下按时间戳命名" },
       },
       required: ["prompt"],
+    },
+  },
+  {
+    name: "image_control",
+    description: "可控生图：用 Z-Image-Turbo + ControlNet 按参考图的边缘/深度/姿态生成（macOS Apple Silicon）。需要按某张参考图的构图/轮廓出新图时用；比 image_generate 慢、首次下载约 20GB 权重。返回图片绝对路径。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: "图片描述（中英文均可）" },
+        reference: { type: "string", description: "参考图绝对路径（本地图片）" },
+        control: { type: "string", enum: ["canny", "hed", "depth", "pose", "mlsd"], description: "控制类型：canny/hed 边缘、depth 深度、pose 人体姿态、mlsd 直线。默认 canny" },
+        strength: { type: "number", description: "控制强度 0.65~1.0，默认 0.85；越高越贴参考图" },
+        steps: { type: "number", description: "采样步数，默认 20（Turbo ControlNet 需约 20 步才清晰）" },
+        seed: { type: "number", description: "随机种子，默认 42" },
+        width: { type: "number", description: "宽度，16 的倍数，默认 1024" },
+        height: { type: "number", description: "高度，16 的倍数，默认 1024" },
+        output: { type: "string", description: "输出图片绝对路径，默认 generated-images/ 下按时间戳命名" },
+      },
+      required: ["prompt", "reference"],
     },
   },
 ]
@@ -151,6 +179,52 @@ const callTool = async (name, args = {}) => {
     }
     const detail = (r.err || r.out || "").slice(-1200)
     return content(`生图失败：${detail || `退出码 ${r.code}`}`, true)
+  }
+
+  if (name === "image_control") {
+    const prompt = typeof args.prompt === "string" ? args.prompt.trim() : ""
+    if (!prompt) return content("缺少图片描述（prompt）。", true)
+    const reference = typeof args.reference === "string" ? args.reference.trim() : ""
+    if (!reference || !existsSync(reference)) return content(`缺少参考图或文件不存在（reference）：${reference || "<空>"}`, true)
+    if (!existsSync(ZIMAGE_CLI)) {
+      return content(`控图未就绪：缺少 mflux CLI（${ZIMAGE_CLI}）。需 mflux 含 z-image-controlnet 命令。`, true)
+    }
+    const control = ["canny", "hed", "depth", "pose", "mlsd"].includes(args.control) ? args.control : "canny"
+    const strength = Number.isFinite(args.strength) ? Math.min(1, Math.max(0.65, args.strength)) : 0.85
+    const steps = Number.isFinite(args.steps) ? Math.trunc(args.steps) : 20
+    const seed = Number.isFinite(args.seed) ? Math.trunc(args.seed) : 42
+    const width = Number.isFinite(args.width) ? Math.trunc(args.width) : 1024
+    const height = Number.isFinite(args.height) ? Math.trunc(args.height) : 1024
+    if (width % 16 !== 0 || height % 16 !== 0) {
+      return content("宽高必须是 16 的倍数（如 1024、768、512）。", true)
+    }
+
+    mkdirSync(OUT_DIR, { recursive: true })
+    const output = typeof args.output === "string" && args.output.trim()
+      ? args.output.trim()
+      : resolve(OUT_DIR, `zimage-${Date.now()}.png`)
+
+    const env = { ...process.env }
+    env.PATH = `${DATA_BIN}:${env.PATH || ""}`
+    env.HF_HUB_DISABLE_XET = "1"
+    const cliArgs = [
+      "--model", ZIMAGE_MODEL,
+      "-q", "8",
+      "--steps", String(steps),
+      "--width", String(width),
+      "--height", String(height),
+      "--low-ram",
+      "--control", `${control}:${reference}:${strength}`,
+      "--prompt", prompt,
+      "--seed", String(seed),
+      "--output", output,
+    ]
+    const r = await run(ZIMAGE_CLI, cliArgs, { env })
+    if (r.code === 0 && existsSync(output)) {
+      return content(`已生成图片（${control} 控制）：${output}`)
+    }
+    const detail = (r.err || r.out || "").slice(-1200)
+    return content(`控图失败：${detail || `退出码 ${r.code}`}`, true)
   }
 
   return content(`未知工具：${name}`, true)

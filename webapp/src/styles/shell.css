@@ -612,7 +612,7 @@
   z-index: 80;
   pointer-events: auto;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
   min-width: min(300px, calc(100% - 48px));
   max-width: min(460px, calc(100% - 48px));
@@ -648,7 +648,6 @@
   flex: none;
   width: 7px;
   height: 7px;
-  margin-top: 7px;
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 16%, transparent);

@@ -4410,6 +4410,7 @@ export const Chatbot = (props: ChatbotProps) => {
             <Chat
               messages={visibleMessages()}
               sending={sending()}
+              base={currentWorkDirectory()}
               onBackground={backgroundCurrent}
               onOpenImage={(src, name) => openImagePreview(src, name)}
               onOpenFile={(path) => uiActions.openFile(path, undefined)}

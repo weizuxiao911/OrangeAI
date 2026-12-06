@@ -9,6 +9,16 @@
 
 - 默认专家「AI助手」更名为「橙子助理」：源码 agent 文件、opencode.json 的 default_agent、AGENTS/README 引用、webapp 的 AGENT_ORDER/DEFAULT_AGENT/兜底名全部同步。
 
+## 2026-12-06（dev 分支，未提交；随 0.2.1 dmg 原地重建一并发布）
+
+> 说明：0.2.1 已发布后按用户要求原地重建 dmg 并替换 GitHub Release 资产（`macos-arm64-v0.2.1` / `OrangeAI_0.2.1_aarch64.dmg`），版本号不变。按协作约定「原地重建需在 CHANGELOG 注明」记录于此。
+
+- 修复 @ 提及图片在用户消息里裂图：会话消息已带回内联 base64，图片附件优先用它渲染，缺字节时回退 `file://` 经官方 fs.read 取 blob；两者都失败则显示文件卡片，不再出现打不开的图片预览。缩略图可点击放大，Playwright 实测 naturalWidth 1024。`Chat` 新增 `base`（当前工作目录）作为 fs.read 的读取根。
+
+- 生图 MCP 新增 `image_control`（Z-Image-Turbo + ControlNet Union）：按参考图 canny/hed/depth/pose/mlsd 控制轮廓生成，`-q 8`、`--low-ram`，峰值约 12GB、8 步约 33 秒。实测 canny 用不透明参考图能严格跟随轮廓（透明底小图效果差，需不透明清晰参考图）。首次下载约 50GB（Turbo 44G + ControlNet 6.3G）。
+- 修复 toast 垂直居中：`.toast` align-items 由 flex-start 改 center，去圆点 margin-top。
+- 源码进程 34100 与安装应用 34096 的 webapp/dist、agents 配置同步一致。
+
 ## 2026-12-05（dev 分支，未提交）
 
 ### 新增本地生图 MCP（端侧小模型 DreamLite-mobile）
