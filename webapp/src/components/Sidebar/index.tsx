@@ -33,7 +33,8 @@ const stopHoverMarquee = (label: HTMLSpanElement): void => {
 }
 
 // 项目区与“最近”同级展示；项目选择同时保留在对话底部。
-const SHOW_PROJECTS = true
+// 项目区交互待重做（见 docs/sidebar-projects.md），先整块隐藏。
+const SHOW_PROJECTS = false
 
 export interface SidebarProject {
   readonly id: string
