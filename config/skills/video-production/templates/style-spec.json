@@ -1,0 +1,44 @@
+{
+  "meta": {
+    "title": "视频标题",
+    "ratio": "9:16",
+    "audience": "谁在看",
+    "goal": "看完做什么"
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "safe_area": { "bottom": 380, "right": 120, "top": 120 }
+  },
+  "palette": {
+    "bg": ["#eef1fa", "#e3e8f6"],
+    "ink": "#1b2340",
+    "muted": "#8d96ae",
+    "accent": "#5b5fe0",
+    "brand": { "feishu": "#3370ff", "opencode": "#14161f", "playwright": "#17a45c" }
+  },
+  "type": {
+    "title": { "size": 64, "weight": 800, "family": "PingFang SC" },
+    "body": { "size": 28, "weight": 600 },
+    "hand_accent": { "size": 46, "family": "HanziPen SC", "usage": "只用于 1–2 个强调词" }
+  },
+  "subtitle": {
+    "style": "深色胶囊 + 白字",
+    "max_chars_per_line": 19,
+    "break": "按标点断行",
+    "position": { "bottom": 380 }
+  },
+  "motion": {
+    "enter": ["draw", "pop", "rise"],
+    "duration": [0.25, 0.5],
+    "rule": "只做入场与功能性动效；截图/图标禁止持续位移；禁止整镜非整数缩放"
+  },
+  "texture": {
+    "hand_drawn": { "filter": "feTurbulence + feDisplacementMap", "scale_max": 2 }
+  },
+  "assets": [
+    { "name": "feishu-doc-ui", "type": "screenshot", "source": "https://www.feishu.cn/product/docs", "license": "官方页面截图，仅说明用途" },
+    { "name": "opencode-icon", "type": "logo", "source": "https://opencode.ai/favicon.svg", "license": "官方站点图标" }
+  ]
+}
