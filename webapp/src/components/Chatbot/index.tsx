@@ -51,6 +51,7 @@ import {
   restorePersistedSessionStatuses,
   sessionStatusOf,
   subscribeSessionStatus,
+  syncBackgroundShells,
   type SessionStatus,
 } from "../../services/sessionStatus"
 import { clearSessionUnread, markSessionUnread } from "../../services/sessionUnread"
@@ -59,8 +60,11 @@ import {
   configSectionFromLocation,
   isConfigRoute,
   isTasksRoute,
+  isVideoRoute,
   onSessionURLChange,
   sessionFromLocation,
+  videoLocationFromURL,
+  writeVideoURL,
   type ConfigSection,
   workbenchFromLocation,
   writeConfigURL,
@@ -72,6 +76,7 @@ import {
 import { handleAgentEvent, reportInteraction, type CreateProjectArgs, type CreateProjectResult, type RefreshResult, type RefreshTarget, type UIActions } from "../../services/agentBridge"
 import { requestCapture } from "../../services/capture"
 import type { FileRequest } from "../Workbench/FileWorkbench"
+import { VideoStudio } from "../VideoStudio"
 import "./Chatbot.css"
 
 const CONFIG_AGENT = "配置管理"
@@ -683,6 +688,10 @@ export const Chatbot = (props: ChatbotProps) => {
   const initialWorkbenchOpen = workbenchFromLocation()
   const [sidebarOpen, setSidebarOpen] = createSignal(!sidebarMedia.matches && !initialWorkbenchOpen)
   const [workbenchOpen, setWorkbenchOpen] = createSignal(initialWorkbenchOpen)
+  // /video/:id 的会话 id。视频创作把自己渲染成右侧工作区的具象化编辑器。
+  const [videoSessionID, setVideoSessionID] = createSignal<string | undefined>(
+    videoLocationFromURL().sessionID,
+  )
   const [fileRequest, setFileRequest] = createSignal<FileRequest | undefined>(undefined)
   // agent 打开工作区时可指定根目录；未指定时跟随当前会话目录。
   const [workbenchDirectory, setWorkbenchDirectory] = createSignal<string | undefined>(undefined)
@@ -784,6 +793,17 @@ export const Chatbot = (props: ChatbotProps) => {
     setWorkbenchOpen(true)
     writeWorkbenchHash(true)
   }
+  /** 进入视频创作：收起侧栏、展开工作区，并把聊天切到对应会话。 */
+  const openVideoProject = (sessionID: string | undefined): void => {
+    setVideoSessionID(sessionID)
+    writeVideoURL(sessionID)
+    setSidebarOpen(false)
+    setWorkbenchOpen(true)
+    if (!sessionID) return
+    const match = sessions().find((info) => info.id === sessionID)
+    if (match && session()?.id !== sessionID) void openSession(match, { writeURL: false })
+  }
+
   const showWorkbench = (): void => {
     if (workbenchOpen()) return
     sidebarBeforeWorkbench = sidebarOpen()
@@ -1551,6 +1571,23 @@ export const Chatbot = (props: ChatbotProps) => {
     }),
   )
 
+  /**
+   * 后台 shell 跑在会话回合之外，`session.status` 早已是 idle。
+   * 页面刷新或 SSE 断线后，用服务端 shell 快照补齐“运行中”状态。
+   */
+  const syncShellStatus = async (directory: string | undefined): Promise<void> => {
+    if (directory === undefined) return
+    try {
+      const [list, shells] = await Promise.all([
+        api.sessions({ directory, order: "desc", limit: 500 }).catch(() => [] as readonly SessionInfo[]),
+        api.shells(directory),
+      ])
+      syncBackgroundShells(list.map((item) => item.id), shells)
+    } catch {
+      // 状态是尽力而为，失败不阻塞会话打开
+    }
+  }
+
   const openSession = async (info: SessionInfo, options?: { readonly writeURL?: boolean }) => {
     const previousSessionID = session()?.id
     setConfigPanelOpen(false)
@@ -1623,6 +1660,7 @@ export const Chatbot = (props: ChatbotProps) => {
     try {
       await refreshSession(info.id)
       void refreshInbox(info.id)
+      void syncShellStatus(directory)
       const busy = (info.time.busy ?? 0) > (info.time.idle ?? 0)
       setSending(busy)
     } catch (error) {
@@ -2032,6 +2070,19 @@ export const Chatbot = (props: ChatbotProps) => {
         openTaskCenter()
         return
       }
+      // /video deep link：收起侧栏 + 展开工作区，并按 URL 里的会话切过去。
+      if (isVideoRoute()) {
+        const videoID = videoLocationFromURL().sessionID
+        setVideoSessionID(videoID)
+        sidebarBeforeWorkbench = sidebarOpen()
+        setSidebarOpen(false)
+        setWorkbenchOpen(true)
+        if (videoID) {
+          const match = sessions().find((info) => info.id === videoID)
+          if (match && session()?.id !== videoID) void openSession(match, { writeURL: false })
+        }
+        return
+      }
       // /config deep link: open the requested config section on refresh.
       if (isConfigRoute()) {
         const section = configSectionFromLocation() ?? "experts"
@@ -2050,6 +2101,19 @@ export const Chatbot = (props: ChatbotProps) => {
     const offURL = onSessionURLChange((sessionID) => {
       // URL hash #workbench drives the right-side workbench layout.
       syncWorkbenchFromLocation()
+      // 视频创作路由：工作区固定展示剪辑器，聊天跟随 URL 里的会话。
+      if (isVideoRoute()) {
+        const videoID = videoLocationFromURL().sessionID
+        setVideoSessionID(videoID)
+        setSidebarOpen(false)
+        setWorkbenchOpen(true)
+        if (videoID) {
+          const match = sessions().find((info) => info.id === videoID)
+          if (match && session()?.id !== videoID) void openSession(match, { writeURL: false })
+        }
+        return
+      }
+      setVideoSessionID(undefined)
       // /tasks is a workspace route, not a session.
       if (isTasksRoute()) {
         openTaskCenter()
@@ -4146,6 +4210,7 @@ export const Chatbot = (props: ChatbotProps) => {
               activeSessionID={session()?.id}
               activePanel={activePanel()}
               onNewChat={startNewChat}
+              onOpenVideo={() => openVideoProject(undefined)}
               onSelectPanel={(panel) => {
                 if (panel === "tasks") {
                   openTaskCenter()
@@ -4237,13 +4302,19 @@ export const Chatbot = (props: ChatbotProps) => {
             <button
               type="button"
               class="topbar__info topbar__info--status"
-              classList={{ "is-live": sending() }}
+              classList={{ "is-live": currentStatus() !== null }}
               title="查看当前状态（/status）"
               aria-label="当前状态"
               onClick={() => openInfo("status")}
             >
               <span class="topbar__info-dot" aria-hidden="true" />
-              <span class="topbar__info-label">{sending() ? "运行中" : "空闲"}</span>
+              <span class="topbar__info-label">
+                {currentStatus() === "asking"
+                  ? "等待确认"
+                  : currentStatus() === "working"
+                    ? "运行中"
+                    : "空闲"}
+              </span>
               <span class="topbar__info-time">{elapsedLabel()}</span>
             </button>
             <button
@@ -4941,6 +5012,9 @@ export const Chatbot = (props: ChatbotProps) => {
             onDblClick={resetSplit}
             onKeyDown={nudgeSplit}
           />
+          <Show
+            when={isVideoRoute()}
+            fallback={
           <Workbench
             project={selectedProject()?.label ?? "当前工作目录"}
             session={activePanel() === "tasks" ? "任务管理" : session()?.title || "新会话"}
@@ -4958,6 +5032,12 @@ export const Chatbot = (props: ChatbotProps) => {
             onSendToChat={sendFileToChat}
             fileRequest={fileRequest()}
           />
+            }
+          >
+            <div class="workbench-panel workbench-panel--studio">
+              <VideoStudio sessionID={videoSessionID()} onOpenProject={openVideoProject} />
+            </div>
+          </Show>
         </>
       </Show>
 
@@ -5063,12 +5143,14 @@ export const Chatbot = (props: ChatbotProps) => {
       <Show when={infoOpen()}>
         <InfoModal
           mode={infoMode()}
+          directory={workspaceDirectory()}
+          projectID={session()?.projectID}
           context={{
             sessionID: session()?.id ?? "—",
             title: session()?.title ?? "新会话",
             agent: selectedAgent()?.name ?? "橙子助理",
             model: selected() ? modelName(selected()!) : "默认模型",
-            running: sending(),
+            running: currentStatus() === "working",
             elapsed: elapsedLabel(),
             messages: messages().length,
             ...(session()?.tokens

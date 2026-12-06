@@ -58,7 +58,7 @@ def check(tl, video: Path, project_frames: Path | None = None):
     loud = sh(["ffmpeg", "-hide_banner", "-i", str(video), "-af", "ebur128=framelog=quiet", "-f", "null", "-"]).stderr
     m = re.search(r"I:\s+(-?\d+\.\d+) LUFS", loud)
     lufs = float(m.group(1)) if m else None
-    black = sh(["ffmpeg", "-hide_banner", "-i", str(video), "-vf", "blackdetect=d=0.12:pix_th=0.96", "-an", "-f", "null", "-"]).stderr
+    black = sh(["ffmpeg", "-hide_banner", "-i", str(video), "-vf", "blackdetect=d=0.12:pix_th=0.10", "-an", "-f", "null", "-"]).stderr
     blacks = [l for l in black.splitlines() if "black_start" in l]
     rows.append(("G5 响度/黑场", lufs is not None and -18 <= lufs <= -14 and not blacks,
                  f"{lufs} LUFS / 黑场 {len(blacks)} 段"))
@@ -129,11 +129,30 @@ def check(tl, video: Path, project_frames: Path | None = None):
     rows.append(("G6 物料", not miss, "缺：" + ", ".join(miss) if miss else "字幕/口播稿/纯人声齐全"))
 
     ok = all(r[1] is not False for r in rows)
+    duration = round(float(probe["format"]["duration"]), 2)
+    size_mb = round(int(probe["format"]["size"]) / 1e6, 2)
     print(f"{'门禁':<14}{'结果':<6}详情")
     for name, passed, detail in rows:
         print(f"{name:<14}{'PASS' if passed else ('SKIP' if passed is None else 'FAIL'):<6}{detail}")
-    print(json.dumps({"ok": ok, "duration": round(float(probe["format"]["duration"]), 2),
-                      "size_mb": round(int(probe["format"]["size"]) / 1e6, 2)}, ensure_ascii=False))
+    print(json.dumps({"ok": ok, "duration": duration, "size_mb": size_mb}, ensure_ascii=False))
+
+    # 把结论落盘：UI 与 state.py sync 都靠 dist/10_自检报告.md 判定“质检员已完成”。
+    report = video.parent / "10_自检报告.md"
+    lines = [
+        "# 自检报告",
+        "",
+        f"- 成片：`{video.name}`",
+        f"- 时长：{duration}s　大小：{size_mb} MB",
+        f"- 结论：**{'PASS' if ok else 'FAIL'}**",
+        "",
+        "| 门禁 | 结果 | 详情 |",
+        "| --- | --- | --- |",
+    ]
+    for name, passed, detail in rows:
+        verdict = "PASS" if passed else ("SKIP" if passed is None else "FAIL")
+        lines.append(f"| {name} | {verdict} | {detail} |")
+    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(json.dumps({"report": str(report)}, ensure_ascii=False))
     return 0 if ok else 1
 
 

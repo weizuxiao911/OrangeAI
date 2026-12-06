@@ -13,6 +13,12 @@
 
 > 说明：0.2.1 已发布后按用户要求原地重建 dmg 并替换 GitHub Release 资产（`macos-arm64-v0.2.1` / `OrangeAI_0.2.1_aarch64.dmg`），版本号不变。按协作约定「原地重建需在 CHANGELOG 注明」记录于此。
 
+- 用量概览对齐 project 口径：「当前项目 / 全局」两个 tab 都走官方 `experimental/session/stats`（项目 tab 带 `project` 参数），会话数、子会话、步骤、提问、工具调用、成本、活跃天数在两 tab 字段一致；按会话明细按 `projectID` 汇总，输入/输出/缓存/成本逐会话可见。此前项目 tab 用目录内会话本地求和，只有 tokens/成本，缺步骤/提问/工具调用，与全局 tab 不一致。
+- 会话状态对齐 TUI：自身运行、任一子会话运行、或后台 shell 仍在跑，都显示「运行中」。后台 shell 在工具调用完成时就已脱离回合（`session.status` 为 idle），改由 `session.shell.started/ended`、工具结果的 `metadata.shellID`、inbox 后台结果三处事件跟踪，并在打开会话时用 `/api/shell` 快照补齐（刷新页面不丢状态）；顶栏状态、侧栏/历史会话状态点统一读同一状态源。
+- 历史会话 hover 操作按钮改为主题色（暗色下不再是刺眼白块），补齐行圆角与图标对比度。
+- 窄宽度自适配：消息头（Shell/助手标题）的工具栏状态改为不收缩、命令/模型名可省略号截断，工具 chip 的状态与增删行数不换行；工作区左右分栏把对话压到 360px 时，不再出现「已/完/成」竖排和横向溢出。实测 366px 对话栏无挤压文本、无横向滚动。
+- 「当前状态」弹窗宽度收窄到 440px（用量概览单独 600px），不再和用量共用大宽度。
+
 - 修复 @ 提及图片在用户消息里裂图：会话消息已带回内联 base64，图片附件优先用它渲染，缺字节时回退 `file://` 经官方 fs.read 取 blob；两者都失败则显示文件卡片，不再出现打不开的图片预览。缩略图可点击放大，Playwright 实测 naturalWidth 1024。`Chat` 新增 `base`（当前工作目录）作为 fs.read 的读取根。
 
 - 生图 MCP 新增 `image_control`（Z-Image-Turbo + ControlNet Union）：按参考图 canny/hed/depth/pose/mlsd 控制轮廓生成，`-q 8`、`--low-ram`，峰值约 12GB、8 步约 33 秒。实测 canny 用不透明参考图能严格跟随轮廓（透明底小图效果差，需不透明清晰参考图）。首次下载约 50GB（Turbo 44G + ControlNet 6.3G）。

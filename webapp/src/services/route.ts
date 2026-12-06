@@ -10,6 +10,8 @@
 const SESSION_PATH = /^\/(ses_[^/]+)\/?$/
 const CONFIG_PATH = /^\/config(?:\/(experts|skills|plugins|connectors))?\/?$/
 const TASKS_PATH = /^\/tasks\/?$/
+// 视频创作是独立路由页：/video 列表，/video/<sessionId> 剪辑器。
+const VIDEO_PATH = /^\/video(?:\/(ses_[^/]+))?\/?$/
 const DASHBOARD_PATH = "/dashboard"
 const WORKBENCH_HASH = "#workbench"
 
@@ -80,6 +82,32 @@ export const isConfigRoute = (): boolean => configSectionFromLocation() !== unde
 
 /** Whether the current URL is the scheduled-tasks route. */
 export const isTasksRoute = (): boolean => TASKS_PATH.test(window.location.pathname)
+
+export interface VideoLocation {
+  /** 命中 /video 路由 */
+  readonly video: boolean
+  /** /video/<sessionId> 时的会话 id */
+  readonly sessionID?: string
+}
+
+/** Parse the video studio route from the current pathname. */
+export const videoLocationFromURL = (): VideoLocation => {
+  const match = VIDEO_PATH.exec(window.location.pathname)
+  if (!match) return { video: false }
+  return match[1] ? { video: true, sessionID: match[1] } : { video: true }
+}
+
+/** Whether the current URL is the video studio route (list or editor). */
+export const isVideoRoute = (): boolean => VIDEO_PATH.test(window.location.pathname)
+
+/** Navigate to the video studio list or one project's editor. */
+export const writeVideoURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
+  const path = sessionID ? `/video/${encodeURIComponent(sessionID)}` : "/video"
+  if (window.location.pathname === path) return
+  const state = { chengziVideo: sessionID ?? null }
+  if (mode === "replace") window.history.replaceState(state, "", path)
+  else window.history.pushState(state, "", path)
+}
 
 /** Navigate to the scheduled-tasks page. */
 export const writeTasksURL = (mode: "push" | "replace" = "push"): void => {

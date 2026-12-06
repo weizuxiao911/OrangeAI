@@ -52,6 +52,8 @@ interface SidebarProps {
   readonly activeSessionID?: string | undefined
   readonly activePanel: SidebarPanel
   readonly onNewChat: () => void
+  /** 视频创作是独立路由页（/video），不走 panel 状态。 */
+  readonly onOpenVideo?: () => void
   readonly onSelectPanel: (panel: Exclude<SidebarPanel, "chat">) => void
   readonly onCreateProject: () => void
   readonly onSelectProject: (project: SidebarProject) => void
@@ -116,6 +118,13 @@ const TasksIcon = () => (
     <circle cx="12" cy="12.5" r="7.6" />
     <path d="M12 8.4v4.3l2.9 1.7" />
     <path d="M9.4 3.2h5.2" />
+  </svg>
+)
+
+const VideoIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="2.6" y="6" width="13.2" height="12" rx="3" />
+    <path d="M15.8 11.2l4.1-2.5a.9.9 0 0 1 1.4.8v4.9a.9.9 0 0 1-1.4.8l-4.1-2.5z" />
   </svg>
 )
 
@@ -657,7 +666,7 @@ export const Sidebar = (props: SidebarProps) => {
       <nav class="side-nav" aria-label="功能">
         <button type="button" class="side-nav__item" onClick={props.onNewChat}>
           <NewChatIcon />
-          <span>新对话</span>
+          <span>开始对话</span>
         </button>
         <button
           type="button"
@@ -668,6 +677,12 @@ export const Sidebar = (props: SidebarProps) => {
           <TasksIcon />
           <span>定时任务</span>
         </button>
+        <Show when={props.onOpenVideo}>
+          <button type="button" class="side-nav__item" onClick={() => props.onOpenVideo?.()}>
+            <VideoIcon />
+            <span>视频创作</span>
+          </button>
+        </Show>
         <button
           type="button"
           class="side-nav__item"

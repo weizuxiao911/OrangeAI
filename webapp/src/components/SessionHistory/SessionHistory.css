@@ -107,11 +107,11 @@
   border-radius: 9px;
 }
 .session-row:hover {
-  --row-bg: #f8f5f3;
+  --row-bg: color-mix(in srgb, var(--tone-brown) 5.5%, var(--tone-surface));
   background: color-mix(in srgb, var(--tone-brown) 5.5%, transparent);
 }
 .session-row.is-active {
-  --row-bg: #fcf0e6;
+  --row-bg: color-mix(in srgb, var(--tone-accent) 11%, var(--tone-surface));
   background: var(--accent-soft);
 }
 .session-row__main {
@@ -235,6 +235,7 @@
   align-items: center;
   gap: 0;
   padding-left: 20px;
+  border-radius: 0 9px 9px 0;
   background: linear-gradient(90deg, transparent 0, var(--row-bg) 18px);
   opacity: 0;
   pointer-events: none;
@@ -257,7 +258,7 @@
   width: 26px;
   height: 26px;
   border-radius: 6px;
-  color: var(--fg-faint);
+  color: var(--fg-muted);
 }
 .session-icon:hover {
   background: color-mix(in srgb, var(--tone-brown) 8%, transparent);

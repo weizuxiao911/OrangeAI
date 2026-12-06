@@ -153,6 +153,16 @@ export interface ShellRun {
   readonly exit?: number
 }
 
+/** Running shells for one location; `metadata.sessionID` attributes them. */
+export interface ShellListEntry {
+  readonly id: string
+  readonly status: "running" | "exited" | "timeout" | "killed"
+  readonly metadata?: {
+    readonly sessionID?: string
+    readonly background?: boolean
+  }
+}
+
 export const api = {
   models: () => dataOf<ModelInfo[]>("/api/model"),
   providers: () => dataOf<ProviderInfo[]>("/api/provider"),
@@ -204,6 +214,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ command, cwd }),
     }),
+  shells: (directory: string) => {
+    const params = new URLSearchParams()
+    params.set("location[directory]", directory)
+    return dataOf<ShellListEntry[]>(`/api/shell?${params.toString()}`)
+  },
   shellInfo: (shellID: string) =>
     dataOf<ShellRun>(`/api/shell/${encodeURIComponent(shellID)}`),
   shellOutput: (shellID: string) =>
@@ -450,9 +465,13 @@ export const api = {
     ),
 
   /** GET /api/experimental/session/stats — 本地会话的 token/cost/工具用量汇总。 */
-  sessionStats: (options?: { readonly tools?: "none" | "summary" | "detail" }) => {
+  sessionStats: (options?: {
+    readonly tools?: "none" | "summary" | "detail"
+    readonly project?: string
+  }) => {
     const params = new URLSearchParams()
     if (options?.tools) params.set("tools", options.tools)
+    if (options?.project) params.set("project", options.project)
     const query = params.toString()
     return dataOf<SessionStatsInfo>(`/api/experimental/session/stats${query ? `?${query}` : ""}`)
   },

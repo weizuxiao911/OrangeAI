@@ -21,15 +21,36 @@ description: 视频项目的唯一执行管线（时间轴→配音→渲染→�
 ## 0. 项目结构
 
 ```
-<project>/
+<project>/                     # 即会话工作区里的 .video/
+├── state.json           # 唯一进度真源（AI 写，UI 只读）
+├── edits.jsonl          # 用户在 UI 的编辑记录（UI 写，AI 读）
 ├── script.json          # 台词：scenes[].lines[].beats
 ├── style-spec.json      # 风格与画布（比例、配色、字体、字幕、素材清单）
 ├── assets/              # 官方图标 / 真实界面截图 / 生成图
 ├── vo/                  # 逐句配音 wav + durations.json
 ├── frames/              # 逐帧图片（可断点续传）
 ├── build/               # timeline.json / audio_mix.m4a / 中间产物
-└── dist/                # 交付物
+└── dist/                # 交付物（成片 / 字幕 / 口播稿 / 10_自检报告.md）
 ```
+
+### 状态契约（AI 与 UI 共用一份事实，硬规则）
+
+1. **`.video/state.json` 是唯一进度真源**。UI 的「制作阶段」直接读它，不得另立进度文件或只在对话里说「已完成」。
+2. 每个阶段产物落盘后立刻回写：
+
+   ```bash
+   python3 scripts/kit/state.py set --project <dir> --stage 配音师 --status done --agent 配音师 --note "32 句 / 58.2s"
+   ```
+
+3. 交接给下一个专家前、以及收尾交付前，必须跑一次幂等自检：
+
+   ```bash
+   python3 scripts/kit/state.py sync --project <dir>
+   ```
+
+   产物齐了会自动标 done；产物缺失会把 done 回退为 pending —— 状态永远与磁盘一致。
+4. `audit.py` 会把结论写进 `dist/10_自检报告.md`；写完再 `set 质检员 done`。
+5. 用户在 UI 里改动的记录追加在 `.video/edits.jsonl`（每行 JSON：`ts / actor / target / before / after`）。**接手任何改片、补物料、重跑任务前先读它**，只重跑受影响部分（`tts_batch --only`、`render --start/--end`、`assemble` 增量），不要整片重来。
 
 ## 1. 五条铁律（违反必出事故）
 

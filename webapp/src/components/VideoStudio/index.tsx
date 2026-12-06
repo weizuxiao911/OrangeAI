@@ -1,0 +1,1345 @@
+/**
+ * 视频创作工作区（/video 与 /video/<sessionId>）。
+ *
+ * 三区布局（按产品定义）：
+ *   顶栏：左=标题+状态，右=导出成片（下载 mp4）
+ *   编辑区：左=tab（分镜 / 素材（工作目录）/ 成片），右=内容区（默认视频，可打开产物文件）
+ *   活动栏：时间轴四轨（画面 / 配音 / 字幕 / 音乐），可选中、可插入素材、可拖动/删除插入片段
+ *
+ * 数据源全部是管线真实产物（.video/script.json、build/timeline.json、state.json、vo、frames、dist），
+ * 用户插入的素材与轨道位置存在 .video/edit-tracks.json，并追加到 .video/edits.jsonl 供 AI 感知。
+ */
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { api } from "../../services/api"
+import { FileWorkbench } from "../Workbench/FileWorkbench"
+import "./index.css"
+
+type ScriptLine = { id: string; text: string; beats?: readonly string[] }
+type ScriptScene = { id: string; chip?: string; layout?: string; lines?: readonly ScriptLine[] }
+type Script = {
+  title?: string
+  canvas?: { width?: number; height?: number }
+  fps?: number
+  scenes?: readonly ScriptScene[]
+  beats?: Record<string, string>
+}
+
+type TimelineLine = { id: string; text: string; start: number; end: number }
+type TimelineScene = {
+  id: string
+  chip?: string
+  layout?: string
+  start: number
+  end: number
+  lines?: readonly TimelineLine[]
+  line_abs?: readonly TimelineLine[]
+}
+type Timeline = {
+  total: number
+  fps: number
+  canvas?: { width?: number; height?: number }
+  width?: number
+  height?: number
+  scenes?: readonly TimelineScene[]
+  srt?: readonly { start: number; end: number; text: string }[]
+}
+
+type StageState = { status?: string; artifact?: string; agent?: string; note?: string; at?: string }
+type ProjectState = { stages?: Record<string, StageState> }
+
+type FileEntry = { name: string; size: number }
+
+type Project = {
+  directory: string
+  script: Script | null
+  timeline: Timeline | null
+  state: ProjectState | null
+  dist: readonly FileEntry[]
+  voice: readonly FileEntry[]
+  voiceDir: string
+  music: readonly FileEntry[]
+  frames: number
+  hasVideoDir: boolean
+}
+
+type TrackName = "画面" | "配音" | "字幕" | "音乐"
+
+type OverlayClip = {
+  id: string
+  track: TrackName
+  name: string
+  path: string
+  start: number
+  duration: number
+  kind: "video" | "audio" | "image"
+}
+
+type ViewerState =
+  | { kind: "video"; path: string; name: string }
+  | { kind: "audio"; path: string; name: string }
+  | { kind: "image"; path: string; name: string }
+  | { kind: "text"; name: string; text: string }
+  | { kind: "none" }
+
+const STAGES: readonly { name: string; artifact: string }[] = [
+  { name: "选题策划", artifact: "brief.md" },
+  { name: "编剧", artifact: "script.json" },
+  { name: "导演", artifact: "style-spec.json" },
+  { name: "制片", artifact: "assets/SOURCES.md" },
+  { name: "配音师", artifact: "vo/durations.json" },
+  { name: "渲染师", artifact: "frames" },
+  { name: "合成师", artifact: "dist" },
+  { name: "质检员", artifact: "dist/10_自检报告.md" },
+]
+
+const TRACKS: readonly TrackName[] = ["画面", "配音", "字幕", "音乐"]
+
+const readText = async (directory: string, path: string): Promise<string | null> => {
+  const query = new URLSearchParams({ "location[directory]": directory })
+  const response = await fetch(`/api/fs/read/${path}?${query.toString()}`, { cache: "no-store" })
+  if (!response.ok) return null
+  return response.text()
+}
+
+const writeText = async (directory: string, path: string, content: string | Blob): Promise<void> => {
+  const query = new URLSearchParams({ path, "location[directory]": directory })
+  const response = await fetch(`/api/experimental/fs/write?${query.toString()}`, {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream" },
+    body: content,
+  })
+  if (!response.ok) throw new Error(`写入失败（HTTP ${response.status}）`)
+}
+
+const listDir = async (
+  directory: string,
+  path: string,
+): Promise<readonly { name: string; size: number; type: "file" | "directory" }[]> => {
+  const response = await fetch(`/api/fs/browse?path=${encodeURIComponent(path)}`, {
+    headers: { "x-opencode-directory": encodeURIComponent(directory) },
+  })
+  if (!response.ok) return []
+  const payload = (await response.json()) as {
+    entries?: readonly { path: string; type: string; size?: number }[]
+  }
+  return (payload.entries ?? []).map((entry) => ({
+    name: entry.path,
+    size: entry.size ?? 0,
+    type: entry.type === "directory" ? "directory" : "file",
+  }))
+}
+
+const mediaURL = (directory: string, path: string): string => {
+  const query = new URLSearchParams({ "location[directory]": directory })
+  return `/api/fs/read/${path}?${query.toString()}`
+}
+
+const parseJSON = <T,>(raw: string | null): T | null => {
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return null
+  }
+}
+
+const clock = (seconds: number): string => {
+  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
+  const total = Math.floor(safe)
+  const mm = String(Math.floor(total / 60)).padStart(2, "0")
+  const ss = String(total % 60).padStart(2, "0")
+  // 毫秒级：mm:ss.mmm
+  const ms = String(Math.round((safe - total) * 1000)).padStart(3, "0")
+  return `${mm}:${ss}.${ms}`
+}
+const shortTime = (seconds: number): string => clock(seconds).slice(0, 5)
+
+const sizeLabel = (bytes: number): string => {
+  if (!bytes) return ""
+  if (bytes > 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+const kindOf = (name: string): "video" | "audio" | "image" | "text" | "other" => {
+  const ext = name.split(".").pop()?.toLowerCase() ?? ""
+  if (["mp4", "mov", "webm", "m4v"].includes(ext)) return "video"
+  if (["wav", "mp3", "m4a", "aac", "flac"].includes(ext)) return "audio"
+  if (["png", "jpg", "jpeg", "webp", "gif"].includes(ext)) return "image"
+  if (["json", "md", "txt", "srt", "html", "csv", "log", "py", "sh"].includes(ext)) return "text"
+  return "other"
+}
+
+const appendEditLog = async (directory: string, entry: Record<string, unknown>): Promise<void> => {
+  const existing = (await readText(directory, ".video/edits.jsonl")) ?? ""
+  const next = `${existing}${existing && !existing.endsWith("\n") ? "\n" : ""}${JSON.stringify(entry)}\n`
+  await writeText(directory, ".video/edits.jsonl", next)
+}
+
+const loadProject = async (directory: string): Promise<Project> => {
+  const [scriptRaw, timelineRaw, stateRaw, dist, voList, musicFiles, frames] = await Promise.all([
+    readText(directory, ".video/script.json"),
+    readText(directory, ".video/build/timeline.json").then(
+      (value) => value ?? readText(directory, ".video/timeline.json"),
+    ),
+    readText(directory, ".video/state.json"),
+    listDir(directory, ".video/dist"),
+    listDir(directory, ".video/vo"),
+    listDir(directory, ".video/music"),
+    listDir(directory, ".video/frames"),
+  ])
+  const voiceDir = voList.length > 0 ? ".video/vo" : ".video/tts"
+  const voice = voList.length > 0 ? voList : await listDir(directory, voiceDir)
+  return {
+    directory,
+    script: parseJSON<Script>(scriptRaw),
+    timeline: parseJSON<Timeline>(timelineRaw),
+    state: parseJSON<ProjectState>(stateRaw),
+    dist: dist.filter((file) => file.type === "file"),
+    voice: voice.filter((file) => file.type === "file"),
+    voiceDir,
+    music: musicFiles.filter((file) => file.type === "file"),
+    frames: frames.filter((file) => file.type === "file").length,
+    hasVideoDir:
+      scriptRaw !== null || timelineRaw !== null || stateRaw !== null || dist.length > 0 || voice.length > 0,
+  }
+}
+
+/** 产物存在性兜底：管线若忘记回写 state.json，用磁盘事实补齐。 */
+const hasArtifact = (project: Project, stage: string): boolean => {
+  switch (stage) {
+    case "编剧":
+      return Boolean(project.script)
+    case "导演":
+      return (project.timeline?.scenes?.length ?? 0) > 0
+    case "配音师":
+      return project.voice.some((file) => file.name.endsWith(".wav"))
+    case "渲染师":
+      return project.frames > 0
+    case "合成师":
+      return project.dist.some((file) => file.name.endsWith(".mp4"))
+    case "质检员":
+      return project.dist.some((file) => file.name.includes("自检"))
+    default:
+      return false
+  }
+}
+
+const stageStatus = (project: Project, stage: string): "done" | "running" | "failed" | "pending" => {
+  const recorded = project.state?.stages?.[stage]?.status
+  if (recorded === "done") return "done"
+  if (recorded === "failed") return "failed"
+  if (recorded === "running" || recorded === "doing") return "running"
+  if (hasArtifact(project, stage)) return "running"
+  return "pending"
+}
+const stageStatusOf = (project: Project | null, stage: string): "done" | "running" | "failed" | "pending" =>
+  project ? stageStatus(project, stage) : "pending"
+
+const VideoList = (props: { readonly onOpen: (sessionID: string) => void }) => {
+  const [items, setItems] = createSignal<readonly { id: string; title: string; directory: string }[]>([])
+  const [loading, setLoading] = createSignal(true)
+
+  onMount(() => {
+    void (async () => {
+      try {
+        const response = await fetch("/api/session?limit=60&order=desc")
+        const payload = (await response.json()) as {
+          data?: readonly { id: string; title?: string; location?: { directory?: string } }[]
+        }
+        const probes = (payload.data ?? [])
+          .filter((session) => Boolean(session.location?.directory))
+          .map((session) => async () => {
+            const directory = session.location!.directory!
+            const raw = await readText(directory, ".video/script.json")
+            if (raw === null) return undefined
+            const script = parseJSON<Script>(raw)
+            return { id: session.id, title: script?.title || session.title || "未命名视频", directory }
+          })
+        const found: { id: string; title: string; directory: string }[] = []
+        for (let index = 0; index < probes.length; index += 8) {
+          const batch = await Promise.all(probes.slice(index, index + 8).map((run) => run()))
+          for (const item of batch) if (item) found.push(item)
+        }
+        setItems(found)
+      } finally {
+        setLoading(false)
+      }
+    })()
+  })
+
+  return (
+    <div class="vstudio vstudio--list">
+      <header class="vstudio__topbar">
+        <div class="vstudio__title-row"><strong class="vstudio__title">视频创作</strong></div>
+        <span class="vstudio__grow" />
+        <span class="vstudio__hint">{items().length} 个项目</span>
+      </header>
+      <div class="vstudio__list">
+        <Show when={!loading()} fallback={<p class="vstudio__empty">正在查找视频项目…</p>}>
+          <Show when={items().length > 0} fallback={<p class="vstudio__empty">还没有视频项目。在对话里让「视频创作专家」做一个视频。</p>}>
+            <For each={items()}>
+              {(item) => (
+                <button type="button" class="vcard" onClick={() => props.onOpen(item.id)}>
+                  <strong class="vcard__title">{item.title}</strong>
+                  <span class="vcard__dir">{item.directory.replace(/^.*\/workspaces\//, "workspaces/")}</span>
+                </button>
+              )}
+            </For>
+          </Show>
+        </Show>
+      </div>
+    </div>
+  )
+}
+
+const VideoEditor = (props: { readonly sessionID: string }) => {
+  const [project, setProject] = createSignal<Project | null>(null)
+  const [loading, setLoading] = createSignal(true)
+  const [note, setNote] = createSignal<string | null>(null)
+  const [sideTab, setSideTab] = createSignal<"scenes" | "assets" | "deliver">("scenes")
+  const [viewer, setViewer] = createSignal<ViewerState>({ kind: "none" })
+  const [selected, setSelected] = createSignal<
+    | { kind: "scene"; sceneID: string }
+    | { kind: "line"; sceneID: string; lineID: string }
+    | { kind: "clip"; clipID: string }
+    | null
+  >(null)
+  const [draftText, setDraftText] = createSignal("")
+  const [playhead, setPlayhead] = createSignal(0)
+  const [zoom, setZoom] = createSignal(1)
+  const [viewWidth, setViewWidth] = createSignal(760)
+  const [playing, setPlaying] = createSignal(false)
+  const [clips, setClips] = createSignal<readonly OverlayClip[]>([])
+  const [insertTrack, setInsertTrack] = createSignal<TrackName | null>(null)
+  let videoEl: HTMLVideoElement | undefined
+  let observer: ResizeObserver | undefined
+
+  const loadOverlay = async (directory: string): Promise<void> => {
+    const raw = await readText(directory, ".video/edit-tracks.json")
+    const parsed = parseJSON<{ clips?: readonly OverlayClip[] }>(raw)
+    setClips(parsed?.clips ?? [])
+  }
+
+  const reload = async (): Promise<void> => {
+    setLoading(true)
+    try {
+      const info = await fetch(`/api/session/${encodeURIComponent(props.sessionID)}`).then((r) => r.json())
+      const directory: string | undefined = info?.data?.location?.directory
+      if (!directory) {
+        setNote("没拿到会话工作目录")
+        setProject(null)
+        return
+      }
+      const next = await loadProject(directory)
+      setProject(next)
+      await loadOverlay(directory)
+      const video = next.dist.find((file) => file.name.endsWith(".mp4"))
+      if (video && viewer().kind === "none") {
+        setViewer({ kind: "video", path: `.video/dist/${video.name}`, name: video.name })
+      }
+    } catch (cause) {
+      setNote(String(cause))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  let signature = ""
+  let timer: number | undefined
+  const fingerprint = async (directory: string): Promise<string> => {
+    const files = [".video/script.json", ".video/build/timeline.json", ".video/state.json", ".video/edit-tracks.json"]
+    const parts = await Promise.all(
+      files.map(async (file) => {
+        try {
+          const response = await fetch(`/api/fs/stat?path=${encodeURIComponent(file)}`, {
+            headers: { "x-opencode-directory": encodeURIComponent(directory) },
+            cache: "no-store",
+          })
+          if (!response.ok) return `${file}:-`
+          const payload = (await response.json()) as { modified?: number }
+          return `${file}:${payload.modified ?? 0}`
+        } catch {
+          return `${file}:-`
+        }
+      }),
+    )
+    return parts.join("|")
+  }
+
+  const attachScroll = (element: HTMLDivElement): void => {
+    observer?.disconnect()
+    observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0
+      if (width > 0) setViewWidth(width)
+    })
+    observer.observe(element)
+  }
+
+  onMount(() => {
+    void (async () => {
+      await reload()
+      const directory = project()?.directory
+      if (!directory) return
+      signature = await fingerprint(directory)
+      timer = window.setInterval(() => {
+        void (async () => {
+          const next = await fingerprint(directory)
+          if (!signature) {
+            signature = next
+            return
+          }
+          if (next === signature) return
+          signature = next
+          setProject(await loadProject(directory))
+          await loadOverlay(directory)
+        })()
+      }, 2500)
+    })()
+    // 编辑器快捷键：空格播放/暂停、Delete 删除片段、←/→ 微调、⌘Z 撤销
+    const onKey = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null
+      const typing =
+        target !== null &&
+        (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable)
+      if (typing) return
+      const clip = selectedClip()
+      if (event.key === " ") {
+        event.preventDefault()
+        togglePlay()
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault()
+        if (event.shiftKey) void redo()
+        else void undo()
+        return
+      }
+      if ((event.key === "Delete" || event.key === "Backspace") && clip) {
+        event.preventDefault()
+        removeClip(clip.id)
+        return
+      }
+      if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && clip) {
+        event.preventDefault()
+        const step = (event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 0.5 : 0.1)
+        moveClip(clip.id, step)
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    onCleanup(() => {
+      window.removeEventListener("keydown", onKey)
+      observer?.disconnect()
+      window.clearInterval(timer)
+    })
+  })
+
+  const openTab = (tab: "scenes" | "assets" | "deliver"): void => {
+    setSideTab(tab)
+  }
+
+  const openFile = async (path: string, name: string): Promise<void> => {
+    const directory = project()?.directory
+    if (!directory) return
+    const kind = kindOf(name)
+    if (kind === "text" || kind === "other") {
+      const text = await readText(directory, path)
+      setViewer({ kind: "text", name, text: text ?? "（无法读取）" })
+      return
+    }
+    setViewer({ kind: kind as "video" | "audio" | "image", path, name })
+  }
+
+  const total = () => {
+    const base = project()?.timeline?.total ?? 0
+    const extra = clips().reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0)
+    return Math.max(base, extra)
+  }
+  const scenes = () => project()?.timeline?.scenes ?? []
+  const videoFile = () => project()?.dist.find((file) => file.name.endsWith(".mp4"))
+  const pxPerSec = createMemo(() => Math.max(4, (viewWidth() - 12) / Math.max(total(), 0.5)) * zoom())
+  /** 刻度自适应：按像素密度选步长，保证每个标签之间至少 ~78px。 */
+  const TICK_STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300]
+  const tickStep = createMemo(() => {
+    const per = pxPerSec()
+    return TICK_STEPS.find((step) => step * per >= 78) ?? 600
+  })
+  const ticks = createMemo(() => {
+    const step = tickStep()
+    const out: number[] = []
+    const totalSeconds = total()
+    for (let t = 0; t <= totalSeconds + step / 2; t += step) out.push(Math.round(t * 1000) / 1000)
+    return out
+  })
+  const formatTick = (t: number): string => {
+    const mm = String(Math.floor(t / 60)).padStart(2, "0")
+    const ss = String(Math.floor(t % 60)).padStart(2, "0")
+    if (tickStep() >= 1) return `${mm}:${ss}`
+    const ms = String(Math.round((t - Math.floor(t)) * 1000)).padStart(3, "0")
+    return `${mm}:${ss}.${ms}`
+  }
+
+  const trackWidth = () => Math.max(viewWidth() - 12, total() * pxPerSec())
+
+  const linesOf = (scene: TimelineScene | undefined): readonly TimelineLine[] => {
+    if (!scene) return []
+    if (scene.line_abs && scene.line_abs.length > 0) return scene.line_abs
+    const base = scene.start
+    return (scene.lines ?? []).map((line) => ({ ...line, start: base + line.start, end: base + line.end }))
+  }
+
+  const doneStages = (): number => {
+    const current = project()
+    if (!current) return 0
+    return STAGES.filter((stage) => stageStatus(current, stage.name) === "done").length
+  }
+  const statusTone = (): "done" | "failed" | "active" => {
+    const current = project()
+    if (!current) return "active"
+    if (STAGES.some((stage) => stageStatus(current, stage.name) === "failed")) return "failed"
+    return doneStages() === STAGES.length ? "done" : "active"
+  }
+  const statusLabel = (): string =>
+    statusTone() === "done" ? "已完成" : statusTone() === "failed" ? "有失败项" : "制作中"
+  const canvasLabel = (): string => {
+    const timeline = project()?.timeline
+    const width = timeline?.canvas?.width ?? timeline?.width
+    const height = timeline?.canvas?.height ?? timeline?.height
+    return width && height ? `${width}×${height}` : "—"
+  }
+
+  const seekTo = (seconds: number): void => {
+    const clamped = Math.min(Math.max(0, seconds), Math.max(total(), 0.01))
+    setPlayhead(clamped)
+    if (videoEl && Number.isFinite(videoEl.duration)) videoEl.currentTime = clamped
+  }
+  const seekFromEvent = (event: MouseEvent & { currentTarget: HTMLElement }): void => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    seekTo((event.clientX - rect.left) / pxPerSec())
+  }
+  /** 点时间轴上的片段也按点击位置精确定位（不吸附到片段起点）。 */
+  const seekFromClip = (event: MouseEvent & { currentTarget: HTMLElement }, track: HTMLElement | null): void => {
+    const host = track ?? event.currentTarget.parentElement
+    if (!host) return
+    const rect = host.getBoundingClientRect()
+    seekTo((event.clientX - rect.left) / pxPerSec())
+  }
+  const togglePlay = (): void => {
+    if (!videoEl) return
+    if (videoEl.paused) void videoEl.play()
+    else videoEl.pause()
+  }
+  const sceneAt = (): TimelineScene | undefined => {
+    const list = scenes()
+    const first = list[0]
+    if (!first) return undefined
+    const t = playhead()
+    // 片头（早于第一镜）与片尾都夹到最近的镜头，不能一律回落到最后一镜
+    if (t < first.start) return first
+    return list.find((scene) => t >= scene.start && t < scene.end) ?? list[list.length - 1] ?? first
+  }
+
+  const selectScene = (sceneID: string): void => {
+    setSelected({ kind: "scene", sceneID })
+    const scene = scenes().find((item) => item.id === sceneID)
+    if (scene) seekTo(scene.start + 0.02)
+  }
+  const selectLine = (sceneID: string, lineID: string, options?: { readonly seek?: boolean }): void => {
+    setSelected({ kind: "line", sceneID, lineID })
+    const scene = scenes().find((item) => item.id === sceneID)
+    const line = linesOf(scene).find((item) => item.id === lineID)
+    const text =
+      project()?.script?.scenes?.find((item) => item.id === sceneID)?.lines?.find((item) => item.id === lineID)?.text ??
+      line?.text ??
+      ""
+    setDraftText(text)
+    if (line && options?.seek !== false) seekTo(line.start)
+  }
+  const selectedScene = () => {
+    const target = selected()
+    return target && target.kind !== "clip" ? scenes().find((item) => item.id === target.sceneID) : undefined
+  }
+  const selectedLine = () => {
+    const target = selected()
+    if (!target || target.kind !== "line") return undefined
+    return linesOf(selectedScene()).find((item) => item.id === target.lineID)
+  }
+  const selectedLineID = (): string | undefined => {
+    const target = selected()
+    return target && target.kind === "line" ? target.lineID : undefined
+  }
+  const isSceneActive = (sceneID: string): boolean => {
+    const target = selected()
+    return Boolean(target && target.kind !== "clip" && target.sceneID === sceneID)
+  }
+  const isClipActive = (clipID: string): boolean => {
+    const target = selected()
+    return Boolean(target && target.kind === "clip" && target.clipID === clipID)
+  }
+  const viewerPath = (): string => {
+    const state = viewer()
+    return state.kind === "none" ? "" : (state as { path?: string }).path ?? ""
+  }
+  const selectedClip = () => {
+    const target = selected()
+    return target && target.kind === "clip" ? clips().find((clip) => clip.id === target.clipID) : undefined
+  }
+
+  const saveLine = async (): Promise<void> => {
+    const current = project()
+    const target = selected()
+    if (!current || !current.script || !target || target.kind !== "line") return
+    const before =
+      current.script.scenes
+        ?.find((scene) => scene.id === target.sceneID)
+        ?.lines?.find((line) => line.id === target.lineID)?.text ?? ""
+    const next: Script = {
+      ...current.script,
+      scenes: (current.script.scenes ?? []).map((scene) =>
+        scene.id !== target.sceneID
+          ? scene
+          : {
+              ...scene,
+              lines: (scene.lines ?? []).map((line) =>
+                line.id !== target.lineID ? line : { ...line, text: draftText() },
+              ),
+            },
+      ),
+    }
+    try {
+      await writeText(current.directory, ".video/script.json", `${JSON.stringify(next, null, 2)}\n`)
+      await appendEditLog(current.directory, {
+        ts: new Date().toISOString(),
+        actor: "user",
+        target: `${target.sceneID}/${target.lineID}`,
+        field: "script.json:lines[].text",
+        before,
+        after: draftText(),
+      })
+      setProject({ ...current, script: next })
+      setNote("已写入 script.json + edits.jsonl；配音/画面需重跑受影响部分")
+    } catch (cause) {
+      setNote(String(cause))
+    }
+  }
+
+  const rerun = async (): Promise<void> => {
+    const target = selected()
+    if (!target) return
+    const sceneID = target.kind === "clip" ? "插入片段" : target.sceneID
+    const prompt = `我在视频创作台改了 ${sceneID} 相关数据（已写入 .video/ 并记入 edits.jsonl）。请先读 edits.jsonl，再按 video-production 管线只重跑受影响部分（配音/渲染/合成/自检），每步 state.py set 回写，收尾 state.py sync。`
+    try {
+      await fetch(`/api/session/${encodeURIComponent(props.sessionID)}/prompt`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: prompt }),
+      })
+      setNote("已把重跑指令发给当前会话")
+    } catch (cause) {
+      setNote(String(cause))
+    }
+  }
+
+  const [past, setPast] = createSignal<readonly (readonly OverlayClip[])[]>([])
+  const [future, setFuture] = createSignal<readonly (readonly OverlayClip[])[]>([])
+
+  const persist = async (next: readonly OverlayClip[]): Promise<void> => {
+    const directory = project()?.directory
+    if (!directory) return
+    setClips(next)
+    await writeText(directory, ".video/edit-tracks.json", `${JSON.stringify({ clips: next }, null, 2)}\n`)
+  }
+  /** 记录一步可撤销的编辑 */
+  const commitOverlay = async (next: readonly OverlayClip[]): Promise<void> => {
+    setPast([...past(), clips()])
+    setFuture([])
+    await persist(next)
+  }
+  const undo = async (): Promise<void> => {
+    const stack = past()
+    const last = stack[stack.length - 1]
+    if (!last) return
+    setPast(stack.slice(0, -1))
+    setFuture([clips(), ...future()])
+    await persist(last)
+  }
+  const redo = async (): Promise<void> => {
+    const stack = future()
+    const next = stack[0]
+    if (!next) return
+    setFuture(stack.slice(1))
+    setPast([...past(), clips()])
+    await persist(next)
+  }
+
+  const openInSystem = async (relative: string): Promise<void> => {
+    const directory = project()?.directory
+    if (!directory) return
+    try {
+      const response = await fetch(`/api/fs/open?path=${encodeURIComponent(relative)}`, {
+        method: "POST",
+        headers: { "x-opencode-directory": encodeURIComponent(directory) },
+      })
+      if (!response.ok) throw new Error(`打开失败（HTTP ${response.status}）`)
+    } catch (cause) {
+      setNote(String(cause))
+    }
+  }
+
+  /** 点轨道「+」：当场创建 file input 并等待选择，选完按当前轨道插入。 */
+  /** 当前播放头落在哪些「画面」插入片段里（用于预览叠加）。 */
+  const activeVisual = () =>
+    clips().filter(
+      (clip) =>
+        clip.track === "画面" &&
+        (clip.kind === "image" || clip.kind === "video") &&
+        playhead() >= clip.start &&
+        playhead() < clip.start + clip.duration,
+    )
+
+  const [composing, setComposing] = createSignal(false)
+
+  /** 用 ffmpeg 把插入素材真正合进成片，输出 dist/02_编辑成片.mp4。 */
+  const composeEdits = async (): Promise<void> => {
+    const current = project()
+    if (!current) return
+    const base = current.dist.find((file) => file.name.endsWith(".mp4"))
+    if (!base) {
+      setNote("没有成片可合成")
+      return
+    }
+    const visual = clips().filter((clip) => clip.track === "画面")
+    const audio = clips().filter((clip) => clip.kind === "audio" && clip.track !== "画面")
+    if (visual.length === 0 && audio.length === 0) {
+      setNote("时间轴没有插入素材")
+      return
+    }
+    const width = current.timeline?.canvas?.width ?? current.timeline?.width ?? 1080
+    const height = current.timeline?.canvas?.height ?? current.timeline?.height ?? 1920
+    const inputs: string[] = [`-i "${current.directory}/.video/dist/${base.name}"`]
+    const filters: string[] = []
+    let index = 1
+    let videoLabel = "0:v"
+    visual.forEach((clip, i) => {
+      if (clip.kind === "image") inputs.push(`-loop 1 -t ${clip.duration} -i "${current.directory}/${clip.path}"`)
+      else inputs.push(`-i "${current.directory}/${clip.path}"`)
+      filters.push(
+        `[${index}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1[ov${i}]`,
+      )
+      filters.push(
+        `[${videoLabel}][ov${i}]overlay=0:0:enable='between(t,${clip.start.toFixed(2)},${(clip.start + clip.duration).toFixed(2)})'[v${i}]`,
+      )
+      videoLabel = `v${i}`
+      index += 1
+    })
+    const audioLabels: string[] = ["0:a"]
+    audio.forEach((clip, i) => {
+      inputs.push(`-i "${current.directory}/${clip.path}"`)
+      const delay = Math.round(clip.start * 1000)
+      filters.push(`[${index}:a]adelay=${delay}|${delay}[a${i}]`)
+      audioLabels.push(`a${i}`)
+      index += 1
+    })
+    filters.push(`${audioLabels.map((label) => `[${label}]`).join("")}amix=inputs=${audioLabels.length}:duration=first:normalize=0[aout]`)
+    const out = `.video/dist/02_编辑成片.mp4`
+    const command = [
+      "ffmpeg -y -v error",
+      ...inputs,
+      `-filter_complex "${filters.join(";")}"`,
+      `-map "[${videoLabel}]" -map "[aout]"`,
+      "-c:v libx264 -pix_fmt yuv420p -c:a aac -shortest",
+      `"${current.directory}/${out}"`,
+    ].join(" ")
+    setComposing(true)
+    try {
+      await api.runShell(props.sessionID, `cd "${current.directory}" && ${command}`)
+      setNote("已开始合成，完成后会自动刷新")
+      window.setTimeout(() => void reload(), 4000)
+    } catch (cause) {
+      setNote(String(cause))
+    } finally {
+      setComposing(false)
+    }
+  }
+
+  const pickMedia = (track: TrackName): void => {
+    setInsertTrack(track)
+    const input = document.createElement("input")
+    input.type = "file"
+    input.accept = "video/*,audio/*,image/*"
+    input.onchange = () => {
+      const file = input.files?.[0]
+      if (file) void addMedia(file)
+    }
+    input.click()
+  }
+
+  const addMedia = async (file: File): Promise<void> => {
+    const directory = project()?.directory
+    const track = insertTrack()
+    if (!directory || !track) return
+    const kind = kindOf(file.name)
+    if (kind !== "video" && kind !== "audio" && kind !== "image") {
+      setNote("只支持插入视频/音频/图片素材")
+      return
+    }
+    const safeName = `${Date.now()}-${file.name.replace(/[^\w.\-\u4e00-\u9fa5]/g, "_")}`
+    const path = `.video/assets/inserted/${safeName}`
+    try {
+      await writeText(directory, path, file)
+      const duration = await probeDuration(URL.createObjectURL(file), kind)
+      const clip: OverlayClip = {
+        id: `clip-${Date.now()}`,
+        track,
+        name: file.name,
+        path,
+        start: playhead(),
+        duration: duration > 0 ? duration : 3,
+        kind,
+      }
+      await commitOverlay([...clips(), clip])
+      await appendEditLog(directory, {
+        ts: new Date().toISOString(),
+        actor: "user",
+        target: `track:${track}`,
+        field: "edit-tracks.json:insert",
+        before: "",
+        after: path,
+      })
+      setNote(`已插入「${file.name}」到「${track}」轨`)
+    } catch (cause) {
+      setNote(String(cause))
+    }
+  }
+
+  const probeDuration = (src: string, kind: "video" | "audio" | "image"): Promise<number> =>
+    new Promise((resolve) => {
+      if (kind === "image") return resolve(3)
+      const element = document.createElement(kind === "video" ? "video" : "audio")
+      element.preload = "metadata"
+      element.src = src
+      element.onloadedmetadata = () => resolve(Number.isFinite(element.duration) ? element.duration : 3)
+      element.onerror = () => resolve(3)
+    })
+
+  /** 吸附点：片头、播放头、镜头边界、其他片段两端。 */
+  const snapPoints = (ignoreID?: string): number[] => [
+    0,
+    Math.round(playhead() * 100) / 100,
+    ...scenes().flatMap((scene) => [scene.start, scene.end]),
+    ...clips()
+      .filter((clip) => clip.id !== ignoreID)
+      .flatMap((clip) => [clip.start, clip.start + clip.duration]),
+  ]
+  const snapValue = (value: number, points: number[], ignoreID?: string): number => {
+    const threshold = 10 / Math.max(pxPerSec(), 1) // 10px 以内吸附
+    let best = value
+    let distance = Number.POSITIVE_INFINITY
+    for (const point of points) {
+      if (ignoreID && Math.abs(point - value) < 1e-9) continue
+      const diff = Math.abs(point - value)
+      if (diff < distance && diff <= threshold) {
+        distance = diff
+        best = point
+      }
+    }
+    return Math.round(Math.max(0, best) * 100) / 100
+  }
+
+  const moveClip = (clipID: string, deltaSeconds: number): void => {
+    void commitOverlay(
+      clips().map((clip) =>
+        clip.id === clipID
+          ? { ...clip, start: snapValue(clip.start + deltaSeconds, snapPoints(clip.id), clip.id) }
+          : clip,
+      ),
+    )
+  }
+  const removeClip = (clipID: string): void => {
+    void commitOverlay(clips().filter((clip) => clip.id !== clipID))
+    setSelected(null)
+  }
+
+  const trackClips = (track: TrackName) => clips().filter((clip) => clip.track === track)
+
+  return (
+    <div class="vstudio">
+      {/* 1. 顶栏：左标题+状态，右导出成片 */}
+      <header class="vstudio__topbar">
+        <div class="vstudio__heading">
+          <div class="vstudio__title-row">
+            <strong class="vstudio__title">
+              {project()?.script?.title || project()?.directory.split("/").pop() || "视频项目"}
+            </strong>
+            <span
+              class="vstudio__status"
+              classList={{
+                "is-done": statusTone() === "done",
+                "is-failed": statusTone() === "failed",
+                "is-active": statusTone() === "active",
+              }}
+            >
+              {statusLabel()}
+            </span>
+            <span class="vstudio__meta">
+              <Show when={note()}>{note()}</Show>
+            </span>
+          </div>
+        </div>
+        <span class="vstudio__grow" />
+        <Show when={videoFile()}>
+          <a
+            class="vstudio__primary"
+            href={mediaURL(project()!.directory, `.video/dist/${videoFile()!.name}`)}
+            download={videoFile()!.name}
+          >
+            导出成片
+          </a>
+        </Show>
+      </header>
+
+      <Show when={!loading()} fallback={<p class="vstudio__empty">正在读取 .video 产物…</p>}>
+        <Show
+          when={project()?.hasVideoDir}
+          fallback={<p class="vstudio__empty">这个会话还没有视频项目（缺少 .video/）</p>}
+        >
+          {/* 2. 编辑区：顶部 tab，内容区按 tab 切换（均为「列表 + 预览」） */}
+          <div class="vstudio__body">
+            <div class="vstudio__tabs">
+              <button type="button" classList={{ "is-active": sideTab() === "scenes" }} onClick={() => openTab("scenes")}>
+                分镜
+              </button>
+              <button type="button" classList={{ "is-active": sideTab() === "assets" }} onClick={() => openTab("assets")}>
+                素材
+              </button>
+              <button type="button" classList={{ "is-active": sideTab() === "deliver" }} onClick={() => openTab("deliver")}>
+                成片
+              </button>
+              <span class="vstudio__grow" />
+              <span class="vstudio__fold">
+                {sideTab() === "assets" ? "工作目录" : sideTab() === "deliver" ? `交付物 ${project()?.dist.length ?? 0}` : `分镜 ${scenes().length}`}
+              </span>
+            </div>
+
+            {/* 素材：复用工作区「工作目录」组件（文件树 + 多格式预览） */}
+            <Show
+              when={sideTab() === "assets"}
+              fallback={
+                <div class="vstudio__content" classList={{ "vstudio__content--deliver": sideTab() === "deliver" }}>
+                  <aside class="vside">
+                    <div class="vside__body">
+                      <Show when={sideTab() === "scenes"}>
+                        <For each={scenes()}>
+                          {(scene) => (
+                            <button
+                              type="button"
+                              class="vrow"
+                              classList={{ "is-active": isSceneActive(scene.id) }}
+                              onClick={() => selectScene(scene.id)}
+                            >
+                              <span class="vrow__time">{shortTime(scene.start)}</span>
+                              <span class="vrow__meta">
+                                <b>{scene.chip ?? scene.id}</b>
+                                <em>{linesOf(scene)[0]?.text ?? ""}</em>
+                              </span>
+                            </button>
+                          )}
+                        </For>
+                      </Show>
+
+                      <Show when={sideTab() === "deliver"}>
+                        <For each={project()?.dist ?? []}>
+                          {(file) => (
+                            <button
+                              type="button"
+                              class="vfile"
+                              classList={{ "is-active": viewerPath() === `.video/dist/${file.name}` }}
+                              title={file.name}
+                              onClick={() => void openFile(`.video/dist/${file.name}`, file.name)}
+                            >
+                              <span class="vfile__name">{file.name}</span>
+                              <span class="vfile__size">{sizeLabel(file.size)}</span>
+                            </button>
+                          )}
+                        </For>
+
+
+                      </Show>
+                    </div>
+                    <Show when={selected()?.kind === "line" || selected()?.kind === "clip"}>
+<Show when={selected()?.kind === "line" || selected()?.kind === "clip"}>
+                  <aside class="vinspector">
+                    <Show when={selected()?.kind === "line"}>
+                      <div class="vinspector__head">
+                        <b>{selectedLine()?.id}</b>
+                        <span>{clock(selectedLine()?.start ?? 0)} → {clock(selectedLine()?.end ?? 0)}</span>
+                      </div>
+                      <textarea
+                        class="vinspector__textarea"
+                        rows={4}
+                        value={draftText()}
+                        onInput={(event) => setDraftText(event.currentTarget.value)}
+                      />
+                      <div class="vinspector__actions">
+                        <button type="button" class="vstudio__primary" onClick={() => void saveLine()}>保存文案</button>
+                        <button type="button" class="vstudio__ghost" onClick={() => void rerun()}>重跑</button>
+                      </div>
+                    </Show>
+                    <Show when={selectedClip()}>
+                      {(clip) => (
+                        <div class="vinspector__head">
+                          <b>{clip().name}</b>
+                          <span>{clip().track} · {clock(clip().start)} → {clock(clip().start + clip().duration)}</span>
+                          <button type="button" class="vstudio__ghost" onClick={() => removeClip(clip().id)}>删除片段</button>
+                        </div>
+                      )}
+                    </Show>
+                  </aside>
+                </Show>
+                    </Show>
+                  </aside>
+
+                  <section class="vviewer">
+                    <Show when={viewer().kind === "video"}>
+                      <div class="vviewer__stage">
+                        <video
+                          ref={videoEl}
+                          src={mediaURL(project()!.directory, (viewer() as { path: string }).path)}
+                          preload="metadata"
+                          onTimeUpdate={(event) => setPlayhead(event.currentTarget.currentTime)}
+                          onPlay={() => setPlaying(true)}
+                          onPause={() => setPlaying(false)}
+                          onClick={togglePlay}
+                        />
+                        <Show when={activeVisual().length > 0}>
+                          <div class="vstage__overlay" aria-hidden="true">
+                            <For each={activeVisual()}>
+                              {(clip) =>
+                                clip.kind === "image" ? (
+                                  <img src={mediaURL(project()!.directory, clip.path)} alt="" />
+                                ) : (
+                                  <video src={mediaURL(project()!.directory, clip.path)} muted autoplay={playing()} />
+                                )
+                              }
+                            </For>
+                          </div>
+                        </Show>
+                      </div>
+                      <div class="vviewer__bar">
+                        <button type="button" class="vstage__play" onClick={togglePlay} aria-label={playing() ? "暂停" : "播放"}>
+                          <Show when={playing()} fallback={<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l11 7-11 7z" /></svg>}>
+                            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
+                          </Show>
+                        </button>
+                        <span class="vstage__time">{clock(playhead())} / {clock(total())}</span>
+                        <span class="vstudio__grow" />
+                        <span class="vstage__chip">{selectedScene()?.chip ?? sceneAt()?.chip ?? "—"}</span>
+                      </div>
+                    </Show>
+
+                    <Show when={viewer().kind === "audio"}>
+                      <div class="vviewer__stage">
+                        <audio controls src={mediaURL(project()!.directory, (viewer() as { path: string }).path)} />
+                        <p class="vviewer__name">{(viewer() as { name: string }).name}</p>
+                      </div>
+                    </Show>
+
+                    <Show when={viewer().kind === "image"}>
+                      <div class="vviewer__stage">
+                        <img src={mediaURL(project()!.directory, (viewer() as { path: string }).path)} alt={(viewer() as { name: string }).name} />
+                      </div>
+                    </Show>
+
+                    <Show when={viewer().kind === "text"}>
+                      <pre class="vviewer__text">{(viewer() as { text: string }).text}</pre>
+                    </Show>
+
+                    <Show when={viewer().kind === "none"}>
+                      <p class="vstudio__empty">在左侧选择文件查看；成片会在合成后自动加载。</p>
+                    </Show>
+
+
+                  </section>
+                    <Show when={sideTab() === "deliver"}>
+                      <aside class="vinfo">
+                        <div class="vdeliver__meta">
+                          <div><span>画布</span><b>{canvasLabel()}</b></div>
+                          <div><span>时长</span><b>{clock(total())}</b></div>
+                          <div><span>帧率</span><b>{project()?.timeline?.fps ?? "—"} fps</b></div>
+                          <div><span>阶段</span><b>{doneStages()}/{STAGES.length}</b></div>
+                        </div>
+                        <Show when={clips().length > 0}>
+                          <button
+                            type="button"
+                            class="vstudio__primary vinfo__compose"
+                            disabled={composing()}
+                            onClick={() => void composeEdits()}
+                          >
+                            {composing() ? "合成中…" : "合成插入素材"}
+                          </button>
+                        </Show>
+                        <ul class="vstages">
+                          <For each={STAGES}>
+                            {(stage) => (
+                              <li
+                                classList={{
+                                  "is-done": stageStatusOf(project(), stage.name) === "done",
+                                  "is-running": stageStatusOf(project(), stage.name) === "running",
+                                  "is-failed": stageStatusOf(project(), stage.name) === "failed",
+                                }}
+                                title={stageStatusOf(project(), stage.name)}
+                              >
+                                <span class="vstages__dot" />
+                                <span class="vstages__name">{stage.name}</span>
+                                <span class="vstages__art">{stage.artifact}</span>
+                              </li>
+                            )}
+                          </For>
+                        </ul>
+                      </aside>
+                    </Show>
+                </div>
+              }
+            >
+              <div class="vstudio__files">
+                <FileWorkbench
+                  directory={project()!.directory}
+                  onSelectProject={() => setNote("工作目录由当前会话决定")}
+                  onToast={(message) => setNote(message)}
+                  onSendToChat={() => setNote("已在对话中切换目录；素材可插入到时间轴")}
+                />
+              </div>
+            </Show>
+
+          </div>
+
+          {/* 3. 活动栏：时间轴四轨 */}
+          <div class="vtimeline">
+            <div class="vtimeline__labels">
+              <div class="vtimeline__rulerlabel">总长 {total().toFixed(1)}s</div>
+              <For each={TRACKS}>
+                {(track) => (
+                  <div class="vtl-label">
+                    <span>{track}</span>
+                    <button
+                      type="button"
+                      class="vtl-add"
+                      title={`向「${track}」插入素材`}
+                      onClick={() => pickMedia(track)}
+                    >
+                      +
+                    </button>
+                  </div>
+                )}
+              </For>
+            </div>
+
+            <div
+              class="vtimeline__scroll"
+              ref={attachScroll}
+              onPointerDown={(event) => {
+                if ((event.target as HTMLElement).closest(".vclip")) return
+                const host = event.currentTarget
+                const ruler = host.querySelector(".vtimeline__ruler") as HTMLElement | null
+                const rect = (ruler ?? host).getBoundingClientRect()
+                const seek = (clientX: number): void => seekTo((clientX - rect.left) / pxPerSec())
+                seek(event.clientX)
+                const move = (moveEvent: PointerEvent): void => seek(moveEvent.clientX)
+                const up = (): void => {
+                  window.removeEventListener("pointermove", move)
+                  window.removeEventListener("pointerup", up)
+                }
+                window.addEventListener("pointermove", move)
+                window.addEventListener("pointerup", up)
+              }}
+              onWheel={(event) => {
+                if (!event.ctrlKey && !event.metaKey) return
+                event.preventDefault()
+                setZoom((value) => Math.min(6, Math.max(0.4, value - Math.sign(event.deltaY) * 0.15)))
+              }}
+            >
+              <div class="vtimeline__ruler" onClick={seekFromEvent} style={{ width: `${trackWidth()}px` }}>
+                <For each={ticks()}>
+                  {(t) => (
+                    <span class="vtimeline__tick" style={{ left: `${t * pxPerSec()}px` }}>
+                      {formatTick(t)}
+                    </span>
+                  )}
+                </For>
+              </div>
+
+              {/* 画面 */}
+              <div class="vtrack vtrack--video" onClick={seekFromEvent} style={{ width: `${trackWidth()}px` }}>
+                <For each={scenes()}>
+                  {(scene) => (
+                    <button
+                      type="button"
+                      class="vclip vclip--scene"
+                      classList={{ "is-active": isSceneActive(scene.id) }}
+                      style={{ left: `${scene.start * pxPerSec()}px`, width: `${Math.max(24, (scene.end - scene.start) * pxPerSec())}px` }}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        seekFromClip(event, event.currentTarget.parentElement)
+                        setSelected({ kind: "scene", sceneID: scene.id })
+                      }}
+                    >
+                      <span class="vclip__label">{scene.chip ?? scene.id}</span>
+                    </button>
+                  )}
+                </For>
+                <For each={trackClips("画面")}>{(clip) => renderClip(clip)}</For>
+              </div>
+
+              {/* 配音 */}
+              <div class="vtrack vtrack--audio" onClick={seekFromEvent} style={{ width: `${trackWidth()}px` }}>
+                <For each={scenes()}>
+                  {(scene) => (
+                    <For each={linesOf(scene)}>
+                      {(line) => (
+                        <button
+                          type="button"
+                          class="vclip vclip--audio"
+                          classList={{ "is-active": selectedLineID() === line.id }}
+                          style={{ left: `${line.start * pxPerSec()}px`, width: `${Math.max(14, (line.end - line.start) * pxPerSec())}px` }}
+                          title={line.text}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            seekFromClip(event, event.currentTarget.parentElement)
+                            selectLine(scene.id, line.id, { seek: false })
+                          }}
+                        />
+                      )}
+                    </For>
+                  )}
+                </For>
+                <For each={trackClips("配音")}>{(clip) => renderClip(clip)}</For>
+              </div>
+
+              {/* 字幕 */}
+              <div class="vtrack vtrack--subtitle" onClick={seekFromEvent} style={{ width: `${trackWidth()}px` }}>
+                <For each={project()?.timeline?.srt ?? []}>
+                  {(cue) => (
+                    <button
+                      type="button"
+                      class="vclip vclip--subtitle"
+                      style={{ left: `${cue.start * pxPerSec()}px`, width: `${Math.max(24, (cue.end - cue.start) * pxPerSec())}px` }}
+                      title={cue.text}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        seekFromClip(event, event.currentTarget.parentElement)
+                      }}
+                    >
+                      <span class="vclip__label">{cue.text}</span>
+                    </button>
+                  )}
+                </For>
+                <For each={trackClips("字幕")}>{(clip) => renderClip(clip)}</For>
+              </div>
+
+              {/* 音乐 */}
+              <div class="vtrack vtrack--music" onClick={seekFromEvent} style={{ width: `${trackWidth()}px` }}>
+                <For each={project()?.music ?? []}>
+                  {(file) => (
+                    <button
+                      type="button"
+                      class="vclip vclip--music"
+                      style={{ left: "0px", width: `${Math.max(24, total() * pxPerSec())}px` }}
+                      title={file.name}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void openFile(`.video/music/${file.name}`, file.name)
+                      }}
+                    >
+                      <span class="vclip__label">{file.name}</span>
+                    </button>
+                  )}
+                </For>
+                <For each={trackClips("音乐")}>{(clip) => renderClip(clip)}</For>
+              </div>
+
+              <div class="vtimeline__playhead" style={{ left: `${playhead() * pxPerSec()}px` }} />
+            </div>
+          </div>
+
+
+        </Show>
+      </Show>
+    </div>
+  )
+
+  function renderClip(clip: OverlayClip) {
+    const begin = (event: PointerEvent, mode: "move" | "trim-l" | "trim-r"): void => {
+      event.stopPropagation()
+      event.preventDefault()
+      const before = clips()
+      const origin = { start: clip.start, duration: clip.duration }
+      const startX = event.clientX
+      const points = snapPoints(clip.id)
+      let latest: OverlayClip = clip
+
+      const apply = (clientX: number): void => {
+        const delta = (clientX - startX) / pxPerSec()
+        if (mode === "move") {
+          const start = snapValue(origin.start + delta, points, clip.id)
+          latest = { ...clip, start }
+        } else if (mode === "trim-r") {
+          const end = snapValue(origin.start + origin.duration + delta, points, clip.id)
+          latest = { ...clip, duration: Math.max(0.2, Math.round((end - origin.start) * 100) / 100) }
+        } else {
+          const start = snapValue(origin.start + delta, points, clip.id)
+          const clamped = Math.min(Math.max(0, start), origin.start + origin.duration - 0.2)
+          latest = {
+            ...clip,
+            start: Math.round(clamped * 100) / 100,
+            duration: Math.round((origin.duration - (clamped - origin.start)) * 100) / 100,
+          }
+        }
+        setClips(clips().map((item) => (item.id === clip.id ? latest : item)))
+      }
+
+      const move = (moveEvent: PointerEvent): void => apply(moveEvent.clientX)
+      const up = (): void => {
+        window.removeEventListener("pointermove", move)
+        window.removeEventListener("pointerup", up)
+        setPast([...past(), before])
+        setFuture([])
+        void persist(clips().map((item) => (item.id === clip.id ? latest : item)))
+      }
+      window.addEventListener("pointermove", move)
+      window.addEventListener("pointerup", up)
+    }
+
+    return (
+      <div
+        class="vclip vclip--inserted"
+        classList={{ "is-active": isClipActive(clip.id) }}
+        style={{ left: `${clip.start * pxPerSec()}px`, width: `${Math.max(20, clip.duration * pxPerSec())}px` }}
+        title={`${clip.name}（拖动移动 / 两侧手柄裁剪 / 双击删除）`}
+        onClick={(event) => {
+          event.stopPropagation()
+          setSelected({ kind: "clip", clipID: clip.id })
+        }}
+        onDblClick={(event) => {
+          event.stopPropagation()
+          removeClip(clip.id)
+        }}
+        onPointerDown={(event) => begin(event as unknown as PointerEvent, "move")}
+      >
+        <span class="vclip__handle vclip__handle--l" onPointerDown={(event) => begin(event as unknown as PointerEvent, "trim-l")} />
+        <span class="vclip__label">{clip.name}</span>
+        <span class="vclip__handle vclip__handle--r" onPointerDown={(event) => begin(event as unknown as PointerEvent, "trim-r")} />
+      </div>
+    )
+  }
+}
+
+/**
+ * 右侧工作区里的视频剪辑器：左侧仍是对话，本组件只占工作区那一栏。
+ */
+export const VideoStudio = (props: {
+  readonly sessionID?: string | undefined
+  readonly onOpenProject: (sessionID: string | undefined) => void
+}) => (
+  <Show when={props.sessionID} fallback={<VideoList onOpen={(id) => props.onOpenProject(id)} />}>
+    {(id) => <VideoEditor sessionID={id()} />}
+  </Show>
+)

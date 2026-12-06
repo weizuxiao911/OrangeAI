@@ -1,15 +1,19 @@
 import type { ServerEvent } from "./api"
 
 /**
- * Cross-session runtime status.
+ * Cross-session runtime status, aligned with the OpenCode TUI:
  *
- * Only states the user needs to see in a session list are kept:
- * - working: the agent is running tools / generating;
+ * - working: the agent is running tools / generating, any of its subagents is
+ *   running, or a shell it moved to the background is still alive;
  * - asking: a permission or form is waiting for the user.
  *
- * A parent session is shown as running while any of its subagents is running,
- * even if the parent itself is only waiting for the child. Completed or idle
- * sessions are removed. Unread results are tracked separately.
+ * Background shells matter because the tool call completes the moment it is
+ * detached ("Command moved to the background"), so `session.status` reports
+ * idle while real work is still going on. The shell's own lifecycle events are
+ * the only authoritative signal for that window.
+ *
+ * Completed or idle sessions are removed. Unread results are tracked
+ * separately.
  */
 export type SessionStatus = "working" | "asking"
 
@@ -28,7 +32,12 @@ const ownStatuses = new Map<string, SessionStatus>()
 const statuses = new Map<string, SessionStatus>()
 const listeners = new Set<() => void>()
 const childParents = new Map<string, string>()
+/** Background shells detached from a finished turn, keyed by owning session. */
+const backgroundShells = new Map<string, Map<string, number>>()
 let restored = false
+
+/** A background shell that never reports back must not pin a session forever. */
+const BACKGROUND_SHELL_TTL = 6 * 60 * 60 * 1000
 
 const isStatus = (value: unknown): value is SessionStatus =>
   value === "working" || value === "asking"
@@ -77,6 +86,21 @@ const notify = (): void => {
 }
 
 /**
+ * Own activity: explicit status, plus shells still running in the background.
+ */
+const ownStatusOf = (sessionID: string): SessionStatus | null => {
+  const explicit = ownStatuses.get(sessionID)
+  if (explicit !== undefined) return explicit
+  const shells = backgroundShells.get(sessionID)
+  if (shells === undefined || shells.size === 0) return null
+  const now = Date.now()
+  for (const started of shells.values()) {
+    if (now - started <= BACKGROUND_SHELL_TTL) return "working"
+  }
+  return null
+}
+
+/**
  * Effective status: an asking child is the most urgent signal, then the
  * session's own activity, then a running child.
  */
@@ -92,14 +116,15 @@ const derive = (sessionID: string, seen: Set<string>): SessionStatus | null => {
     if (child === "working") childWorking = true
   }
 
-  const own = ownStatuses.get(sessionID)
-  if (own !== undefined) return own
+  const own = ownStatusOf(sessionID)
+  if (own !== null) return own
   return childWorking ? "working" : null
 }
 
 const recompute = (): void => {
   const ids = new Set<string>()
   for (const id of ownStatuses.keys()) ids.add(id)
+  for (const id of backgroundShells.keys()) ids.add(id)
   for (const [child, parent] of childParents) {
     ids.add(child)
     ids.add(parent)
@@ -160,10 +185,74 @@ export const restorePersistedSessionStatuses = (): void => {
   notify()
 }
 
+/** Track a background shell: detached work the session is still waiting on. */
+const addBackgroundShell = (sessionID: string, shellID: string): void => {
+  const shells = backgroundShells.get(sessionID) ?? new Map<string, number>()
+  if (shells.has(shellID)) return
+  shells.set(shellID, Date.now())
+  backgroundShells.set(sessionID, shells)
+  recompute()
+}
+
+const removeBackgroundShell = (sessionID: string, shellID: string): void => {
+  const shells = backgroundShells.get(sessionID)
+  if (shells === undefined || !shells.delete(shellID)) return
+  if (shells.size === 0) backgroundShells.delete(sessionID)
+  recompute()
+}
+
+/** Shell ID carried by a shell record, tool result, or inbox delivery. */
+const shellIDOf = (value: unknown): string | undefined => {
+  if (typeof value !== "object" || value === null) return undefined
+  const record = value as Record<string, unknown>
+  const direct = stringOf(record, "shellID") ?? stringOf(record, "id")
+  if (direct !== undefined) return direct
+  return stringOf(record["metadata"], "shellID")
+}
+
+/**
+ * A shell tool reports `status: "running"` the moment it is detached, and the
+ * pending result arrives later through the inbox. Both sides are matched by
+ * shell ID; no other tool carries one.
+ */
+const trackBackgroundShell = (event: ServerEvent, sessionID: string): boolean => {
+  if (event.type === "session.shell.started") {
+    const shellID = shellIDOf((event.data as { shell?: unknown } | undefined)?.shell)
+    if (shellID !== undefined) addBackgroundShell(sessionID, shellID)
+    return true
+  }
+  if (event.type === "session.shell.ended") {
+    const shellID = shellIDOf((event.data as { shell?: unknown } | undefined)?.shell)
+    if (shellID !== undefined) removeBackgroundShell(sessionID, shellID)
+    return true
+  }
+  if (event.type === "session.tool.success") {
+    const metadata = (event.data as { metadata?: unknown } | undefined)?.metadata
+    const status = stringOf(metadata, "status")
+    const shellID = shellIDOf(metadata)
+    if (shellID === undefined) return false
+    if (status === "running") addBackgroundShell(sessionID, shellID)
+    else if (status === "exited" || status === "timeout" || status === "killed") {
+      removeBackgroundShell(sessionID, shellID)
+    }
+    return true
+  }
+  if (event.type === "session.inbox.enqueued") {
+    const item = (event.data as { item?: unknown } | undefined)?.item
+    const payload = (item as { payload?: unknown } | undefined)?.payload
+    const shellID = shellIDOf(payload)
+    if (shellID === undefined) return false
+    removeBackgroundShell(sessionID, shellID)
+    return true
+  }
+  return false
+}
+
 /** Record one global SSE event against its session. */
 export const recordSessionEvent = (event: ServerEvent): void => {
   const sessionID = sessionIDOf(event)
   if (sessionID === undefined || typeof event.type !== "string") return
+  if (trackBackgroundShell(event, sessionID)) return
 
   let next: SessionStatus | null
   switch (event.type) {
@@ -216,6 +305,15 @@ export const reconcileSessionStatuses = (
   }[],
 ): void => {
   let changed = false
+  const now = Date.now()
+  for (const [id, shells] of backgroundShells) {
+    for (const [shellID, started] of shells) {
+      if (now - started <= BACKGROUND_SHELL_TTL) continue
+      shells.delete(shellID)
+      changed = true
+    }
+    if (shells.size === 0) backgroundShells.delete(id)
+  }
   for (const session of sessions) {
     // A pending question stays until the user answers it, even if timestamps say idle.
     if (ownStatuses.get(session.id) === "asking") continue
@@ -238,6 +336,46 @@ export const markSessionAsking = (sessionID: string): void => {
 
 export const markSessionWorking = (sessionID: string): void => {
   setOwnStatus(sessionID, "working")
+}
+
+/**
+ * Rebuild the background-shell view for one workspace from the authoritative
+ * shell list. Covers a page refresh or a missed event: shells outlive the SSE
+ * window, and their `metadata.sessionID` is the only attribution available.
+ */
+export const syncBackgroundShells = (
+  sessionIDs: readonly string[],
+  shells: readonly {
+    readonly id: string
+    readonly status: string
+    readonly metadata?: { readonly sessionID?: string } | undefined
+  }[],
+): void => {
+  const scoped = new Set(sessionIDs)
+  if (scoped.size === 0) return
+  const now = Date.now()
+  let changed = false
+  for (const [sessionID, known] of backgroundShells) {
+    if (!scoped.has(sessionID)) continue
+    for (const [shellID, started] of known) {
+      // A just-detached shell can race with this snapshot; keep it.
+      if (now - started < 10_000) continue
+      known.delete(shellID)
+      changed = true
+    }
+    if (known.size === 0) backgroundShells.delete(sessionID)
+  }
+  for (const shell of shells) {
+    const sessionID = shell.metadata?.sessionID
+    if (sessionID === undefined || !scoped.has(sessionID)) continue
+    if (shell.status !== "running") continue
+    const known = backgroundShells.get(sessionID) ?? new Map<string, number>()
+    if (known.has(shell.id)) continue
+    known.set(shell.id, now)
+    backgroundShells.set(sessionID, known)
+    changed = true
+  }
+  if (changed) recompute()
 }
 
 export const clearSessionAsking = (sessionID: string): void => {

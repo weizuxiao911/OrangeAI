@@ -22,6 +22,32 @@ def load(project: Path):
     return script, durations
 
 
+def with_abs_lines(scenes: list) -> list:
+    """给每个镜头补一份绝对时间的行（line_abs），供字幕/播放器/UI 直接使用。
+
+    scenes[].lines[] 的 start/end 是镜头内相对时间；跨镜头消费时必须加 scene.start，
+    否则所有镜头的第一句都会落在同一时刻。
+    """
+    out = []
+    for scene in scenes:
+        base = scene["start"]
+        out.append(
+            {
+                **scene,
+                "line_abs": [
+                    {
+                        **line,
+                        "start": round(base + line["start"], 3),
+                        "end": round(base + line["end"], 3),
+                        "cues": [round(base + cue, 3) for cue in line.get("cues", [])],
+                    }
+                    for line in scene["lines"]
+                ],
+            }
+        )
+    return out
+
+
 def build(args) -> int:
     project = Path(args.project).resolve()
     script, durations = load(project)
@@ -73,11 +99,17 @@ def build(args) -> int:
         "fps": script.get("fps", 30),
         "lead": args.lead,
         "gaps": {"beat": args.gap_beat, "line": args.gap_line, "scene": args.gap_scene},
-        "scenes": scenes,
+        "scenes": with_abs_lines(scenes),
         "beats": abs_beats,
+        # 字幕必须是绝对时间：scenes[].lines[] 里是镜头相对时间，直接拿来会让所有字幕挤在片头。
         "srt": [
-            {"idx": i + 1, "start": l["start"], "end": l["end"], "text": l["text"]}
-            for i, l in enumerate([l for s in scenes for l in s["lines"]])
+            {
+                "idx": i + 1,
+                "start": round(s["start"] + l["start"], 3),
+                "end": round(s["start"] + l["end"], 3),
+                "text": l["text"],
+            }
+            for i, (s, l) in enumerate([(s, l) for s in scenes for l in s["lines"]])
         ],
         "beats_text": beats_text,
     }

@@ -3,6 +3,8 @@
   height: 100%;
   display: flex;
   flex-direction: row;
+  /* 工作区/剪辑器内部各自滚动；应用外壳不得出现整页滚动条 */
+  overflow: hidden;
   animation: app-enter 0.22s ease-out both;
 }
 .app__main {
@@ -27,7 +29,8 @@
 .app__splitter {
   position: relative;
   z-index: 20;
-  flex: 0 0 3px;
+  /* 3px 太细抓不住：给 9px 命中区，视觉仍是 1px 细线 */
+  flex: 0 0 9px;
   align-self: stretch;
   cursor: col-resize;
   touch-action: none;
@@ -38,10 +41,10 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 1px;
+  left: 4px;
   width: 1px;
-  background: var(--accent);
-  opacity: 0;
+  background: color-mix(in srgb, var(--tone-ink) 16%, transparent);
+  opacity: 1;
   transition: opacity 0.14s ease, left 0.14s ease, width 0.14s ease;
 }
 
@@ -238,6 +241,7 @@
   width: 0;
   flex-basis: 0;
   opacity: 0;
+  overflow: hidden;
   pointer-events: none;
 }
 .sidebar__inner {

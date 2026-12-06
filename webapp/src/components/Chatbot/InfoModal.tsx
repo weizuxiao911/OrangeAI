@@ -1,4 +1,5 @@
-import { For, Show, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import type { SessionInfo } from "@opencode/client"
 import { api, type SessionStatsInfo } from "../../services/api"
 import "./InfoModal.css"
 
@@ -29,8 +30,39 @@ interface StatProps {
 interface InfoModalProps {
   readonly mode: InfoMode
   readonly context: InfoContext
+  /** Working directory of the current workspace; shown as the usage scope. */
+  readonly directory?: string | undefined
+  /** OpenCode project of the current session; usage defaults to this scope. */
+  readonly projectID?: string | undefined
   readonly onClose: () => void
   readonly onToast: (message: string) => void
+}
+
+interface UsageTotals {
+  readonly input: number
+  readonly output: number
+  readonly reasoning: number
+  readonly cacheRead: number
+}
+
+interface UsageOverview {
+  readonly total: number
+  readonly input: number
+  readonly output: number
+  readonly reasoning: number
+  readonly cacheRead: number
+  readonly sessions: number
+  readonly subagents: number
+  readonly activeDays: number
+  readonly cost: number
+  readonly prompts?: number | undefined
+  readonly steps?: number | undefined
+  readonly tools?: {
+    readonly calls: number
+    readonly succeeded: number
+    readonly failed: number
+    readonly unfinished: number
+  } | undefined
 }
 
 const compact = (value: number): string => {
@@ -61,11 +93,58 @@ const Stat = (props: StatProps) => (
   </div>
 )
 
+type UsageScope = "project" | "global"
+
+const dayKey = (value: number): string => {
+  const date = new Date(value)
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`
+}
+
+const sessionTotal = (session: SessionInfo): number =>
+  (session.tokens?.input ?? 0) + (session.tokens?.output ?? 0) + (session.tokens?.reasoning ?? 0)
+
+const sessionWhen = (value: number): string => {
+  const date = new Date(value)
+  const sameDay = dayKey(value) === dayKey(Date.now())
+  if (sameDay) return date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
+  return `${date.getMonth() + 1}月${date.getDate()}日`
+}
+
+/** Segment width for the token breakdown bar; keeps tiny parts visible. */
+const share = (part: number, total: number): number => {
+  if (total <= 0) return 0
+  return Math.max((part / total) * 100, part > 0 ? 2 : 0)
+}
+
 export const InfoModal = (props: InfoModalProps) => {
   const [stats, setStats] = createSignal<SessionStatsInfo | null>(null)
+  const [sessions, setSessions] = createSignal<readonly SessionInfo[]>([])
   const [loading, setLoading] = createSignal(false)
+  const [scope, setScope] = createSignal<UsageScope>(props.projectID ? "project" : "global")
 
+  /** 本弹窗的一次加载：按范围取官方统计，两个 tab 都要会话明细。 */
+  const loadUsage = async () => {
+    setLoading(true)
+    try {
+      const project = props.projectID
+      const [list, summary] = await Promise.all([
+        api.sessions({ order: "desc", limit: 1000 }).catch(() => [] as readonly SessionInfo[]),
+        scope() === "global"
+          ? api.sessionStats({ tools: "summary" }).catch(() => null)
+          : project === undefined
+            ? Promise.resolve(null)
+            : api.sessionStats({ tools: "summary", project }).catch(() => null),
+      ])
+      setSessions(list)
+      setStats(summary)
+    } catch (error) {
+      props.onToast(error instanceof Error ? error.message : "加载用量失败")
+    } finally {
+      setLoading(false)
+    }
+  }
   const loadStats = async () => {
+    if (props.mode === "usage") return loadUsage()
     setLoading(true)
     try {
       setStats(await api.sessionStats({ tools: "summary" }))
@@ -76,8 +155,14 @@ export const InfoModal = (props: InfoModalProps) => {
     }
   }
 
+  const switchScope = (next: UsageScope): void => {
+    if (scope() === next) return
+    setScope(next)
+    void loadUsage()
+  }
+
   onMount(() => {
-    if (props.mode === "usage") void loadStats()
+    if (props.mode === "usage" || props.mode === "stats") void loadStats()
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") props.onClose()
     }
@@ -88,10 +173,99 @@ export const InfoModal = (props: InfoModalProps) => {
   const title = () =>
     props.mode === "usage" ? "用量概览" : props.mode === "status" ? "当前状态" : "本会话统计"
 
+  /** 当前 tab 覆盖的会话：项目按 projectID 汇总，全局不筛。 */
+  const scoped = createMemo<readonly SessionInfo[]>(() => {
+    const list = sessions()
+    const project = props.projectID
+    if (scope() === "global" || project === undefined) return list
+    return list.filter((session) => session.projectID === project)
+  })
+
+  /** 项目根目录：取范围内会话目录的公共前缀，避免只显示当前会话目录。 */
+  const scopeRoot = createMemo<string | undefined>(() => {
+    const dirs = scoped()
+      .map((session) => session.location?.directory)
+      .filter((directory): directory is string => typeof directory === "string" && directory.length > 0)
+    if (dirs.length === 0) return props.directory
+    const first = dirs[0]
+    if (first === undefined) return props.directory
+    const parts = first.split("/")
+    for (const directory of dirs.slice(1)) {
+      const other = directory.split("/")
+      let index = 0
+      while (index < parts.length && index < other.length && parts[index] === other[index]) index += 1
+      parts.length = index
+    }
+    const root = parts.join("/")
+    return root.length > 0 ? root : "/"
+  })
+
+  const usage = createMemo(() => {
+    const list = scoped()
+    let input = 0
+    let output = 0
+    let reasoning = 0
+    let cacheRead = 0
+    let cost = 0
+    let roots = 0
+    let subagents = 0
+    const days = new Set<string>()
+    for (const session of list) {
+      input += session.tokens?.input ?? 0
+      output += session.tokens?.output ?? 0
+      reasoning += session.tokens?.reasoning ?? 0
+      cacheRead += session.tokens?.cache?.read ?? 0
+      cost += typeof session.cost === "number" ? session.cost : 0
+      if (session.parentID === undefined) roots += 1
+      else subagents += 1
+      days.add(dayKey(session.time.updated ?? session.time.created))
+    }
+    return { input, output, reasoning, cacheRead, cost, roots, subagents, activeDays: days.size }
+  })
+
+  const sessionRows = createMemo(() =>
+    [...scoped()].sort((left, right) => sessionTotal(right) - sessionTotal(left)),
+  )
+
+  /** Unified overview so both tabs render the same hero/grid. */
+  const overview = createMemo<UsageOverview>(() => {
+    const summary = stats()
+    if (summary !== null) {
+      return {
+        total:
+          summary.tokens.input + summary.tokens.output + summary.tokens.reasoning,
+        input: summary.tokens.input,
+        output: summary.tokens.output,
+        reasoning: summary.tokens.reasoning,
+        cacheRead: summary.tokens.cache.read,
+        sessions: summary.sessions,
+        subagents: summary.subagents,
+        activeDays: summary.activeDays,
+        cost: summary.cost,
+        prompts: summary.prompts,
+        steps: summary.steps,
+        tools: summary.tools.totals,
+      }
+    }
+    const totals = usage()
+    return {
+      total: totals.input + totals.output + totals.reasoning,
+      input: totals.input,
+      output: totals.output,
+      reasoning: totals.reasoning,
+      cacheRead: totals.cacheRead,
+      sessions: totals.roots,
+      subagents: totals.subagents,
+      activeDays: totals.activeDays,
+      cost: totals.cost,
+    }
+  })
+
   return (
     <div class="modal-layer" role="presentation" onPointerDown={props.onClose}>
       <section
         class="model-modal info-modal"
+        classList={{ "info-modal--wide": props.mode === "usage" }}
         role="dialog"
         aria-modal="true"
         aria-label={title()}
@@ -170,70 +344,155 @@ export const InfoModal = (props: InfoModalProps) => {
           </Show>
 
           <Show when={props.mode === "usage"}>
-            <Show
-              when={stats()}
-              fallback={
-                <div class="info-placeholder">
-                  {loading() ? "正在读取本地用量…" : "暂无用量数据"}
+            <div class="info-usage-head">
+              <Show when={props.projectID}>
+                <div class="info-tabs" role="tablist" aria-label="用量范围">
+                  <button
+                    role="tab"
+                    classList={{ "is-active": scope() === "project" }}
+                    aria-selected={scope() === "project"}
+                    onClick={() => switchScope("project")}
+                  >
+                    当前项目
+                  </button>
+                  <button
+                    role="tab"
+                    classList={{ "is-active": scope() === "global" }}
+                    aria-selected={scope() === "global"}
+                    onClick={() => switchScope("global")}
+                  >
+                    全局
+                  </button>
                 </div>
-              }
-            >
-              {(data) => (
-                <>
-                  <div class="info-stats">
-                    <Stat label="会话数" value={exact(data().sessions)} />
-                    <Stat label="子会话" value={exact(data().subagents)} />
-                    <Stat label="提问" value={exact(data().prompts)} />
-                    <Stat label="步骤" value={exact(data().steps)} />
-                    <Stat
-                      label="Tokens"
-                      value={compact(
-                        data().tokens.input + data().tokens.output + data().tokens.reasoning,
+              </Show>
+              <Show when={scope() === "project" && scopeRoot()}>
+                <span class="info-scope" title={scopeRoot()}>
+                  {scopeRoot()}
+                </span>
+              </Show>
+            </div>
+
+            <Show when={loading() && sessions().length === 0 && stats() === null}>
+              <div class="info-placeholder">正在读取本地用量…</div>
+            </Show>
+
+            <Show when={!loading() || sessions().length > 0 || stats() !== null}>
+              <div class="info-hero">
+                <div class="info-hero__head">
+                  <span class="info-hero__label">Tokens</span>
+                  <strong class="info-hero__value">{compact(overview().total)}</strong>
+                </div>
+                <div class="info-hero__bar" aria-hidden="true">
+                  <i data-kind="input" style={{ width: `${share(overview().input, overview().total)}%` }} />
+                  <i data-kind="output" style={{ width: `${share(overview().output, overview().total)}%` }} />
+                  <i data-kind="reasoning" style={{ width: `${share(overview().reasoning, overview().total)}%` }} />
+                </div>
+                <div class="info-hero__legend">
+                  <span><i data-kind="input" />输入 <b>{compact(overview().input)}</b></span>
+                  <span><i data-kind="output" />输出 <b>{compact(overview().output)}</b></span>
+                  <span><i data-kind="reasoning" />推理 <b>{compact(overview().reasoning)}</b></span>
+                </div>
+                <div class="info-hero__cache">
+                  缓存读取 <b>{compact(overview().cacheRead)}</b>
+                  <span>· 不计入总量</span>
+                </div>
+              </div>
+
+              <div class="info-stats info-stats--compact">
+                <Stat label="会话" value={exact(overview().sessions)} />
+                <Stat label="子会话" value={exact(overview().subagents)} />
+                <Show when={overview().steps !== undefined}>
+                  <Stat label="步骤" value={exact(overview().steps ?? 0)} />
+                  <Stat label="提问" value={exact(overview().prompts ?? 0)} />
+                </Show>
+                <Show when={overview().tools !== undefined}>
+                  <Stat
+                    label="工具调用"
+                    value={exact(overview().tools?.calls ?? 0)}
+                    hint={`成功 ${exact(overview().tools?.succeeded ?? 0)} · 失败 ${exact(overview().tools?.failed ?? 0)}`}
+                  />
+                </Show>
+                <Stat label="成本" value={money(overview().cost)} />
+                <Stat label="活跃天数" value={exact(overview().activeDays)} />
+              </div>
+
+              <div class="info-section">
+                <div class="info-section__head">
+                  <span class="info-section__title">按会话</span>
+                  <span class="info-section__count">{exact(sessionRows().length)}</span>
+                </div>
+                <Show
+                  when={sessionRows().length > 0}
+                  fallback={<div class="info-placeholder">当前范围暂无会话用量</div>}
+                >
+                  <div class="info-sessions">
+                    <For each={sessionRows()}>
+                      {(session) => (
+                        <div class="info-session">
+                          <div class="info-session__stack">
+                            <span class="info-session__title" title={session.title ?? "未命名会话"}>
+                              {session.title || "未命名会话"}
+                              <Show when={session.parentID !== undefined}>
+                                <span class="info-session__tag">子</span>
+                              </Show>
+                            </span>
+                            <span class="info-session__meta">
+                              输入 {compact(session.tokens?.input ?? 0)} · 输出{" "}
+                              {compact(session.tokens?.output ?? 0)} · 缓存{" "}
+                              {compact(session.tokens?.cache?.read ?? 0)}
+                              <Show when={(session.cost ?? 0) > 0}>
+                                {" · "}{money(session.cost)}
+                              </Show>
+                            </span>
+                          </div>
+                          <div class="info-session__sum">
+                            <strong>{compact(sessionTotal(session))}</strong>
+                            <span>{sessionWhen(session.time.updated ?? session.time.created)}</span>
+                          </div>
+                        </div>
                       )}
-                      hint={`输入 ${compact(data().tokens.input)} · 输出 ${compact(data().tokens.output)} · 推理 ${compact(data().tokens.reasoning)} · 缓存读取 ${compact(data().tokens.cache.read)}`}
-                    />
-                    <Stat label="成本" value={money(data().cost)} />
-                    <Stat label="活跃天数" value={exact(data().activeDays)} hint={`连续 ${data().streak} 天`} />
-                    <Show when={data().tools.totals}>
-                      {(totals) => (
-                        <Stat
-                          label="工具调用"
-                          value={exact(totals().calls)}
-                          hint={`成功 ${totals().succeeded} · 失败 ${totals().failed} · 未完成 ${totals().unfinished}`}
-                        />
-                      )}
-                    </Show>
+                    </For>
                   </div>
+                </Show>
+              </div>
 
-                  <Show when={data().models.length > 0}>
-                    <div class="info-section">
-                      <div class="info-section__title">按模型</div>
-                      <For each={data().models}>
-                        {(item) => (
-                          <div class="info-row">
-                            <span class="info-row__name">{item.model.id}</span>
-                            <span class="info-row__meta">{exact(item.steps)} 步 · {compact(item.tokens.input + item.tokens.output)} tokens</span>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
+              <Show when={stats()}>
+                {(data) => (
+                  <>
+                    <Show when={data().models.length > 0}>
+                      <div class="info-section">
+                        <div class="info-section__head">
+                          <span class="info-section__title">按模型</span>
+                        </div>
+                        <For each={data().models.slice(0, 6)}>
+                          {(item) => (
+                            <div class="info-row">
+                              <span class="info-row__name">{item.model.id}</span>
+                              <span class="info-row__meta">{exact(item.steps)} 步 · {compact(item.tokens.input + item.tokens.output)} tokens</span>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
 
-                  <Show when={data().activity.length > 0}>
-                    <div class="info-section">
-                      <div class="info-section__title">近期活跃</div>
-                      <For each={[...data().activity].reverse().slice(0, 7)}>
-                        {(day) => (
-                          <div class="info-row">
-                            <span class="info-row__name">{day.date}</span>
-                            <span class="info-row__meta">{exact(day.steps)} 步</span>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                </>
-              )}
+                    <Show when={data().activity.length > 0}>
+                      <div class="info-section">
+                        <div class="info-section__head">
+                          <span class="info-section__title">近期活跃</span>
+                        </div>
+                        <For each={[...data().activity].reverse().slice(0, 5)}>
+                          {(day) => (
+                            <div class="info-row">
+                              <span class="info-row__name">{day.date}</span>
+                              <span class="info-row__meta">{exact(day.steps)} 步</span>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </>
+                )}
+              </Show>
             </Show>
           </Show>
         </div>

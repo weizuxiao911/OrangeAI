@@ -1,0 +1,803 @@
+/* 视频创作工作区
+   结构：头部（标题+状态 | 导出）→ 编辑区（tab 栏 → 列表 | 预览 [| 信息看板]）→ 底部时间轴 */
+
+.vstudio {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 13px;
+}
+
+/* ---------- 头部 ---------- */
+.vstudio__topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  background: var(--surface);
+  flex: none;
+}
+.vstudio__heading {
+  min-width: 0;
+}
+.vstudio__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vstudio__title {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 34ch;
+}
+.vstudio__status {
+  flex: none;
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+  color: var(--fg-muted);
+}
+.vstudio__status.is-active {
+  border-color: color-mix(in srgb, #d9a03a 60%, transparent);
+  color: #d9a03a;
+}
+.vstudio__status.is-done {
+  border-color: color-mix(in srgb, #46b06a 60%, transparent);
+  color: #46b06a;
+}
+.vstudio__status.is-failed {
+  border-color: color-mix(in srgb, #e0695a 60%, transparent);
+  color: #e0695a;
+}
+.vstudio__meta {
+  font-size: 11px;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40ch;
+}
+.vstudio__grow {
+  flex: 1;
+}
+.vstudio__hint {
+  font-size: 12px;
+  color: var(--fg-faint);
+}
+.vstudio__ghost,
+.vstudio__primary {
+  border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
+  background: var(--surface-strong);
+  color: var(--fg);
+  border-radius: 9px;
+  padding: 6px 13px;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: none;
+  flex: none;
+  white-space: nowrap;
+}
+.vstudio__primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.vstudio__ghost:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.vstudio__ghost.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.vstudio__empty {
+  margin: auto;
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--fg-muted);
+}
+
+/* 项目列表 */
+.vstudio__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  padding: 14px;
+  overflow: auto;
+}
+.vcard {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  background: var(--surface);
+  color: var(--fg);
+  cursor: pointer;
+  text-align: left;
+}
+.vcard:hover {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.vcard__dir {
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+
+/* ---------- 编辑区 ---------- */
+.vstudio__body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* tab 栏（与工作区头部同体量） */
+.vstudio__tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 54px;
+  padding: 0 16px 0 20px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  flex: none;
+}
+.vstudio__tabs button {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.vstudio__tabs button.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--fg);
+  font-weight: 600;
+}
+.vstudio__fold {
+  font-size: 11px;
+  color: var(--fg-faint);
+  padding-right: 4px;
+}
+
+/* 内容区：显式网格区域 */
+.vstudio__content {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "list viewer";
+}
+.vstudio__content.vstudio__content--deliver {
+  grid-template-columns: 236px minmax(0, 1fr) 216px;
+  grid-template-areas: "list viewer info";
+}
+.vstudio__content > .vside {
+  grid-area: list;
+  min-height: 0;
+}
+.vstudio__content > .vviewer {
+  grid-area: viewer;
+  min-height: 0;
+}
+.vstudio__content > .vinfo {
+  grid-area: info;
+  min-height: 0;
+}
+
+/* 素材 tab：整块复用工作目录组件 */
+.vstudio__files {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.vstudio__files > .file-workbench {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 左列 */
+.vside {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+  background: var(--surface);
+}
+.vside__body {
+  flex: 1;
+  overflow: auto;
+  padding: 6px 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* 分镜行 */
+.vrow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 8px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+.vrow:hover {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.vrow.is-active {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.vrow__time {
+  flex: none;
+  width: 42px;
+  font-size: 10px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+.vrow__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.vrow__meta b {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vrow__meta em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 成片文件行：单行名字 + 大小，操作在下方操作条 */
+.vfile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  text-align: left;
+}
+.vfile:hover {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.vfile.is-active {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.vfile__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.vfile__size {
+  flex: none;
+  font-size: 10px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+.vdeliver__meta {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.vdeliver__meta div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.vdeliver__meta span {
+  font-size: 10px;
+  color: var(--fg-faint);
+}
+.vdeliver__meta b {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 预览 */
+.vviewer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0b0908;
+}
+.vviewer__stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px;
+}
+.vviewer__stage video,
+.vviewer__stage img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  background: #000;
+}
+.vviewer__stage video {
+  cursor: pointer;
+}
+.vviewer__stage audio {
+  width: min(520px, 90%);
+}
+/* 插入的画面素材实时叠加在预览上 */
+.vstage__overlay {
+  position: absolute;
+  inset: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.vstage__overlay img,
+.vstage__overlay video {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  object-fit: contain;
+}
+.vinfo__compose {
+  width: 100%;
+}
+.vviewer__name {
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+.vviewer__text {
+  margin: 0;
+  padding: 16px 18px;
+  overflow: auto;
+  flex: 1;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.vviewer__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+  background: var(--surface);
+  flex: none;
+}
+.vstage__play {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+.vstage__play svg {
+  width: 14px;
+  height: 14px;
+}
+.vstage__time {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.vstage__chip {
+  font-size: 11px;
+  color: var(--fg-muted);
+  border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+
+/* 属性面板（左列底部，不遮挡内容） */
+.vinspector {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  max-height: 46%;
+  overflow: auto;
+  border-top: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+.vinspector__head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.vinspector__head b {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vinspector__head span {
+  font-size: 10px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+.vinspector__textarea {
+  width: 100%;
+  resize: vertical;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
+  background: var(--surface-strong);
+  color: var(--fg);
+  padding: 7px;
+  font: inherit;
+  line-height: 1.5;
+}
+.vinspector__actions {
+  display: flex;
+  gap: 6px;
+}
+.vinspector__actions button {
+  flex: 1;
+  white-space: nowrap;
+}
+
+/* 阶段列表 */
+.vstages {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 2px 2px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vstages li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+.vstages__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fg) 22%, transparent);
+  flex: none;
+}
+.vstages li.is-done {
+  color: var(--fg);
+}
+.vstages li.is-done .vstages__dot {
+  background: #46b06a;
+}
+.vstages li.is-running .vstages__dot {
+  background: #d9a03a;
+}
+.vstages li.is-failed {
+  color: #e0695a;
+}
+.vstages li.is-failed .vstages__dot {
+  background: #e0695a;
+}
+.vstages__name {
+  flex: none;
+}
+.vstages__art {
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 10px;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 96px;
+  white-space: nowrap;
+}
+
+/* ---------- 底部时间轴 ---------- */
+.vtimeline {
+  flex: none;
+  height: clamp(176px, 30vh, 290px);
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  border-top: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  background: var(--surface);
+}
+.vtimeline__labels {
+  border-right: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.vtimeline__rulerlabel {
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.vtl-label {
+  height: 38px;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  font-size: 10px;
+  color: var(--fg-faint);
+  letter-spacing: 0.04em;
+}
+.vtl-add {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.vtl-add:hover {
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.vtimeline__scroll {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 8px;
+}
+.vtimeline__ruler {
+  position: relative;
+  height: 24px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
+  cursor: pointer;
+}
+.vtimeline__tick {
+  position: absolute;
+  top: 5px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-faint);
+  padding-left: 3px;
+  border-left: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+  height: 14px;
+  line-height: 14px;
+}
+.vtrack {
+  position: relative;
+  height: 38px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  cursor: pointer;
+}
+.vclip {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 0 6px;
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: var(--fg);
+  display: flex;
+  align-items: center;
+}
+.vclip--scene {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+.vclip--audio {
+  background: color-mix(in srgb, #5b8def 26%, transparent);
+  border-color: color-mix(in srgb, #5b8def 40%, transparent);
+  padding: 0;
+}
+.vclip--subtitle {
+  background: color-mix(in srgb, #7f6ad8 22%, transparent);
+  border-color: color-mix(in srgb, #7f6ad8 34%, transparent);
+  font-size: 10px;
+}
+.vclip--music {
+  background: color-mix(in srgb, #2f9e7a 24%, transparent);
+  border-color: color-mix(in srgb, #2f9e7a 38%, transparent);
+  font-size: 10px;
+}
+.vclip--inserted {
+  background: color-mix(in srgb, #d9a03a 30%, transparent);
+  border-color: color-mix(in srgb, #d9a03a 55%, transparent);
+  border-style: dashed;
+  font-size: 10px;
+  cursor: grab;
+  padding: 0 8px;
+  touch-action: none;
+}
+.vclip__handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  background: color-mix(in srgb, #d9a03a 55%, transparent);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.vclip__handle--l {
+  left: 0;
+  border-radius: 7px 0 0 7px;
+}
+.vclip__handle--r {
+  right: 0;
+  border-radius: 0 7px 7px 0;
+}
+.vclip--inserted:hover .vclip__handle,
+.vclip--inserted.is-active .vclip__handle {
+  opacity: 1;
+}
+.vclip.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.vclip__label {
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg);
+}
+.vtimeline__playhead {
+  position: absolute;
+  top: 0;
+  bottom: 8px;
+  width: 2px;
+  background: #e05a2b;
+  pointer-events: none;
+}
+.vtimeline__playhead::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: #e05a2b;
+}
+
+/* ---------- 窄容器适配 ---------- */
+@container (max-width: 1080px) {
+  .vstudio__content.vstudio__content--deliver {
+    grid-template-columns: 216px minmax(0, 1fr) 196px;
+  }
+}
+@container (max-width: 900px) {
+  .vstudio__content,
+  .vstudio__content.vstudio__content--deliver {
+    grid-template-columns: 196px minmax(0, 1fr);
+    grid-template-areas: "list viewer";
+  }
+  /* 窄容器优先保住视频：信息看板收起 */
+  .vstudio__content > .vinfo {
+    display: none;
+  }
+}
+
+/* ---------- 成片信息看板：补全内边距（此前规则在重写时丢失） ---------- */
+.vstudio__content.vstudio__content--deliver {
+  grid-template-columns: 236px minmax(0, 1fr) 244px;
+}
+.vinfo {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+  padding: 16px 16px 24px;
+  border-left: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+  background: var(--surface);
+}
+.vinfo .vdeliver__meta {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin: 0;
+}
+.vinfo .vdeliver__meta div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.vinfo .vstages {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.vinfo .vstages li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 1px 0;
+  min-width: 0;
+}
+.vinfo .vstages__name {
+  flex: none;
+  font-size: 11px;
+}
+.vinfo .vstages__art {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  padding-left: 10px;
+  text-align: right;
+  font-size: 10px;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

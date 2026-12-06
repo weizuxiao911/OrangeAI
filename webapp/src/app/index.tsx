@@ -17,6 +17,7 @@ const App = () => {
     window.addEventListener("popstate", sync)
     onCleanup(() => window.removeEventListener("popstate", sync))
   })
+  // /video 仍是应用外壳：左侧对话、右侧把工作区具象成剪辑器。
   return (
     <Show when={landing()} fallback={<Chatbot />}>
       <Landing />
