@@ -1443,7 +1443,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                   autofocus
                   onInput={(event) => { setCreateName(event.currentTarget.value); setCreateError("") }}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") void submitCreate()
+                    if (event.key === "Enter" && !event.isComposing) void submitCreate()
                     else if (event.key === "Escape") setCreating(null)
                   }}
                 />

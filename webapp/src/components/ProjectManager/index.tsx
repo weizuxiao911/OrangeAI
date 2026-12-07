@@ -193,7 +193,7 @@ export const ProjectManager = (props: {
                         spellcheck={false}
                         onInput={(event) => setDraft(event.currentTarget.value)}
                         onKeyDown={(event) => {
-                          if (event.key === "Enter") {
+                          if (event.key === "Enter" && !event.isComposing) {
                             event.preventDefault()
                             void commitRename(project)
                           }

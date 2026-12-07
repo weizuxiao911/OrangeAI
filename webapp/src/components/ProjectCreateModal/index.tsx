@@ -198,7 +198,7 @@ export const ProjectCreateModal = (props: {
             aria-label="目录路径"
             onInput={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") {
+              if (event.key === "Enter" && !event.isComposing) {
                 event.preventDefault()
                 void load(draft())
               }
@@ -264,7 +264,7 @@ export const ProjectCreateModal = (props: {
               spellcheck={false}
               onInput={(event) => setDirName(event.currentTarget.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
+                if (event.key === "Enter" && !event.isComposing) {
                   event.preventDefault()
                   void createDirectory()
                 }

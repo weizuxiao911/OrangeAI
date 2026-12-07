@@ -4306,7 +4306,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 onInput={(event) => setTitleDraft(event.currentTarget.value)}
                 onBlur={() => void commitTitleEdit()}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") {
+                  if (event.key === "Enter" && !event.isComposing) {
                     event.preventDefault()
                     void commitTitleEdit()
                   } else if (event.key === "Escape") {
@@ -4818,6 +4818,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   }
                   if (
                     (event.key === "Enter" || event.key === "Tab") &&
+                    !event.isComposing &&
                     !event.shiftKey &&
                     !event.altKey
                   ) {
@@ -4845,7 +4846,7 @@ export const Chatbot = (props: ChatbotProps) => {
                     setCommandDismissed(true)
                     return
                   }
-                  if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
+                  if (event.key === "Enter" && !event.isComposing && !event.shiftKey && !event.altKey) {
                     event.preventDefault()
                     const command = commandMatch()[commandIndex()]
                     if (command) chooseCommand(command)

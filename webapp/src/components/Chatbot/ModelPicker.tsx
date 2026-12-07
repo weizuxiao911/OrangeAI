@@ -628,7 +628,7 @@ export const ModelPicker = (props: ModelPickerProps) => {
                         autocomplete="off"
                         spellcheck={false}
                         onKeyDown={(event) => {
-                          if (event.key === "Enter") void finishOAuth()
+                          if (event.key === "Enter" && !event.isComposing) void finishOAuth()
                         }}
                       />
                     </label>
@@ -654,7 +654,7 @@ export const ModelPicker = (props: ModelPickerProps) => {
                     autocomplete="off"
                     spellcheck={false}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter") void submitKey()
+                      if (event.key === "Enter" && !event.isComposing) void submitKey()
                     }}
                   />
                 </label>
