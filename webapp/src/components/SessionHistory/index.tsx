@@ -114,7 +114,7 @@ const SessionRow = (props: {
             onClick={(event) => event.stopPropagation()}
             onInput={(event) => setTitle(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") {
+              if (event.key === "Enter" && !event.isComposing) {
                 event.preventDefault()
                 commit()
               }
