@@ -3,6 +3,14 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.2.3（dev 分支，2026-12-07）
+
+修复上一版发布后用户反馈的三个交互/兼容问题：
+
+- 修复工作区打开绝对路径文件时的目录重复拼接：`revealPath`/`load`/`absoluteFromRelative` 统一先把落在工作目录内的绝对路径剥掉根前缀，不再把根目录拼两次导致 `Path not found` 与文件预览 404。
+- 修复 Windows「选择工作目录」失败：`ensureGitRepository` 原写死 bash 脚本，Windows 默认 shell 为 PowerShell 时全部 `ParserError`。`RuntimeInfo` 新增 `platform`（读 `/health`），按平台选用等价 PowerShell 脚本或原 bash 脚本。
+- 修复输入法合成期间按 Enter 误触发提交：所有文本输入框（新建文件/目录、重命名、标题编辑、目录路径、API 密钥、授权码、@提及/斜杠命令菜单等 11 处）统一加 `!event.isComposing` 守卫，中文输入法选字按 Enter 不再误提交。
+
 ## 2026-12-07（dev 分支，随 0.2.2 dmg 原地重建一并发布）
 
 > 说明：0.2.2 已发布后按用户要求原地重建 dmg 并替换 GitHub Release 资产（`macos-arm64-v0.2.2` / `OrangeAI_0.2.2_aarch64.dmg`），版本号不变。按协作约定「原地重建需在 CHANGELOG 注明」记录于此。
