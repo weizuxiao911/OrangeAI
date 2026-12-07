@@ -619,7 +619,20 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     })
   })
 
-  const load = async (relative: string): Promise<void> => {
+  /** 把输入路径归一化为相对工作目录的路径：绝对路径若落在工作目录内，剥掉根前缀。
+   *  避免把绝对路径当相对路径再拼一次根目录，造成路径重复（.../云燕项目/云燕项目/...）。 */
+  const asRelative = (input: string): string => {
+    const directory = props.directory
+    const trimmed = input.replace(/\/+$/, "")
+    if (!directory) return trimmed.replace(/^\/+/, "")
+    const base = directory.replace(/\/+$/, "")
+    if (base.length > 0 && (trimmed === base || trimmed.startsWith(`${base}/`))) {
+      return trimmed.slice(base.length).replace(/^\/+/, "")
+    }
+    return trimmed.replace(/^\/+/, "")
+  }
+
+  const load = async (input: string): Promise<void> => {
     const directory = props.directory
     if (!directory) {
       setEntries([])
@@ -627,6 +640,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       setSelected(null)
       return
     }
+    const relative = asRelative(input)
     setLoading(true)
     setError("")
     const previous = selected()
@@ -672,7 +686,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     const root = props.directory
     if (!root) return undefined
     const base = root.replace(/\/+$/, "") || "/"
-    const clean = relative.replace(/^\/+/, "")
+    const clean = asRelative(relative)
     return clean.length === 0 ? base : `${base}/${clean}`
   }
 
@@ -1049,9 +1063,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     })
   })
 
-  const revealPath = async (relative: string): Promise<void> => {    const directory = props.directory
+  const revealPath = async (input: string): Promise<void> => {    const directory = props.directory
     if (!directory) return
-    const normalized = relative.replace(/^\/+/, "")
+    const normalized = asRelative(input)
     const parts = normalized.split("/").filter(Boolean)
     if (parts.length === 0) return
     const parent = parts.slice(0, -1).join("/")

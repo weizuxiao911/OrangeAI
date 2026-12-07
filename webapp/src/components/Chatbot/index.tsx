@@ -657,15 +657,36 @@ export const Chatbot = (props: ChatbotProps) => {
     // A directory that is merely inside another repo (or a fresh `git init`
     // with no commit) resolves to the parent/global project and never shows up
     // as its own sidebar entry. Make the target its own repo with a commit.
-    const script = [
-      'top="$(git rev-parse --show-toplevel 2>/dev/null || true)"',
-      'here="$(pwd -P)"',
-      'if [ "$top" != "$here" ]; then git init >/dev/null 2>&1 || exit 1; fi',
-      'if ! git rev-parse HEAD >/dev/null 2>&1; then',
-      '  git -c user.name="橙子AI" -c user.email="chengzi@local" -c commit.gpgsign=false commit --allow-empty -m "chore: initialize workspace $here $(date +%s) $$" >/dev/null 2>&1 || exit 1',
-      'fi',
-      "echo git-ok",
-    ].join("\n")
+    // The shell backend uses the OS default shell (bash on macOS/Linux,
+    // PowerShell on Windows), so the init script must match the platform —
+    // otherwise bash syntax becomes a PowerShell ParserError.
+    const { platform } = await loadRuntimeInfo()
+    const isWindows = platform === "windows"
+    const script = isWindows
+      ? [
+          // Avoid $ErrorActionPreference='Stop': git writes to stderr on a
+          // failed rev-parse (normal for a non-repo dir), which PowerShell
+          // would treat as a terminating error. Rely on $LASTEXITCODE instead.
+          "$top = & git rev-parse --show-toplevel 2>$null",
+          'if ($LASTEXITCODE -ne 0) { $top = "" }',
+          "$here = (Get-Location).Path",
+          'if ($top -ne $here) { & git init | Out-Null; if ($LASTEXITCODE -ne 0) { exit 1 } }',
+          "& git rev-parse HEAD 2>$null | Out-Null",
+          "if ($LASTEXITCODE -ne 0) {",
+          '  & git -c user.name="橙子AI" -c user.email="chengzi@local" -c commit.gpgsign=false commit --allow-empty -m "chore: initialize workspace $(Get-Date -Format o)" | Out-Null',
+          "  if ($LASTEXITCODE -ne 0) { exit 1 }",
+          "}",
+          "Write-Output git-ok",
+        ].join("\n")
+      : [
+          'top="$(git rev-parse --show-toplevel 2>/dev/null || true)"',
+          'here="$(pwd -P)"',
+          'if [ "$top" != "$here" ]; then git init >/dev/null 2>&1 || exit 1; fi',
+          'if ! git rev-parse HEAD >/dev/null 2>&1; then',
+          '  git -c user.name="橙子AI" -c user.email="chengzi@local" -c commit.gpgsign=false commit --allow-empty -m "chore: initialize workspace $here $(date +%s) $$" >/dev/null 2>&1 || exit 1',
+          'fi',
+          "echo git-ok",
+        ].join("\n")
     const shell = await api.createShell(script, directory)
     let info = shell
     const deadline = Date.now() + 15_000
