@@ -127,6 +127,14 @@
 .model-modal--choices {
   width: min(420px, 100%);
   max-height: min(70vh, 560px);
+  /* 选项类弹窗按内容收紧高度，避免少选项时留大片空白。 */
+  min-height: 0;
+}
+.model-modal--choices .model-modal__body {
+  padding: 2px 20px 16px;
+}
+.model-modal--choices .choice-item {
+  padding: 9px 10px;
 }
 @media (max-width: 900px) {
   .model-modal {
