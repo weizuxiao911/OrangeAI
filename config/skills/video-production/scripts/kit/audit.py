@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """成片自检：按 G1–G6 打印可读门禁表，FAIL 时退出码非 0。
+G7 只输出对标实测数字（镜头密度/字幕行/字号/BGM），达标判定归总制片。
+所有目标值从 style-spec.json 的 delivery 读，不在本文件写死。
 
   python3 audit.py --project <dir> [--video <file>]
 """
@@ -37,8 +39,9 @@ def audio_env(video, sr=16000):
 from PIL import ImageFilter
 
 
-def check(tl, video: Path, project_frames: Path | None = None):
+def check(tl, video: Path, project_frames: Path | None = None, delivery: dict | None = None):
     rows = []
+    delivery = delivery or {}
 
     # G1 时间轴一致性
     g1 = sh([sys.executable, str(Path(__file__).with_name("timeline.py")), "check", "--project", str(video.parents[1])])
@@ -60,8 +63,9 @@ def check(tl, video: Path, project_frames: Path | None = None):
     lufs = float(m.group(1)) if m else None
     black = sh(["ffmpeg", "-hide_banner", "-i", str(video), "-vf", "blackdetect=d=0.12:pix_th=0.10", "-an", "-f", "null", "-"]).stderr
     blacks = [l for l in black.splitlines() if "black_start" in l]
-    rows.append(("G5 响度/黑场", lufs is not None and -18 <= lufs <= -14 and not blacks,
-                 f"{lufs} LUFS / 黑场 {len(blacks)} 段"))
+    target_lufs = delivery.get("target_lufs", -16)
+    rows.append(("G5 响度/黑场", lufs is not None and abs(lufs - target_lufs) <= 2 and not blacks,
+                 f"{lufs} LUFS（目标 {target_lufs}±2）/ 黑场 {len(blacks)} 段"))
 
     # G2 音画对齐
     env, step = audio_env(str(video))
@@ -121,12 +125,25 @@ def check(tl, video: Path, project_frames: Path | None = None):
     srt = video.parent / "06_字幕_中文.srt"
     n_lines = len(tl["srt"])
     long_lines = [l["text"] for l in tl["srt"] if len(l["text"]) > 34]
-    rows.append(("G4 字幕", srt.exists() and not long_lines, f"字幕 {n_lines} 条 / 超长 {len(long_lines)} 条"))
+    max_chars = delivery.get("line_chars", [7, 13])[1]
+    long_lines = [l["text"] for l in tl["srt"] if len(l["text"]) > max_chars + 6]
+    rows.append(("G4 字幕", srt.exists() and not long_lines,
+                 f"字幕 {n_lines} 条 / 超长 {len(long_lines)} 条（上限 {max_chars}+6）"))
 
     # G6 物料
     want = ["06_字幕_中文.srt", "07_口播稿_时间码.md", "08_纯人声.mp3"]
     miss = [w for w in want if not (video.parent / w).exists()]
     rows.append(("G6 物料", not miss, "缺：" + ", ".join(miss) if miss else "字幕/口播稿/纯人声齐全"))
+
+    # G7 对标：只输出实测数字，达标判定归总制片（质检员无验收权）。
+    g7 = []
+    if tl.get('scenes'):
+        spans = [s['end'] - s['start'] for s in tl['scenes']]
+        g7.append(f"镜头 {len(spans)} 个 / 单镜均值 {np.mean(spans):.2f}s / 最大 {max(spans):.2f}s（上限 {delivery.get('max_shot_duration', 2.0)}s）")
+    ref = delivery.get('reference_metrics') or {}
+    g7.append(f"字幕 {len(tl.get('srt', []))} 行（参考 {ref.get('line_count', '未设')}）")
+    g7.append(f"BGM 期望 {delivery.get('bgm', '未设')} / 实测响度 {lufs} LUFS")
+    rows.append(('G7 对标（供总制片核）', None, '；'.join(g7)))
 
     ok = all(r[1] is not False for r in rows)
     duration = round(float(probe["format"]["duration"]), 2)
@@ -164,6 +181,8 @@ def main() -> int:
     a = ap.parse_args()
     project = Path(a.project).resolve()
     tl = json.loads((project / "build" / "timeline.json").read_text(encoding="utf-8"))
+    spec_path = project / "style-spec.json"
+    delivery = json.loads(spec_path.read_text(encoding="utf-8")).get("delivery", {}) if spec_path.exists() else {}
     if a.video:
         video = Path(a.video)
     else:
@@ -172,7 +191,7 @@ def main() -> int:
             raise SystemExit("dist/ 里没有 mp4")
         video = found[0]
     frames = project / a.frames if a.frames else project / "frames"
-    return check(tl, video, frames)
+    return check(tl, video, frames, delivery)
 
 
 if __name__ == "__main__":

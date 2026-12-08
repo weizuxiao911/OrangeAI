@@ -378,15 +378,19 @@
   gap: 6px;
   margin-top: 8px;
 }
+
+
 .composer__tools {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   flex: 0 1 auto;
-  overflow: hidden;
+  /* 不裁切：变体铭牌浮在按钮右上角外侧，需要 visible。 */
+  overflow: visible;
 }
 .context-button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -422,6 +426,26 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 模型变体铭牌：纯展示，贴在按钮右上角，主题色实心底白字，不接收点击。 */
+.context-badge {
+  position: absolute;
+  top: -2px;
+  right: 0;
+  max-width: 120px;
+  padding: 0 5px;
+  border-radius: 0 8px 0 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 700;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .context-icon {
   width: 17px;
@@ -679,6 +703,10 @@
   }
   .composer__tools .context-button {
     padding: 0 6px;
+  }
+  /* 窄窗口隐藏变体铭牌，避免挤压按钮。 */
+  .context-badge {
+    display: none;
   }
   .composer__bar {
     gap: 2px;

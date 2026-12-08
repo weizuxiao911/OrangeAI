@@ -68,7 +68,8 @@ def bounds(path: str, sr: int = 16000):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--project", required=True)
-    ap.add_argument("--target-rate", type=float, default=4.9)
+    ap.add_argument("--target-rate", type=float, default=None,
+                    help="目标语速（字/秒）；不填则从 style-spec.json 的 delivery.speech_rate 读，仍无则报错")
     ap.add_argument("--speed", type=float, default=1.06)
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args()

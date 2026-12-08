@@ -187,6 +187,17 @@ const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 /** Total decoded payload kept in composer state, to bound renderer memory. */
 const MAX_ATTACHMENT_TOTAL_BYTES = 40 * 1024 * 1024
 
+/** `file://` 提及地址还原成本地绝对路径；非 file 协议返回 undefined。 */
+const fileUriToPath = (uri: string): string | undefined => {
+  try {
+    const url = new URL(uri)
+    if (url.protocol !== "file:") return undefined
+    return decodeURIComponent(url.pathname)
+  } catch {
+    return undefined
+  }
+}
+
 const attachmentName = (file: File): string => {
   if (file.name.length > 0) return file.name
   const extension = file.type.split("/")[1]?.replace("jpeg", "jpg") ?? "bin"
@@ -2774,16 +2785,35 @@ export const Chatbot = (props: ChatbotProps) => {
         ? []
         : [{ name: agent.name, mention: { start, end: start + token.length, text: token } }]
     })
-    const fileMentions = knownFiles().flatMap((file) => {
+    // 工作区文件被 @ 提及时，只有小文件才走附件通道；超过宿主上限的（视频等）
+    // 只保留 `@路径` 文本，由 AI 自己按路径读取，避免被宿主以 20MB 上限整条拒掉。
+    const mentionedFiles = knownFiles().flatMap((file) => {
       const token = `@${file.value}`
       const start = text.indexOf(token)
       if (start < 0 || !file.uri) return []
-      return [{
-        uri: file.uri,
-        name: file.value,
-        mention: { start, end: start + token.length, text: token },
-      }]
+      return [{ value: file.value, uri: file.uri, token, start }]
     })
+    const attachable = await Promise.all(
+      mentionedFiles.map(async (item) => {
+        const path = fileUriToPath(item.uri)
+        if (!path) return false
+        try {
+          const info = await api.statFile(path)
+          return info.type === "file" && info.size <= MAX_ATTACHMENT_BYTES
+        } catch {
+          return false
+        }
+      }),
+    )
+    const fileMentions = mentionedFiles.flatMap((item, index) =>
+      attachable[index]
+        ? [{
+            uri: item.uri,
+            name: item.value,
+            mention: { start: item.start, end: item.start + item.token.length, text: item.token },
+          }]
+        : [],
+    )
     const skillMentions = skills().flatMap((skill) => {
       const token = `@${skill.id}`
       const start = text.indexOf(token)
@@ -2909,6 +2939,8 @@ export const Chatbot = (props: ChatbotProps) => {
     const current = session()
     return current ? sessionDirectory(current) : selectedProject()?.canonical
   }
+
+
 
   /** 新会话：保留工作目录、专家和模型，只清空当前对话。 */
   const newChatKeepingContext = () => {
@@ -4908,6 +4940,9 @@ export const Chatbot = (props: ChatbotProps) => {
                     <ProviderLogo id={selected()!.providerID} size={18} />
                   </Show>
                   <span>{selected() ? modelName(selected()!) : "选择模型"}</span>
+                  <Show when={selectedVariant()}>
+                    <span class="context-badge">{selectedVariant()}</span>
+                  </Show>
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
                 <Show when={runningChildren().length > 0}>

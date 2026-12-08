@@ -23,6 +23,7 @@ description: 视频项目的唯一执行管线（时间轴→配音→渲染→�
 ```
 <project>/                     # 即会话工作区里的 .video/
 ├── state.json           # 唯一进度真源（AI 写，UI 只读）
+├── workorders.jsonl     # 工单台账：派工→提交→复核→退回（总制片写，子专家只提交；UI 只读）
 ├── edits.jsonl          # 用户在 UI 的编辑记录（UI 写，AI 读）
 ├── script.json          # 台词：scenes[].lines[].beats
 ├── style-spec.json      # 风格与画布（比例、配色、字体、字幕、素材清单）
@@ -51,6 +52,16 @@ description: 视频项目的唯一执行管线（时间轴→配音→渲染→�
    产物齐了会自动标 done；产物缺失会把 done 回退为 pending —— 状态永远与磁盘一致。
 4. `audit.py` 会把结论写进 `dist/10_自检报告.md`；写完再 `set 质检员 done`。
 5. 用户在 UI 里改动的记录追加在 `.video/edits.jsonl`（每行 JSON：`ts / actor / target / before / after`）。**接手任何改片、补物料、重跑任务前先读它**，只重跑受影响部分（`tts_batch --only`、`render --start/--end`、`assemble` 增量），不要整片重来。
+
+### 工单契约（派工与验收的唯一通道）
+
+> 后续 UI 表现层直接读 `.video/workorders.jsonl` 渲染工单时间线，AI 与 UI 共用这一份事实。
+
+1. **项目建档即建账**：`state.py init` 同步调用 `workorder.py init`，按 `state.json` 回填已完成阶段为 `accepted`、未完成为 `pending`。已有项目 / 中途切到本机制时补跑 `workorder.py init --project <dir>`，幂等不覆盖。
+2. **总制片派工**：`workorder.py create` 写清 task / deliverable / baseline（引用 `delivery` 指标）；工单 `assigned` 后子专家才开工。
+3. **子专家提交**：`workorder.py submit`，只能提交指派给自己的工单，无复核权。
+4. **总制片复核**：`workorder.py review --result pass|fail`；`fail` 置 `rejected`，再次 `create` 开新轮次（seq 递增），历史轮次保留供 UI 展示。
+5. **阶段准入**：`state.py` 的 `done` 与工单 `accepted` 必须一致；不一致按未完成处理，不许进入下一阶段。
 
 ## 1. 五条铁律（违反必出事故）
 
@@ -95,7 +106,7 @@ python3 scripts/kit/capture.py --manifest assets/manifest.json --out assets
 | G2 音画对齐 | 抽 10 句（间隔大的）实测起声 vs 时间轴 | 平均 < 0.08s，最大 < 0.15s |
 | G3 画面稳定 | 每镜头取静止段，**量渲染源帧**：帧间差 + 边缘像素位移 | 均值 < 1.2，位移 = 0px |
 | G4 字幕 | 句数与音轨句数一致，单行 ≤ 19 字否则按标点断行 | 100% |
-| G5 规格 | 分辨率/帧率/像素格式/响度 | yuv420p、-16±2 LUFS、无黑场 |
+| G5 规格 | 分辨率/帧率/像素格式/响度 | yuv420p、响度 = `delivery.target_lufs ± 2`（不写死）、无黑场 |
 | G6 物料齐 | 成片 + 封面 + 字幕 + 时间码口播稿 + 纯人声 | 缺一不过 |
 
 ## 4. 交付物（dist/）

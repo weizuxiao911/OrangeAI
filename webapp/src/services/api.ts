@@ -145,6 +145,15 @@ const dataOf = async <T>(path: string, init?: RequestInit): Promise<T> => {
   return payload.data
 }
 
+/** `GET /api/fs/stat` 的返回（单路径元数据，用于判断附件体积）。 */
+export interface FileSystemStatInfo {
+  readonly path: string
+  readonly type: "file" | "directory" | "other"
+  readonly size: number
+  readonly created: number
+  readonly modified: number
+}
+
 export interface ShellRun {
   readonly id: string
   readonly status: "running" | "exited" | "failed"
@@ -202,6 +211,8 @@ export const api = {
     request<{ path: string; entries: FileSystemEntry[] }>(
       `/api/fs/browse?path=${encodeURIComponent(path)}`,
     ),
+  statFile: (path: string) =>
+    dataOf<FileSystemStatInfo>(`/api/fs/stat?path=${encodeURIComponent(path)}`),
   createDirectory: (path: string) =>
     request<null>(`/api/fs/mkdir?path=${encodeURIComponent(path)}`, { method: "POST" }),
   removePath: (path: string, recursive = false) =>

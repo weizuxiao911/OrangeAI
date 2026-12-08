@@ -3,7 +3,23 @@
     "title": "视频标题",
     "ratio": "9:16",
     "audience": "谁在看",
-    "goal": "看完做什么"
+    "goal": "看完做什么",
+    "reference_duration": null,
+    "client_version": null
+  },
+  "delivery": {
+    "_source": "数值只在本段定义；专家 prompt 与 kit 脚本一律从这里读，不得自行写死。",
+    "project_type": "footage_cut",
+    "target_duration": null,
+    "speech_rate": null,
+    "line_chars": [7, 13],
+    "line_duration": 2.0,
+    "max_shot_duration": 2.0,
+    "target_lufs": -11,
+    "bgm": true,
+    "subtitle_px": 40,
+    "subtitle_center_ratio": 0.78,
+    "reference_metrics": null
   },
   "canvas": {
     "width": 1080,
@@ -24,10 +40,11 @@
     "hand_accent": { "size": 46, "family": "HanziPen SC", "usage": "只用于 1–2 个强调词" }
   },
   "subtitle": {
-    "style": "深色胶囊 + 白字",
-    "max_chars_per_line": 19,
-    "break": "按标点断行",
-    "position": { "bottom": 380 }
+    "style": "白字 + 深描边",
+    "font": { "family": "PingFang SC", "size": 40, "weight": 700 },
+    "max_chars_per_line": 13,
+    "break": "按标点断行，不主动断行",
+    "position": { "center_ratio": 0.78, "bottom": 380 }
   },
   "motion": {
     "enter": ["draw", "pop", "rise"],

@@ -1,0 +1,66 @@
+{
+  "meta": {
+    "title": "狼王梦·全彩漫画版",
+    "ratio": "9:16",
+    "audience": "学龄儿童家长",
+    "goal": "下单购买",
+    "reference_duration": 41.73,
+    "client_version": "客户人工剪辑片子.mp4 / 62.167s / 31 行字幕 / 53 切点 / 有 BGM / -9.8 LUFS"
+  },
+  "delivery": {
+    "_source": "数值只在本段定义；专家 prompt 与 kit 脚本一律从这里读，不得自行写死。",
+    "project_type": "footage_cut",
+    "target_duration": 62.0,
+    "speech_rate": 6.2,
+    "line_chars": [7, 13],
+    "line_duration": 2.0,
+    "max_shot_duration": 2.0,
+    "target_lufs": -11,
+    "bgm": true,
+    "subtitle_px": 40,
+    "subtitle_center_ratio": 0.78,
+    "reference_metrics": {
+      "shot_count": 53,
+      "line_count": 31,
+      "line_duration": 2.07,
+      "lufs": -9.8,
+      "bgm": true
+    }
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "safe_area": { "bottom": 380, "right": 120, "top": 120 }
+  },
+  "palette": {
+    "bg": ["#efece6", "#e8e3da"],
+    "ink": "#1b2340",
+    "muted": "#8d96ae",
+    "accent": "#d94f3d"
+  },
+  "type": {
+    "title": { "size": 64, "weight": 800, "family": "PingFang SC" },
+    "body": { "size": 28, "weight": 600 },
+    "hand_accent": { "size": 46, "family": "HanziPen SC", "usage": "只用于 1–2 个强调词" }
+  },
+  "subtitle": {
+    "style": "白字 + 深描边",
+    "font": { "family": "PingFang SC", "size": 40, "weight": 700 },
+    "max_chars_per_line": 13,
+    "break": "按标点断行，不主动断行",
+    "position": { "center_ratio": 0.78, "bottom": 380 }
+  },
+  "motion": {
+    "enter": ["draw", "pop", "rise"],
+    "duration": [0.25, 0.5],
+    "rule": "只做入场与功能性动效；截图/图标禁止持续位移；禁止整镜非整数缩放"
+  },
+  "texture": {
+    "hand_drawn": { "filter": "feTurbulence + feDisplacementMap", "scale_max": 2 }
+  },
+  "assets": [
+    { "name": "狼王梦全彩漫画版", "type": "客户提供实拍", "source": "待剪辑素材/IMG_*.MOV", "license": "客户授权使用" },
+    { "name": "参考片", "type": "参考", "source": "douyin/7716441480487777019/video.mp4", "license": "仅作语法样例，不搬运素材" }
+  ]
+}

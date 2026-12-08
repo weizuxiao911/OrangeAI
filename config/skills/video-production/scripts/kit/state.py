@@ -79,6 +79,14 @@ def main() -> int:
 
     now = datetime.now().isoformat(timespec="seconds")
 
+    if a.cmd == "init":
+        # 项目建档时同步建工单台账；已有台账不动（幂等）。
+        workorder = Path(__file__).with_name("workorder.py")
+        if workorder.exists():
+            import subprocess
+            subprocess.run([sys.executable, str(workorder), "init", "--project", str(project)],
+                           capture_output=True, text=True)
+
     if a.cmd == "set":
         if a.stage not in state["stages"]:
             raise SystemExit(f"未知阶段：{a.stage}（可选 {[s for s, _, _ in STAGES]}）")
