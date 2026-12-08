@@ -1,5 +1,5 @@
 /**
- * Version contract v1 — the single source of truth lives in versions/<platform>.json.
+ * Version contract v1 — the single source of truth lives in scripts/versions/<platform>.json.
  *
  * Canonical form: MAJOR.MINOR.PATCH, each segment exactly 3 digits, left padded
  * (000.001.000). Display / release-tag form drops leading zeros (v0.1.0).
@@ -84,10 +84,10 @@ export const formatTag = (platform: string, arch: string, version: string): stri
   `${platform.toLowerCase()}-${arch.toLowerCase()}-v${display(version)}`
 
 const readVersionFile = async (platform: string): Promise<string> => {
-  const file = new URL(`../versions/${platform}.json`, import.meta.url)
+  const file = new URL(`./versions/${platform}.json`, import.meta.url)
   const raw = await Bun.file(file).text()
   const parsed = JSON.parse(raw) as { version?: unknown }
-  if (typeof parsed.version !== "string") throw new Error(`versions/${platform}.json 缺少 version`)
+  if (typeof parsed.version !== "string") throw new Error(`scripts/versions/${platform}.json 缺少 version`)
   return normalize(parsed.version)
 }
 
@@ -164,11 +164,11 @@ const run = async (): Promise<void> => {
     case "check": {
       const expected = await readVersionFile(args[0] ?? localPlatform())
       const semver = display(expected)
-      const pkg = JSON.parse(await Bun.file(new URL("../package.json", import.meta.url)).text()) as {
+      const pkg = JSON.parse(await Bun.file(new URL("../apps/package.json", import.meta.url)).text()) as {
         version?: unknown
       }
       const tauri = JSON.parse(
-        await Bun.file(new URL("../desktop/src-tauri/tauri.conf.json", import.meta.url)).text(),
+        await Bun.file(new URL("../apps/desktop/src-tauri/tauri.conf.json", import.meta.url)).text(),
       ) as { version?: unknown }
       if (pkg.version !== semver) throw new Error(`package.json version=${pkg.version}，应为 ${semver}`)
       if (tauri.version !== semver) throw new Error(`tauri.conf.json version=${tauri.version}，应为 ${semver}`)

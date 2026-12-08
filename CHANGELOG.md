@@ -3,6 +3,29 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.3.0（dev 分支，2026-12-08）
+
+目录与运行时结构重构，版本升至 0.3.0（尚未提交/发布）。本条按实际改动记录，门禁与启动验收见文末。
+
+应用根重新定义（沿用同一 0.3.0 条目）：打包运行 macOS / Linux 为 `~/OrangeAI/`、Windows 为 `D:/OrangeAI/`（无 D 盘回退 `%USERPROFILE%/OrangeAI`），可由 `APP_ROOT` 环境变量整体覆盖。desktop 壳 `data_dir()`、install/uninstall、build 脚本、Dockerfile、dev-restart.sh 统一读取该变量；server 仍只读 launcher 注入的完整路径（不判断平台）。三层根结构（runtime / data）不变。
+
+命名统一为 OrangeAI（沿用同一 0.3.0 条目）：所有 `CHENGZI_` 前缀去掉（运行时参数改为 PORT / DATABASE / LOG_LEVEL / HOST / CORS_ORIGINS / EVENTS_PERSIST / REUSE_GLOBAL_CREDENTIALS / MAX_BODY_BYTES / WEBAPP_KEEP_BUILDS / BUILD_DIR；资产类改为 ORANGEAI_ASSETS_* / ORANGEAI_TTS_HOME）；`chengzi` / `chengzi-ai` 全部改为 `OrangeAI`（应用根路径、包名 `@OrangeAI/*`、`@OrangeAI/server` / `@OrangeAI/webapp`、Cargo crate `OrangeAI-tray`、bundle id `ai.orangeai.desktop`、日志前缀、service 名、前端 localStorage key / 事件名、GitHub Pages 落地页文案）。实测 bun 接受大写 scope、workspace filter 正常，frozen 安装与全量门禁通过。代价：旧 localStorage 数据（会话状态、草稿等）不再读取。
+
+源码启动端口改为 34100（`scripts/dev-restart.sh` 注入 `PORT=34100`，并更新 health 检查与提示）；产品默认端口仍为 34096（desktop 壳 / Dockerfile 不变）。README / DESIGN 的源码运行段同步。
+
+web/server 支持两种部署方式：同进程托管（默认，`WEB_APP` 指向构建产物）与前后端分离（构建时 `VITE_API_BASE=<server 地址>`，`apps/web/src/services/apiBase.ts` 在入口统一把相对 HTTP / SSE / WebSocket 请求指向该 server，server 端用 `CORS_ORIGINS` 放行来源；同一产物绑定一个地址）。Vite 开发代理也改为读 `PORT`（默认 34100）。
+
+修复预设读取断链并删除废弃残留：预设 conf 统一放运行时根 `globals/conf/`，server 在 `/health` 下发 `globalsDir`，web 改用它读 `conf/metadata.json`；launcher（dev-restart / desktop 壳）首次启动复制 `globals/` 到运行时根。删除 `apps/web/dist/presets`（源码 `public/presets` 早已移除）。
+
+- 目录：`packages/` → `apps/`（`server` / `web` / `desktop`），`apps/webapp` → `apps/web`；根 `scripts/` 只维护跨项目编排，各 `apps/*/scripts/` 维护服务专属脚本；`config/` → 出厂运行时模板 `apps/server/resources/runtime/.config/opencode/` 与 `apps/server/resources/data/`。
+- 运行时三层根：应用根（源码期 `<项目根>/.app/`，gitignore；打包期 `~/Library/Application Support/橙子AI/`）、`RUNTIME_DIR`（`<应用根>/runtime/.config/opencode`，对齐 OpenCode 官方 `~`，SDK 数据在 `.local/...`）、`DATA_DIR`（`<应用根>/data`，rag / workspaces / tasks）。全部由 launcher 注入完整绝对路径，server 代码只读、不按自身位置相对推导（契约文件随代码分发是例外）。
+- 变量改名：`CONFIG_ROOT` → `CONFIG_DIR`、`RUNTIME_ROOT` → `RUNTIME_DIR`、`DATA_ROOT` → `DATA_DIR`；删除 `CHENGZI_WORKSPACE` 与根目录 workspaces 符号链接。MCP 内部 `CHENGZI_CONFIG_DIR` / `CHENGZI_DATA_DIR` 改为 `OPENCODE_CONFIG_DIR` / `RUNTIME_DIR` / `DATA_DIR`。
+- 配置归位：`conf/` → `runtime/globals/conf/`、`MCP/` → `runtime/globals/mcpserver/`；删除非官方的 `common/`（MCP 已自闭环）与禁用残留 skills/voice。知识库目录 `RAG/` → 小写 `rag/`。
+- 删除 imessage 监听插件（发送 MCP 保留）；知识库与 MCP 注释改为「仅发送」口径；出厂文档、README、DESIGN、MAINTENANCE、PRODUCT-DIRECTION、repository-structure 全部对齐新结构与编号规范（删除从 0 开始的章节编号）。
+- 打包与启动：build-desktop.sh / build-macos-app.sh 改为从 `apps/server/resources/{runtime,data}` 取出厂模板；Tauri 壳与 dev-restart.sh 注入 DATA_DIR / RUNTIME_DIR / WEB_APP 并首次复制出厂模板；新增 `apps/server/Dockerfile` + `docker-entrypoint.sh` + `.dockerignore`（本地无 Docker，未构建镜像，仅保证语法与路径逻辑）。
+- 修复迁移遗留：`apps/package.json` workspaces 与脚本入口、bun.lock、`.gitignore`（补齐 `.app/` 与 apps 下构建产物）、`scripts/version.ts`/`sync-version.ts` 路径、ci.yml（注：`.github` 已按用户要求删除，当前不要 CI）、内部包版本统一 0.3.0。
+- 验证：`bun run typecheck` / `test`（14 pass）/ `contract:check`（200 operations）/ `version:check`（000.003.000）全过；Rust `cargo check` 通过；shell 脚本 `bash -n` 通过；独立端口启动 `/health` 返回 status=ok、version=000.003.000，SDK 数据落运行时根、出厂 rag 复制到 data。
+
 ## 0.2.3（dev 分支，2026-12-07）
 
 修复上一版发布后用户反馈的三个交互/兼容问题：

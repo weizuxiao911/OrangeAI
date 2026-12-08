@@ -25,9 +25,9 @@
 ## 3. 数据模型
 
 - `name`（服务端 `/api/project` 已有）：显示名，可为空，空时用目录名。**不再承担收藏语义**。
-- `pinned`（客户端 `localStorage: chengzi.project-pins.v1`，key 用 `canonical` 路径）：星标，与名字解耦，目录改名/移动后仍可迁移。
+- `pinned`（客户端 `localStorage: OrangeAI.project-pins.v1`，key 用 `canonical` 路径）：星标，与名字解耦，目录改名/移动后仍可迁移。
 - 迁移：首次运行 `pinned = 现有 name !== "" 的项目`；之后取消收藏不再清空名字。
-- 列表过滤：系统目录（config / tasks）与临时工作区（`workspaces/ws-*`）默认不出现，除非被星标。
+- 列表过滤：系统目录（runtime / data 下的 tasks）与临时工作区（`workspaces/ws-*`）默认不出现，除非被星标。
 
 ## 4. 侧栏「项目」
 

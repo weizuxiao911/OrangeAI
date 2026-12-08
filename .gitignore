@@ -1,7 +1,10 @@
 # dependencies
 node_modules/
 
-# runtime data / user workspaces
+# application root (dev) + runtime data / user workspaces
+.OrangeAI/
+.app/
+.backup/
 .data/
 .cache/
 .playwright-mcp/
@@ -17,11 +20,11 @@ showcase/
 .DS_Store
 
 # build outputs
-webapp/dist/
-desktop/staging/
-desktop/src-tauri/target/
-desktop/src-tauri/resources/
-desktop/src-tauri/gen/
+apps/web/dist/
+apps/desktop/staging/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/resources/
+apps/desktop/src-tauri/gen/
 橙子AI.app/
 橙子AI.dmg
 *.dmg

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 ROOT="$(pwd)"
 
 # 本地打包默认只产出 dmg（scripts/build-desktop.sh）。
@@ -30,11 +30,11 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleDisplayName</key>
   <string>橙子AI</string>
   <key>CFBundleIdentifier</key>
-  <string>ai.chengzi.desktop</string>
+  <string>ai.orangeai.desktop</string>
   <key>CFBundleVersion</key>
-  <string>0.1.0</string>
+  <string>0.3.0</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>0.3.0</string>
   <key>CFBundleExecutable</key>
   <string>橙子AI</string>
   <key>CFBundlePackageType</key>
@@ -53,23 +53,16 @@ rsync -a \
   --exclude '.data' \
   --exclude '.cache' \
   --exclude '.git' \
-  --exclude 'prototype' \
-  --exclude 'docs' \
-  --exclude 'webapp/src' \
-  --exclude 'webapp/node_modules' \
-  --exclude 'webapp/public' \
-  --exclude 'scripts' \
-  "$ROOT/server" \
-  "$ROOT/config" \
-  "$ROOT/versions" \
-  "$ROOT/node_modules" \
-  "$ROOT/package.json" \
-  "$ROOT/bun.lock" \
-  "$ROOT/tsconfig.base.json" \
+  "$ROOT/apps/server" \
+  "$ROOT/scripts/versions" \
+  "$ROOT/apps/node_modules" \
+  "$ROOT/apps/package.json" \
+  "$ROOT/apps/bun.lock" \
+  "$ROOT/apps/tsconfig.base.json" \
   "$BUNDLED/"
 
 mkdir -p "$BUNDLED/webapp"
-rsync -a "$ROOT/webapp/dist" "$BUNDLED/webapp/"
+rsync -a "$ROOT/apps/web/dist" "$BUNDLED/webapp/"
 
 BUN="$(command -v bun || true)"
 if [ -z "$BUN" ]; then
@@ -84,22 +77,28 @@ cat > "$MACOS/橙子AI" <<'LAUNCHER'
 set -e
 APP="$(cd "$(dirname "$0")/../.." && pwd)"
 RES="$APP/Contents/Resources"
-DATA="$HOME/Library/Application Support/橙子AI"
+DATA="${APP_ROOT:-$HOME/OrangeAI}"
 LOG="$DATA/app.log"
-mkdir -p "$DATA/.config" "$DATA/.local/share" "$DATA/.cache"
+APP_ROOT="$DATA"
+DATA_ROOT="$APP_ROOT/data"
+CONFIG_DIR="$APP_ROOT/runtime/.config/opencode"
+mkdir -p "$DATA_ROOT" "$CONFIG_DIR"
 
-if [ ! -d "$DATA/.config/opencode" ]; then
-  cp -R "$RES/app/config" "$DATA/.config/opencode"
+if [ ! -d "$CONFIG_DIR" ]; then
+  cp -R "$RES/app/runtime/.config/opencode/." "$CONFIG_DIR"
+fi
+if [ ! -d "$DATA_ROOT/rag" ]; then
+  cp -R "$RES/app/data/." "$DATA_ROOT"
 fi
 
-export CHENGZI_DATA_ROOT="$DATA"
-export CHENGZI_CONFIG_DIR="$DATA/.config/opencode"
-export CHENGZI_WORKSPACE="${CHENGZI_WORKSPACE:-$HOME/Documents/橙子AI/workspaces}"
-export CHENGZI_PORT="${CHENGZI_PORT:-34096}"
+export DATA_DIR="$DATA_ROOT"
+export RUNTIME_DIR="$CONFIG_DIR"
+export WEB_APP="$RES/app/webapp/dist"
+export PORT="${PORT:-34096}"
 
 cd "$RES/app"
 healthy() {
-  curl -fsS "http://127.0.0.1:${CHENGZI_PORT}/health" 2>/dev/null | grep -q '"status":"ok"'
+  curl -fsS "http://127.0.0.1:${PORT}/health" 2>/dev/null | grep -q '"status":"ok"'
 }
 
 if ! healthy; then
@@ -123,7 +122,7 @@ if ! healthy; then
   exit 1
 fi
 
-open "http://127.0.0.1:${CHENGZI_PORT}/"
+open "http://127.0.0.1:${PORT}/"
 LAUNCHER
 
 chmod +x "$MACOS/橙子AI"

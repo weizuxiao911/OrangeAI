@@ -1,0 +1,31 @@
+{
+  "name": "OrangeAI",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Embedded OpenCode host and web workbench, organized as Bun workspaces.",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "bun run --filter @OrangeAI/server dev",
+    "start": "bun run --filter @OrangeAI/server start",
+    "webapp:dev": "bun run --filter @OrangeAI/webapp dev",
+    "webapp:build": "bun run --filter @OrangeAI/webapp build",
+    "build": "bun run webapp:build",
+    "restart": "bash ../scripts/dev-restart.sh",
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun run --filter @OrangeAI/server test",
+    "contract:update": "bun run --filter @OrangeAI/server contract:update",
+    "contract:generate": "bun run --filter @OrangeAI/server contract:generate",
+    "contract:check": "bun run --filter @OrangeAI/server contract:check",
+    "version:sync": "bun run ../scripts/sync-version.ts",
+    "version:check": "bun run ../scripts/version.ts check",
+    "version:tag": "bun run ../scripts/version.ts format-tag"
+  },
+  "dependencies": {
+    "@larksuiteoapi/node-sdk": "^1.77.0",
+    "@opencode/plugin": "2.4.3"
+  }
+}

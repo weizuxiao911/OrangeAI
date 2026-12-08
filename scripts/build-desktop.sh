@@ -6,20 +6,18 @@ set -euo pipefail
 # resources 时会破坏符号链接，导致 server 启动即崩。因此把整个 runtime 打成 tar
 # （tar 保留符号链接），Tauri 只复制这一个归档文件，壳启动时解压到数据目录。
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DESKTOP="$ROOT/desktop"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DESKTOP="$ROOT/apps/desktop"
 STAGING="$DESKTOP/staging"
 TAURI="$DESKTOP/src-tauri"
 APP="$ROOT/橙子AI.app"
 
 # 源码默认在 ~/Documents 下，macOS TCC 会让 tauri-build 写 ACL
-# 文件时返回 EPERM。把编译目录放到应用数据根（不在受保护目录），
-# 只把最终 dmg 拷回仓库。
-DATA_ROOT="${CHENGZI_DATA_ROOT:-$HOME/Library/Application Support/橙子AI}"
-if [ "$(uname -s)" != "Darwin" ]; then
-  DATA_ROOT="${CHENGZI_DATA_ROOT:-$HOME/.cache/橙子AI}"
-fi
-BUILD_ROOT="${CHENGZI_BUILD_DIR:-$DATA_ROOT/build}"
+# 文件时返回 EPERM。把编译目录放到应用根（不在受保护目录），
+# 只把最终 dmg 拷回仓库。应用根可由 APP_ROOT 覆盖。
+DATA_DIR="${APP_ROOT:-$DATA_DIR}"
+DATA_DIR="${DATA_DIR:-$HOME/OrangeAI}"
+BUILD_ROOT="${BUILD_DIR:-$DATA_DIR/build}"
 
 cd "$ROOT"
 
@@ -34,28 +32,22 @@ rm -rf "$STAGING"
 mkdir -p "$STAGING/payload/app" "$STAGING/payload/runtime"
 
 # 与 build-macos-app.sh 一致的文件集，排除旧依赖垃圾与开发资产
+# 无出厂资源模板：opencode 首次启动自动生成默认配置与内置 skill。
 rsync -a \
   --exclude '橙子AI.app' \
   --exclude '.data' \
   --exclude '.cache' \
   --exclude '.git' \
-  --exclude 'prototype' \
-  --exclude 'docs' \
-  --exclude 'scripts' \
-  --exclude 'webapp/src' \
-  --exclude 'webapp/node_modules' \
-  --exclude 'webapp/public' \
-  "$ROOT/server" \
-  "$ROOT/config" \
-  "$ROOT/versions" \
-  "$ROOT/node_modules" \
-  "$ROOT/package.json" \
-  "$ROOT/bun.lock" \
-  "$ROOT/tsconfig.base.json" \
+  "$ROOT/apps/server" \
+  "$ROOT/scripts/versions" \
+  "$ROOT/apps/node_modules" \
+  "$ROOT/apps/package.json" \
+  "$ROOT/apps/bun.lock" \
+  "$ROOT/apps/tsconfig.base.json" \
   "$STAGING/payload/app/"
 rm -rf "$STAGING/payload/app/node_modules/.old_modules-"*
 mkdir -p "$STAGING/payload/app/webapp"
-rsync -a "$ROOT/webapp/dist" "$STAGING/payload/app/webapp/"
+rsync -a "$ROOT/apps/web/dist" "$STAGING/payload/app/webapp/"
 
 BUN="$(command -v bun)"
 cp "$BUN" "$STAGING/payload/runtime/bun"

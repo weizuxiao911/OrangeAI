@@ -17,7 +17,7 @@
 
 **一句话取舍**：这条路线能力、延迟、隐私都达标；真正要拍板的是「是否接受新增 speech 接口与原生依赖」「TTS 走系统 `say` 还是自带模型」「进程隔离级别」。
 
-> 本地资产落点：ASR/TTS 模型统一走 `config/common/assets.sh` 的 kind 注册（`asr` / `tts`），共享登记在 `~/.config/橙子AI/assets/<kind>`；不要为单个模型写死数据目录。
+> 本地资产落点：ASR/TTS 模型统一走 各 MCP 自带的资产解析（voice MCP 的 `scripts/common/assets.sh`），登记在运行时根下；不要为单个模型写死数据目录。
 
 ## 2. 场景拆解
 
@@ -242,12 +242,12 @@ POST /api/speech/warmup
 
 | 位置 | 改动 |
 | --- | --- |
-| `webapp/src/services/speech.ts`（新增） | `SpeechRecorder`（getUserMedia + AudioWorklet + 降采样 + 静音检测）、`transcribe()`、`SpeechPlayer`（句子队列、预取 2 句、可打断）、偏好读写 |
-| `webapp/src/components/Chatbot/index.tsx`（`composer__tools`，约 3567 行） | 麦克风按钮：空闲/录音/转写三态；结束把文字插入光标处；Esc 取消；录音中不触发 Enter 发送 |
-| `webapp/src/components/Chatbot/Chat.tsx`（`CopyButton` 旁，约 202 行） | 每条 assistant 消息加「朗读/停止」按钮，复用 copy-button 样式 |
-| `webapp/src/components/SettingsModal/index.tsx` | 新增「语音」页签：模型安装状态/进度、音色、语速、自动朗读、跳过代码块、麦克风设备 |
-| `webapp/src/styles/` | 录音波形/计时、安装进度条样式；沿用现有变量 |
-| `webapp/src/services/api.ts` | 不改；语音走独立 `speech.ts`，避免污染官方 client |
+| `apps/web/src/services/speech.ts`（新增） | `SpeechRecorder`（getUserMedia + AudioWorklet + 降采样 + 静音检测）、`transcribe()`、`SpeechPlayer`（句子队列、预取 2 句、可打断）、偏好读写 |
+| `apps/web/src/components/Chatbot/index.tsx`（`composer__tools`，约 3567 行） | 麦克风按钮：空闲/录音/转写三态；结束把文字插入光标处；Esc 取消；录音中不触发 Enter 发送 |
+| `apps/web/src/components/Chatbot/Chat.tsx`（`CopyButton` 旁，约 202 行） | 每条 assistant 消息加「朗读/停止」按钮，复用 copy-button 样式 |
+| `apps/web/src/components/SettingsModal/index.tsx` | 新增「语音」页签：模型安装状态/进度、音色、语速、自动朗读、跳过代码块、麦克风设备 |
+| `apps/web/src/styles/` | 录音波形/计时、安装进度条样式；沿用现有变量 |
+| `apps/web/src/services/api.ts` | 不改；语音走独立 `speech.ts`，避免污染官方 client |
 
 文本清洗放在 webapp（属于 UI 语义）：
 1. 去掉 ``` 围栏代码（默认跳过，可关）；
@@ -279,7 +279,7 @@ POST /api/speech/warmup
 
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
-| P0（0.5d） | 把 spike 收进 `server/src/speech/` 骨架：ASR worker、队列、模型清单、`/status`、`/voices` | 类型检查通过；`bun run test` 绿 |
+| P0（0.5d） | 把 spike 收进 `apps/server/src/speech/` 骨架：ASR worker、队列、模型清单、`/status`、`/voices` | 类型检查通过；`bun run test` 绿 |
 | P1（1.5d） | 批式 ASR：录音→转写→插入输入框；模型安装流程 | 10s 语音 ≤ 300ms；中英混说可用；断网可用 |
 | P2（2d） | TTS：`say` provider + 音色/语速选择 + 按句队列 + 设置页；自动朗读开关 | 单句首音 ≤ 1s；可打断；连续 100 句无崩溃 |
 | P3（1.5d） | 流式识别（分块 POST）、sherpa TTS 兜底 provider、空闲卸载、同句缓存、情感标签展示 | 边说边出字延迟 ≤ 500ms；内存回落 |
@@ -313,4 +313,4 @@ POST /api/speech/warmup
 4. **进程模型**：先 worker_threads（实现简单），崩溃率不达标再切子进程（隔离好，但需确认是否算「stdio RPC」）。
 5. **流式识别是否进 P1**：不进则先做「说完出整段」，交互简单、体验稳定。
 
-拍板后我可以直接开始 P0/P1，把 spike 代码整理进 `server/src/speech/` 与 `webapp/src/services/speech.ts`。
+拍板后我可以直接开始 P0/P1，把 spike 代码整理进 `apps/server/src/speech/` 与 `apps/web/src/services/speech.ts`。

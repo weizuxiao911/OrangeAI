@@ -1,0 +1,1824 @@
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
+import { api } from "../../services/api"
+import { Markdown, type MarkdownRendererProps } from "../Markdown"
+import { MermaidBlock } from "./MermaidBlock"
+import { buildHtmlPreview } from "../../services/htmlPreview"
+import type Spreadsheet from "x-data-spreadsheet"
+import type { SheetData, SpreadsheetData } from "x-data-spreadsheet"
+import { zip } from "fflate"
+import "highlight.js/styles/github.css"
+import "./FileWorkbench.css"
+
+interface FileEntry {
+  readonly path: string
+  readonly type: string
+}
+
+export interface FileRequest {
+  readonly path: string
+  readonly nonce: number
+}
+
+export interface FileWorkbenchProps {
+  readonly directory?: string | undefined
+  /** Case-insensitive filter for the current directory listing. */
+  readonly filter?: string | undefined
+  readonly onSelectProject: () => void
+  readonly onToast: (message: string) => void
+  readonly onSendToChat?: ((path: string, directory?: string) => void) | undefined
+  /** 在终端打开：传入目标绝对目录（文件取其所在目录）。 */
+  readonly onOpenTerminal?: ((directory: string) => void) | undefined
+  readonly onPathChange?: ((path: string) => void) | undefined
+  readonly onSelectChange?: ((path: string | undefined) => void) | undefined
+  readonly navigateRequest?: { readonly path: string; readonly nonce: number; readonly file?: string } | undefined
+  readonly refreshNonce?: number | undefined
+  /** Agent-changed absolute paths; a new nonce triggers a targeted refresh. */
+  readonly changedPaths?: readonly string[] | undefined
+  /** Newly created file (absolute) to reveal after an agent write. */
+  readonly changedOpen?: string | undefined
+  readonly changedNonce?: number | undefined
+  /** Agent-driven file open request; a new nonce triggers a fresh open. */
+  readonly request?: FileRequest | undefined
+}
+
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "jpe", "gif", "webp", "bmp", "ico", "avif", "svg"])
+const MEDIA_MIME_BY_EXT: Readonly<Record<string, string>> = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", jpe: "image/jpeg",
+  gif: "image/gif", webp: "image/webp", bmp: "image/bmp", ico: "image/x-icon",
+  avif: "image/avif", svg: "image/svg+xml",
+  mp4: "video/mp4", webm: "video/webm", ogv: "video/ogg", mov: "video/quicktime", m4v: "video/x-m4v",
+  mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", aac: "audio/aac",
+  ogg: "audio/ogg", flac: "audio/flac", opus: "audio/ogg", pdf: "application/pdf",
+}
+const VIDEO_EXTENSIONS = new Set(["mp4", "webm", "ogv", "mov", "m4v"])
+const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "m4a", "aac", "ogg", "flac", "opus"])
+const PDF_EXTENSIONS = new Set(["pdf"])
+const CSV_EXTENSIONS = new Set(["csv", "tsv"])
+/** fflate 能解析的归档；rar/7z/bz2/xz 仍只显示图标，交给系统打开。 */
+const PREVIEW_ARCHIVE_EXTENSIONS = new Set(["zip", "tar", "gz", "tgz"])
+const MARKDOWN_EXTENSIONS = new Set(["md", "markdown"])
+const TEXT_EXTENSIONS = new Set([
+  "md", "mdx", "markdown", "txt", "log", "ts", "tsx", "js", "jsx", "mjs", "cjs", "json",
+  "jsonc", "css", "scss", "less", "html", "htm", "xml", "yml", "yaml", "toml", "ini", "conf",
+  "cfg", "properties", "csv", "tsv", "sh", "zsh", "bash", "fish", "py", "rb", "php", "go",
+  "rs", "java", "kt", "kts", "swift", "c", "h", "cc", "cpp", "hpp", "cs", "m", "mm", "scala",
+  "lua", "dart", "r", "pl", "ex", "exs", "erl", "hs", "clj", "cljs", "vue", "svelte", "astro",
+  "sql", "graphql", "gql", "proto", "tf", "hcl", "dockerfile", "makefile", "cmake", "gradle",
+  "env", "lock", "gitignore", "gitattributes", "dockerignore", "editorconfig",
+  "npmrc", "yarnrc", "tfvars", "ipynb", "srt", "vtt", "ics",
+])
+
+const LANGUAGE_BY_EXT: Readonly<Record<string, string>> = {
+  ts: "typescript", tsx: "typescript", js: "javascript", jsx: "javascript", mjs: "javascript",
+  cjs: "javascript", py: "python", rb: "ruby", php: "php", go: "go", rs: "rust", java: "java",
+  kt: "kotlin", kts: "kotlin", swift: "swift", c: "c", h: "c", cc: "cpp", cpp: "cpp", hpp: "cpp",
+  cs: "csharp", scala: "scala", lua: "lua", dart: "dart", r: "r", pl: "perl", ex: "elixir",
+  exs: "elixir", erl: "erlang", hs: "haskell", clj: "clojure", cljs: "clojure", vue: "xml",
+  svelte: "xml", astro: "xml", sql: "sql", graphql: "graphql", gql: "graphql", proto: "protobuf",
+  tf: "hcl", hcl: "hcl", sh: "bash", zsh: "bash", bash: "bash", fish: "bash", html: "xml",
+  htm: "xml", xml: "xml", css: "css", scss: "scss", less: "less", json: "json", jsonc: "json",
+  yml: "yaml", yaml: "yaml", toml: "ini", ini: "ini", md: "markdown", mdx: "markdown",
+  dockerfile: "dockerfile", makefile: "makefile", cmake: "cmake",
+}
+
+type PreviewKind =
+  | "text"
+  | "markdown"
+  | "html"
+  | "image"
+  | "video"
+  | "audio"
+  | "pdf"
+  | "csv"
+  | "docx"
+  | "pptx"
+  | "xlsx"
+  | "archive"
+  | "hex"
+  | "unsupported"
+
+interface ArchiveRow {
+  readonly name: string
+  readonly size: number
+  readonly directory: boolean
+}
+
+type Mode = "read" | "edit"
+
+const extensionOf = (path: string): string => {
+  const name = path.split("/").pop() ?? ""
+  const dot = name.lastIndexOf(".")
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : ""
+}
+
+const encodePath = (path: string): string =>
+  path.split("/").map((part) => encodeURIComponent(part)).join("/")
+
+const baseName = (path: string): string => path.split("/").filter(Boolean).pop() ?? path
+
+const parentOf = (path: string): string => {
+  const parts = path.split("/").filter(Boolean)
+  parts.pop()
+  return parts.join("/")
+}
+
+/** 纯前端目录打包的保护阈值，超过时提示用户先压缩。 */
+const DOWNLOAD_MAX_FILES = 500
+const DOWNLOAD_MAX_BYTES = 200 * 1024 * 1024
+/**
+ * Preview guards: reading a multi-hundred-MB file into a Blob, an ArrayBuffer
+ * or a string freezes the renderer. Oversized text is fetched with a Range
+ * request and made read-only so a truncated preview can never overwrite the
+ * original on save.
+ */
+const TEXT_PREVIEW_BYTES = 512 * 1024
+const TEXT_PREVIEW_CHARS = 120_000
+const DOCX_MAX_BYTES = 32 * 1024 * 1024
+const PPTX_MAX_BYTES = 64 * 1024 * 1024
+const SPREADSHEET_MAX_BYTES = 32 * 1024 * 1024
+const MEDIA_MAX_BYTES = 256 * 1024 * 1024
+const ARCHIVE_MAX_BYTES = 64 * 1024 * 1024
+const ARCHIVE_MAX_ENTRIES = 5000
+const HEX_PREVIEW_BYTES = 4096
+const LIST_WIDTH_KEY = "OrangeAI.file-workbench.list-width"
+const LIST_WIDTH_MIN = 180
+const LIST_WIDTH_DEFAULT = 225
+
+const megabytes = (bytes: number): string => `${Math.round(bytes / 1024 / 1024)}MB`
+
+const escapeHtml = (text: string): string =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+
+const tarString = (block: Uint8Array, start: number, length: number): string => {
+  const slice = block.subarray(start, start + length)
+  const end = slice.findIndex((byte) => byte === 0)
+  return new TextDecoder().decode(end < 0 ? slice : slice.subarray(0, end)).replaceAll("\\", "/")
+}
+
+const parseTar = (bytes: Uint8Array): ArchiveRow[] => {
+  const rows: ArchiveRow[] = []
+  let offset = 0
+  while (offset + 512 <= bytes.byteLength) {
+    const header = bytes.subarray(offset, offset + 512)
+    const name = tarString(header, 0, 100)
+    if (name.length === 0) break
+    const prefix = tarString(header, 345, 155)
+    const full = prefix.length > 0 ? `${prefix}/${name}` : name
+    const size = Number.parseInt(tarString(header, 124, 12).trim(), 8) || 0
+    const flag = header[156] ?? 48
+    rows.push({ name: full, size, directory: flag === 53 || full.endsWith("/") })
+    offset += 512 + Math.ceil(size / 512) * 512
+  }
+  return rows
+}
+
+const parseArchive = async (path: string, bytes: Uint8Array): Promise<ArchiveRow[]> => {
+  const ext = extensionOf(path)
+  const { unzipSync, gunzipSync } = await import("fflate")
+  if (ext === "zip") {
+    return Object.entries(unzipSync(bytes)).map(([name, data]) => ({
+      name,
+      size: data.byteLength,
+      directory: name.endsWith("/"),
+    }))
+  }
+  let payload = bytes
+  if (ext === "gz" || ext === "tgz") payload = gunzipSync(bytes)
+  if (ext === "tar" || ext === "tgz") return parseTar(payload)
+  const name = baseName(path).replace(/\.gz$/i, "")
+  return [{ name, size: payload.byteLength, directory: false }]
+}
+
+const readListWidth = (): number | null => {
+  try {
+    const raw = localStorage.getItem(LIST_WIDTH_KEY)
+    if (raw === null) return null
+    const value = Number(raw)
+    return Number.isFinite(value) && value >= LIST_WIDTH_MIN ? value : null
+  } catch {
+    return null
+  }
+}
+
+const persistListWidth = (value: number | null): void => {
+  try {
+    if (value === null) localStorage.removeItem(LIST_WIDTH_KEY)
+    else localStorage.setItem(LIST_WIDTH_KEY, String(value))
+  } catch {
+    // 宽度偏好持久化失败不影响本次布局。
+  }
+}
+
+const formatHex = (bytes: Uint8Array): string => {
+  const lines: string[] = []
+  for (let offset = 0; offset < bytes.byteLength; offset += 16) {
+    const slice = bytes.subarray(offset, offset + 16)
+    const hex = Array.from(slice, (byte) => byte.toString(16).padStart(2, "0")).join(" ").padEnd(47, " ")
+    const ascii = Array.from(slice, (byte) => (byte >= 32 && byte <= 126 ? String.fromCharCode(byte) : ".")).join("")
+    lines.push(`${offset.toString(16).padStart(8, "0")}  ${hex}  |${ascii}|`)
+  }
+  return lines.join("\n")
+}
+
+const isImage = (path: string): boolean => IMAGE_EXTENSIONS.has(extensionOf(path))
+const isVideo = (path: string): boolean => VIDEO_EXTENSIONS.has(extensionOf(path))
+const isAudio = (path: string): boolean => AUDIO_EXTENSIONS.has(extensionOf(path))
+const isMarkdown = (path: string): boolean => MARKDOWN_EXTENSIONS.has(extensionOf(path))
+const isMdx = (path: string): boolean => extensionOf(path) === "mdx"
+const isHtml = (path: string): boolean => {
+  const ext = extensionOf(path)
+  return ext === "html" || ext === "htm"
+}
+const isPdf = (path: string): boolean => PDF_EXTENSIONS.has(extensionOf(path))
+const isCsv = (path: string): boolean => CSV_EXTENSIONS.has(extensionOf(path))
+const isPreviewArchive = (path: string): boolean => PREVIEW_ARCHIVE_EXTENSIONS.has(extensionOf(path))
+const isDocx = (path: string): boolean => extensionOf(path) === "docx"
+const isPptx = (path: string): boolean => extensionOf(path) === "pptx"
+const isSpreadsheet = (path: string): boolean => {
+  const ext = extensionOf(path)
+  return ext === "xlsx" || ext === "xls"
+}
+const isText = (path: string): boolean =>
+  TEXT_EXTENSIONS.has(extensionOf(path)) || extensionOf(path) === ""
+
+type FileKind =
+  | "word"
+  | "excel"
+  | "slides"
+  | "pdf"
+  | "markdown"
+  | "code"
+  | "data"
+  | "image"
+  | "video"
+  | "audio"
+  | "archive"
+  | "text"
+  | "file"
+
+const CODE_EXTENSIONS = new Set([
+  "ts", "tsx", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro", "py", "rb", "php",
+  "go", "rs", "java", "kt", "kts", "swift", "c", "h", "cc", "cpp", "hpp", "cs", "m", "mm",
+  "scala", "lua", "dart", "r", "pl", "ex", "exs", "erl", "hs", "clj", "cljs", "sh", "zsh",
+  "bash", "fish", "html", "htm", "css", "scss", "less", "sql", "graphql", "gql", "proto",
+  "tf", "hcl", "dockerfile", "makefile", "cmake", "gradle",
+])
+
+const DATA_EXTENSIONS = new Set(["json", "jsonc", "yaml", "yml", "toml", "ini", "xml", "csv", "tsv"])
+const ARCHIVE_EXTENSIONS = new Set(["zip", "rar", "7z", "tar", "gz", "bz2", "xz"])
+
+const fileKind = (path: string): FileKind => {
+  const ext = extensionOf(path)
+  if (ext === "doc" || ext === "docx") return "word"
+  if (ext === "xls" || ext === "xlsx") return "excel"
+  if (ext === "ppt" || ext === "pptx") return "slides"
+  if (ext === "pdf") return "pdf"
+  if (MARKDOWN_EXTENSIONS.has(ext) || ext === "mdx") return "markdown"
+  if (IMAGE_EXTENSIONS.has(ext)) return "image"
+  if (VIDEO_EXTENSIONS.has(ext)) return "video"
+  if (AUDIO_EXTENSIONS.has(ext)) return "audio"
+  if (ARCHIVE_EXTENSIONS.has(ext)) return "archive"
+  if (DATA_EXTENSIONS.has(ext)) return "data"
+  if (CODE_EXTENSIONS.has(ext)) return "code"
+  if (TEXT_EXTENSIONS.has(ext) || ext === "") return "text"
+  return "file"
+}
+
+const schedule = (run: () => void): void => {
+  requestAnimationFrame(() => requestAnimationFrame(run))
+}
+
+const markdownRenderers = {
+  mermaid: (props: MarkdownRendererProps) => (
+    <MermaidBlock code={props.code} streaming={props.streaming} />
+  ),
+}
+
+const FolderIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 17.5V8.8c0-.7.6-1.3 1.3-1.3h4.1l1.7 1.7h7.6c.7 0 1.3.6 1.3 1.3v7c0 .7-.6 1.3-1.3 1.3H5.3c-.7 0-1.3-.6-1.3-1.3Z" />
+  </svg>
+)
+
+const fileOverlay = (kind: FileKind): JSX.Element | null => {
+  switch (kind) {
+    case "word":
+      return <path d="m8 13 1.2 4 1.3-3 1.3 3 1.2-4" />
+    case "excel":
+      return (
+        <>
+          <path d="M8.5 12.5h7v6h-7z" />
+          <path d="M12 12.5v6M8.5 15.5h7" />
+        </>
+      )
+    case "slides":
+      return (
+        <>
+          <rect x="8" y="12" width="8" height="5.5" rx="1" />
+          <path d="M10 20h4M12 17.5V20" />
+        </>
+      )
+    case "pdf":
+      return <path d="M9.5 17.5v-5h2.6a1.5 1.5 0 0 1 0 3H9.5" />
+    case "markdown":
+      return <path d="m8 16.5v-4l2 2 2-2 2 2v4" />
+    case "code":
+      return (
+        <>
+          <path d="m9.5 13-2 2 2 2M14.5 13l2 2-2 2" />
+          <path d="m13 12-2 6" />
+        </>
+      )
+    case "data":
+      return <path d="M9.5 12c-1.2 0-1.2 1.5 0 1.5s1.2 1.5 0 1.5M14.5 12c1.2 0 1.2 1.5 0 1.5s-1.2 1.5 0 1.5" />
+    case "image":
+      return (
+        <>
+          <rect x="8" y="12" width="8" height="6" rx="1" />
+          <path d="m8 17 2.5-2.5 2 2 1.5-1.5 2 2" />
+          <circle cx="10" cy="13.8" r="0.6" />
+        </>
+      )
+    case "video":
+      return <path d="m10 12.5 5 3-5 3Z" />
+    case "audio":
+      return (
+        <>
+          <path d="M11 16.5V12l5-1v4.5" />
+          <circle cx="9.8" cy="16.8" r="1.3" />
+          <circle cx="14.8" cy="15.8" r="1.3" />
+        </>
+      )
+    case "archive":
+      return <path d="M10 12h4M10 14h4M11 12v6M13 12v6" />
+    case "text":
+      return <path d="M8.5 13h7M8.5 15.5h7M8.5 18h4.5" />
+    default:
+      return null
+  }
+}
+
+const FileTypeIcon = (props: { readonly kind: FileKind }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M6 3.5h7l5 5v12H6Z" />
+    <path d="M13 3.5v5h5" />
+    {fileOverlay(props.kind)}
+  </svg>
+)
+
+/** 工具栏专用：简洁描边文件夹 + 号，风格对齐侧栏 icon（NewChatIcon/CapabilityIcon）。 */
+const NewFolderIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 18.5V8a2 2 0 0 1 2-2h3.3a2 2 0 0 1 1.5.7l1.1 1.3a2 2 0 0 0 1.5.7H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" />
+    <path d="M12 11v6M9 14h6" />
+  </svg>
+)
+
+/** 工具栏专用：简洁描边文件 + 号，风格对齐侧栏 icon。 */
+const NewFileIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M6 3.5h7l4.5 4.5v12.5H6Z" />
+    <path d="M13 3.5v4.5h4.5" />
+    <path d="M12 11v6M9 14h6" />
+  </svg>
+)
+
+const BackIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="m14 6-6 6 6 6" />
+  </svg>
+)
+
+const SendIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="m22 2-7 20-4-9-9-4Z" />
+    <path d="M22 2 11 13" />
+  </svg>
+)
+
+const CopyIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="9" y="9" width="10" height="10" rx="2" />
+    <path d="M15 9V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
+  </svg>
+)
+
+const DownloadIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 4v10" />
+    <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+    <path d="M5 19h14" />
+  </svg>
+)
+
+const TerminalIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <path d="m7 9 2.5 2.5L7 14" />
+    <path d="M12.5 14.5H17" />
+  </svg>
+)
+
+const TrashIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 7h16" />
+    <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+    <path d="M6 7l1 13h10l1-13" />
+    <path d="M10 11v6M14 11v6" />
+  </svg>
+)
+
+const toSpreadsheetData = (workbook: import("xlsx").WorkBook): SpreadsheetData => {
+  if (!cachedXLSX) throw new Error("xlsx 尚未加载")
+  const XLSX = cachedXLSX
+  const data: SheetData[] = []
+  for (const name of workbook.SheetNames) {
+    const sheet = workbook.Sheets[name]
+    if (!sheet) continue
+    const rows = XLSX.utils.sheet_to_json(sheet, {
+      header: 1,
+      raw: false,
+      defval: "",
+    }) as unknown[][]
+    const rowData: Record<number, { cells: Record<number, { text: string }> }> = {}
+    rows.forEach((row, rowIndex) => {
+      const cells: Record<number, { text: string }> = {}
+      ;(Array.isArray(row) ? row : []).forEach((cell, colIndex) => {
+        const text = String(cell ?? "")
+        if (text.length > 0) cells[colIndex] = { text }
+      })
+      if (Object.keys(cells).length > 0) rowData[rowIndex] = { cells }
+    })
+    data.push({ name, rows: rowData })
+  }
+  return data as unknown as SpreadsheetData
+}
+
+let cachedXLSX: typeof import("xlsx") | undefined
+
+export const FileWorkbench = (props: FileWorkbenchProps) => {
+  const [path, setPath] = createSignal("")
+  const [entries, setEntries] = createSignal<readonly FileEntry[]>([])
+
+  const filteredEntries = createMemo(() => {
+    const needle = (props.filter ?? "").trim().toLowerCase()
+    if (needle.length === 0) return entries()
+    return entries().filter((entry) => entry.path.toLowerCase().includes(needle))
+  })
+  // Rendering a whole node_modules directory (thousands of rows) locks the
+  // renderer; show the first page and let the filter reach the rest.
+  const visibleEntries = createMemo(() => filteredEntries().slice(0, 400))
+  const hiddenEntryCount = createMemo(() => filteredEntries().length - visibleEntries().length)
+  const [loading, setLoading] = createSignal(false)
+  const [error, setError] = createSignal("")
+  const [selected, setSelected] = createSignal<FileEntry | null>(null)
+  const [kind, setKind] = createSignal<PreviewKind>("text")
+  const [mode, setMode] = createSignal<Mode>("read")
+  const [preview, setPreview] = createSignal("")
+  const [draft, setDraft] = createSignal("")
+  const [htmlDoc, setHtmlDoc] = createSignal("")
+  const [highlighted, setHighlighted] = createSignal("")
+  const [mediaURL, setMediaURL] = createSignal("")
+  const [archiveRows, setArchiveRows] = createSignal<readonly ArchiveRow[]>([])
+  const [hexPreview, setHexPreview] = createSignal("")
+  const [previewError, setPreviewError] = createSignal("")
+  const [truncated, setTruncated] = createSignal(false)
+  const [saving, setSaving] = createSignal(false)
+  const [downloading, setDownloading] = createSignal("")
+  // 删除走 modal 二次确认：点删除先记录目标，在 modal 里确认才真正删。
+  const [deleting, setDeleting] = createSignal<FileEntry | null>(null)
+  const [deleteBusy, setDeleteBusy] = createSignal(false)
+  const [creating, setCreating] = createSignal<"directory" | "file" | null>(null)
+  const [createName, setCreateName] = createSignal("")
+  const [createError, setCreateError] = createSignal("")
+  const [sheetData, setSheetData] = createSignal<SpreadsheetData | undefined>(undefined)
+  const [listWidth, setListWidth] = createSignal<number | null>(readListWidth())
+  const [listResizing, setListResizing] = createSignal(false)
+  let objectURL: string | undefined
+  let docxHost: HTMLDivElement | undefined
+  let pptxHost: HTMLDivElement | undefined
+  let sheetHost: HTMLDivElement | undefined
+  let spreadsheet: Spreadsheet | undefined
+  let docxBuffer: ArrayBuffer | undefined
+  let pptxBuffer: ArrayBuffer | undefined
+  let highlightVersion = 0
+  let listStartX = 0
+  let listStartWidth = 0
+  let listBodyWidth = 0
+  let listMoved = false
+
+  const releaseMedia = (): void => {
+    if (objectURL !== undefined) {
+      URL.revokeObjectURL(objectURL)
+      objectURL = undefined
+    }
+    setMediaURL("")
+  }
+  onCleanup(() => {
+    releaseMedia()
+    spreadsheet = undefined
+  })
+
+  const resetPreview = (): void => {
+    setMode("read")
+    setPreview("")
+    setDraft("")
+    setHtmlDoc("")
+    setHighlighted("")
+    setPreviewError("")
+    setTruncated(false)
+    setSheetData(undefined)
+    setArchiveRows([])
+    setHexPreview("")
+    docxBuffer = undefined
+    pptxBuffer = undefined
+    spreadsheet = undefined
+    releaseMedia()
+  }
+
+  const clampListWidth = (value: number, total: number): number => {
+    const max = Math.max(LIST_WIDTH_MIN, Math.min(total * 0.7, total - 320))
+    return Math.round(Math.min(max, Math.max(LIST_WIDTH_MIN, value)))
+  }
+  const startListResize = (event: PointerEvent): void => {
+    if (window.matchMedia("(max-width: 900px)").matches) return
+    const body = (event.currentTarget as HTMLElement).parentElement
+    if (!body) return
+    listBodyWidth = body.getBoundingClientRect().width
+    listStartX = event.clientX
+    listStartWidth = listWidth() ?? LIST_WIDTH_DEFAULT
+    listMoved = false
+    setListResizing(true)
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    event.preventDefault()
+  }
+  const moveListResize = (event: PointerEvent): void => {
+    if (!listResizing()) return
+    if (Math.abs(event.clientX - listStartX) > 2) listMoved = true
+    setListWidth(clampListWidth(listStartWidth + event.clientX - listStartX, listBodyWidth))
+  }
+  const endListResize = (event: PointerEvent): void => {
+    if (!listResizing()) return
+    setListResizing(false)
+    if (listMoved) persistListWidth(listWidth())
+    try {
+      ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
+    } catch {
+      // Pointer capture may already be released.
+    }
+  }
+  const resetListWidth = (): void => {
+    setListWidth(null)
+    persistListWidth(null)
+  }
+  const nudgeListWidth = (event: KeyboardEvent): void => {
+    const step = event.shiftKey ? 60 : 20
+    const total = (event.currentTarget as HTMLElement).parentElement?.getBoundingClientRect().width ?? 800
+    if (event.key === "Home") {
+      event.preventDefault()
+      resetListWidth()
+      return
+    }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+    event.preventDefault()
+    const current = listWidth() ?? LIST_WIDTH_DEFAULT
+    const next = event.key === "ArrowLeft" ? current - step : current + step
+    const value = clampListWidth(next, total)
+    setListWidth(value)
+    persistListWidth(value)
+  }
+  const listStyle = (): string | undefined => {
+    const width = listWidth()
+    return width === null ? undefined : `--list-width:${width}px`
+  }
+
+  // HTML preview is rebuilt from the saved text. It runs in a sandboxed iframe;
+  // see services/htmlPreview.ts for the URL/CSP handling.
+  createEffect(() => {
+    const file = selected()
+    const directory = props.directory
+    const source = preview()
+    if (kind() !== "html" || file === null || directory === undefined || source.length === 0) {
+      setHtmlDoc("")
+      return
+    }
+    let cancelled = false
+    void buildHtmlPreview(source, file.path, directory)
+      .then((document) => {
+        if (!cancelled) setHtmlDoc(document)
+      })
+      .catch(() => {
+        if (!cancelled) setHtmlDoc("")
+      })
+    onCleanup(() => {
+      cancelled = true
+    })
+  })
+
+  /** 把输入路径归一化为相对工作目录的路径：绝对路径若落在工作目录内，剥掉根前缀。
+   *  避免把绝对路径当相对路径再拼一次根目录，造成路径重复（.../云燕项目/云燕项目/...）。 */
+  const asRelative = (input: string): string => {
+    const directory = props.directory
+    const trimmed = input.replace(/\/+$/, "")
+    if (!directory) return trimmed.replace(/^\/+/, "")
+    const base = directory.replace(/\/+$/, "")
+    if (base.length > 0 && (trimmed === base || trimmed.startsWith(`${base}/`))) {
+      return trimmed.slice(base.length).replace(/^\/+/, "")
+    }
+    return trimmed.replace(/^\/+/, "")
+  }
+
+  const load = async (input: string): Promise<void> => {
+    const directory = props.directory
+    if (!directory) {
+      setEntries([])
+      setPath("")
+      setSelected(null)
+      return
+    }
+    const relative = asRelative(input)
+    setLoading(true)
+    setError("")
+    const previous = selected()
+    setSelected(null)
+    if (previous) props.onSelectChange?.(undefined)
+    resetPreview()
+    try {
+      const full = relative.length > 0 ? `${directory}/${relative}` : directory
+      const result = await api.listDirectory(full)
+      const sorted = [...result.entries].sort((left, right) => {
+        const leftDir = left.type === "directory" ? 0 : 1
+        const rightDir = right.type === "directory" ? 0 : 1
+        if (leftDir !== rightDir) return leftDir - rightDir
+        return left.path.localeCompare(right.path, "zh-CN")
+      })
+      setPath(relative)
+      props.onPathChange?.(relative)
+      setEntries(sorted)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "目录加载失败")
+      setEntries([])
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  let loadedDirectory: string | undefined
+  createEffect(() => {
+    const directory = props.directory
+    if (loadedDirectory === directory) return
+    loadedDirectory = directory
+    // A URL-provided file/dir is restored by the navigate request; don't race it
+    // with a root reload.
+    if (directory && props.navigateRequest) return
+    void load("")
+  })
+
+  const fullPathOf = (entry: FileEntry): string =>
+    path().length > 0 ? `${path()}/${entry.path}` : entry.path
+
+  /** 把相对工作区根目录的路径拼成绝对路径（无工作目录时返回 undefined）。 */
+  const absoluteFromRelative = (relative: string): string | undefined => {
+    const root = props.directory
+    if (!root) return undefined
+    const base = root.replace(/\/+$/, "") || "/"
+    const clean = asRelative(relative)
+    return clean.length === 0 ? base : `${base}/${clean}`
+  }
+
+  const highlightText = async (text: string, extension: string): Promise<void> => {
+    const version = ++highlightVersion
+    setHighlighted("")
+    if (text.length > 150_000) return
+    try {
+      const hljs = (await import("highlight.js")).default
+      const language = LANGUAGE_BY_EXT[extension]
+      const result =
+        language && hljs.getLanguage(language)
+          ? hljs.highlight(text, { language })
+          : hljs.highlightAuto(text)
+      if (version === highlightVersion) setHighlighted(result.value)
+    } catch {
+      // Fall back to escaped plain text.
+    }
+  }
+
+  const renderDocx = async (): Promise<void> => {
+    const buffer = docxBuffer
+    const host = docxHost
+    if (!buffer || !host) return
+    host.innerHTML = ""
+    try {
+      const { renderAsync } = await import("docx-preview")
+      await renderAsync(buffer, host, undefined, {
+        className: "docx",
+        inWrapper: true,
+        breakPages: true,
+        ignoreWidth: false,
+        ignoreHeight: false,
+        useBase64URL: true,
+      })
+    } catch (cause) {
+      setPreviewError(cause instanceof Error ? cause.message : "docx 渲染失败")
+    }
+  }
+
+  const renderPptx = async (): Promise<void> => {
+    const buffer = pptxBuffer
+    const host = pptxHost
+    if (!buffer || !host) return
+    host.innerHTML = ""
+    try {
+      const { init } = await import("pptx-preview")
+      const width = Math.max(host.clientWidth - 24, 640)
+      const height = Math.max(Math.round((width * 9) / 16), 360)
+      const viewer = init(host, { width, height })
+      await viewer.preview(buffer)
+    } catch (cause) {
+      setPreviewError(cause instanceof Error ? cause.message : "pptx 渲染失败")
+    }
+  }
+
+  const mountSpreadsheet = async (data: SpreadsheetData): Promise<void> => {
+    const host = sheetHost
+    if (!host) return
+    host.innerHTML = ""
+    const [{ default: SpreadsheetClass }] = await Promise.all([
+      import("x-data-spreadsheet"),
+      import("x-data-spreadsheet/dist/xspreadsheet.css"),
+    ])
+    const instance = new SpreadsheetClass(host, {
+      mode: mode() === "edit" ? "edit" : "read",
+      showToolbar: mode() === "edit",
+      showContextmenu: mode() === "edit",
+      showBottomBar: true,
+      view: {
+        height: () => host.clientHeight || 420,
+        width: () => host.clientWidth || 720,
+      },
+    })
+    instance.loadData(data)
+    spreadsheet = instance
+  }
+
+  /**
+   * soft=true 用于 AI 改动命中当前预览文件时的"内容刷新"：只重新拉取内容，
+   * 不清空正在编辑的草稿、不改选中态、不抢焦点，避免用户看到的内容被重置。
+   */
+  const openEntry = async (entry: FileEntry, soft = false): Promise<void> => {
+    const full = fullPathOf(entry)
+    if (entry.type === "directory") {
+      await load(full)
+      return
+    }
+    if (soft) {
+      releaseMedia()
+    } else {
+      setSelected({ path: full, type: entry.type })
+      props.onSelectChange?.(full)
+      resetPreview()
+    }
+    const directory = props.directory
+    if (!directory) return
+    setLoading(true)
+    try {
+      const url = `/api/fs/read/${encodePath(full)}`
+      const headers = { "x-opencode-directory": encodeURIComponent(directory) }
+      const response = await fetch(url, { headers })
+      if (!response.ok) throw new Error(`文件读取失败：${response.status}`)
+      const declared = Number(response.headers.get("content-length") ?? "")
+      const length = Number.isFinite(declared) && declared > 0 ? declared : 0
+      const tooLarge = (limit: number): boolean => length > limit
+
+      if (isPdf(full)) {
+        if (tooLarge(MEDIA_MAX_BYTES)) {
+          throw new Error(
+            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(MEDIA_MAX_BYTES)}；请用「外部打开」`,
+          )
+        }
+        const bytes = await response.arrayBuffer()
+        objectURL = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }))
+        setMediaURL(objectURL)
+        setKind("pdf")
+        return
+      }
+
+      if (isImage(full) || isVideo(full) || isAudio(full)) {
+        if (tooLarge(MEDIA_MAX_BYTES)) {
+          throw new Error(
+            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(MEDIA_MAX_BYTES)}；请用「外部打开」播放`,
+          )
+        }
+        // 官方文件读取返回 octet-stream；blob 必须带正确 MIME，否则 SVG
+        // 这类靠类型识别的格式会以 `<img>` 空白收场，GIF/AVIF 也可能不解码。
+        const bytes = await response.arrayBuffer()
+        const mime = MEDIA_MIME_BY_EXT[extensionOf(full)] ?? "application/octet-stream"
+        objectURL = URL.createObjectURL(new Blob([bytes], { type: mime }))
+        setMediaURL(objectURL)
+        setKind(isImage(full) ? "image" : isVideo(full) ? "video" : "audio")
+        return
+      }
+
+      if (isPreviewArchive(full)) {
+        if (tooLarge(ARCHIVE_MAX_BYTES)) {
+          throw new Error(
+            `压缩包约 ${megabytes(length)}，超出预览上限 ${megabytes(ARCHIVE_MAX_BYTES)}；请用「外部打开」`,
+          )
+        }
+        try {
+          const rows = await parseArchive(full, new Uint8Array(await response.arrayBuffer()))
+          if (rows.length > ARCHIVE_MAX_ENTRIES) {
+            throw new Error(`压缩包内文件超过 ${ARCHIVE_MAX_ENTRIES} 个，仅显示前 ${ARCHIVE_MAX_ENTRIES} 个`)
+          }
+          setArchiveRows(rows.slice(0, ARCHIVE_MAX_ENTRIES))
+          setKind("archive")
+          return
+        } catch (cause) {
+          if (cause instanceof Error && cause.message.includes("超过")) throw cause
+          setPreviewError(cause instanceof Error ? cause.message : "压缩包解析失败")
+          setKind("archive")
+          return
+        }
+      }
+
+      if (isDocx(full)) {
+        if (tooLarge(DOCX_MAX_BYTES)) {
+          throw new Error(`文件约 ${megabytes(length)}，超出预览上限 ${megabytes(DOCX_MAX_BYTES)}；请用「外部打开」`)
+        }
+        docxBuffer = await response.arrayBuffer()
+        setKind("docx")
+        schedule(() => void renderDocx())
+        return
+      }
+
+      if (isPptx(full)) {
+        if (tooLarge(PPTX_MAX_BYTES)) {
+          throw new Error(`文件约 ${megabytes(length)}，超出预览上限 ${megabytes(PPTX_MAX_BYTES)}；请用「外部打开」`)
+        }
+        pptxBuffer = await response.arrayBuffer()
+        setKind("pptx")
+        schedule(() => void renderPptx())
+        return
+      }
+
+      if (isSpreadsheet(full)) {
+        if (tooLarge(SPREADSHEET_MAX_BYTES)) {
+          throw new Error(
+            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(SPREADSHEET_MAX_BYTES)}；请用「外部打开」`,
+          )
+        }
+        cachedXLSX = await import("xlsx")
+        const workbook = cachedXLSX.read(new Uint8Array(await response.arrayBuffer()), {
+          type: "array",
+        })
+        const data = toSpreadsheetData(workbook)
+        setSheetData(data)
+        setKind("xlsx")
+        schedule(() => void mountSpreadsheet(data))
+        return
+      }
+
+      if (isText(full)) {
+        const oversized = tooLarge(TEXT_PREVIEW_BYTES)
+        let text: string
+        if (oversized) {
+          await response.body?.cancel().catch(() => undefined)
+          const ranged = await fetch(url, {
+            headers: { ...headers, range: `bytes=0-${TEXT_PREVIEW_BYTES - 1}` },
+          })
+          if (!ranged.ok && ranged.status !== 206) {
+            throw new Error(`文件读取失败：${ranged.status}`)
+          }
+          text = await ranged.text()
+          setTruncated(true)
+        } else {
+          text = await response.text()
+        }
+        if (text.includes("\u0000")) {
+          setKind("unsupported")
+          setPreviewError("这个文件暂不支持预览")
+          return
+        }
+        setPreview(
+          text.length > TEXT_PREVIEW_CHARS
+            ? `${text.slice(0, TEXT_PREVIEW_CHARS)}\n\n…已截断`
+            : text,
+        )
+        // Never seed the editor with a truncated body: saving it would replace
+        // the original file with the preview.
+        setDraft(oversized ? "" : text)
+        if (isCsv(full) && !oversized) {
+          try {
+            cachedXLSX ??= await import("xlsx")
+            const delimiter = extensionOf(full) === "tsv" ? "\t" : ","
+            const workbook = cachedXLSX.read(text, { type: "string", FS: delimiter })
+            const data = toSpreadsheetData(workbook)
+            setSheetData(data)
+            setKind("csv")
+            schedule(() => void mountSpreadsheet(data))
+            return
+          } catch {
+            // 解析失败就退回纯文本预览，至少能看原始内容。
+          }
+        }
+        if (isHtml(full)) {
+          setKind("html")
+          return
+        }
+        if (isMdx(full)) {
+          // Workspace files are untrusted (cloned repos, AI output). Evaluating
+          // MDX runs its JavaScript in the app origin, where it could call the
+          // local API and read/write files. Preview them as Markdown instead;
+          // only the app's own config presets are evaluated.
+          setKind("markdown")
+          return
+        }
+        if (isMarkdown(full)) {
+          setKind("markdown")
+          return
+        }
+        setKind("text")
+        void highlightText(text, extensionOf(full))
+        return
+      }
+
+      // 兜底：任何二进制都给出十六进制 + ASCII 预览，至少能识别文件头。
+      await response.body?.cancel().catch(() => undefined)
+      const ranged = await fetch(url, {
+        headers: { ...headers, range: `bytes=0-${HEX_PREVIEW_BYTES - 1}` },
+      })
+      if (ranged.ok || ranged.status === 206) {
+        const bytes = new Uint8Array(await ranged.arrayBuffer())
+        setHexPreview(formatHex(bytes))
+        setKind("hex")
+      } else {
+        setKind("unsupported")
+        setPreviewError(`文件读取失败：${ranged.status}`)
+      }
+    } catch (cause) {
+      setPreviewError(cause instanceof Error ? cause.message : "文件读取失败")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  let lastNavigateNonce = -1
+  createEffect(() => {
+    const request = props.navigateRequest
+    if (!request || request.nonce === lastNavigateNonce) return
+    if (!props.directory) return
+    lastNavigateNonce = request.nonce
+    void load(request.path).then(async () => {
+      if (request.file) await openEntry({ path: request.file, type: "file" })
+    })
+  })
+
+  let lastRefreshNonce = 0
+  createEffect(() => {
+    const nonce = props.refreshNonce ?? 0
+    if (nonce === lastRefreshNonce) return
+    lastRefreshNonce = nonce
+    if (nonce <= 0) return
+    const currentPath = path()
+    const current = selected()
+    void load(currentPath).then(async () => {
+      if (current?.type !== "file") return
+      const prefix = currentPath.length > 0 ? `${currentPath}/` : ""
+      if (!current.path.startsWith(prefix)) return
+      const name = current.path.slice(prefix.length)
+      if (name.length === 0 || name.includes("/")) return
+      await openEntry({ path: name, type: "file" })
+    })
+  })
+
+  // AI 改完文件后：命中当前预览就重载内容，命中当前目录就刷新列表。
+  let lastChangedNonce = 0
+  createEffect(() => {
+    const nonce = props.changedNonce ?? 0
+    if (nonce === lastChangedNonce) return
+    lastChangedNonce = nonce
+    const root = props.directory
+    const paths = props.changedPaths ?? []
+    if (!root || paths.length === 0) return
+    const prefix = root.endsWith("/") ? root : `${root}/`
+    const locals = paths
+      .filter((file) => file === root || file.startsWith(prefix))
+      .map((file) => (file === root ? "" : file.slice(prefix.length)))
+      .filter((file) => file.length > 0)
+    if (locals.length === 0) return
+    const openTarget = props.changedOpen
+    if (openTarget !== undefined && mode() !== "edit") {
+      const local =
+        openTarget === root
+          ? ""
+          : openTarget.startsWith(prefix)
+            ? openTarget.slice(prefix.length)
+            : undefined
+      const parts = local?.split("/") ?? []
+      if (
+        local !== undefined &&
+        local.length > 0 &&
+        local !== selected()?.path &&
+        !parts.includes(".tmp") &&
+        !parts.includes("node_modules")
+      ) {
+        const parent = local.includes("/") ? local.slice(0, local.lastIndexOf("/")) : ""
+        const name = local.slice(parent.length > 0 ? parent.length + 1 : 0)
+        if (name.length > 0 && !name.includes("/")) {
+          void load(parent).then(() => openEntry({ path: name, type: "file" }))
+          return
+        }
+      }
+    }
+    const currentPath = path()
+    const current = selected()
+    // 用户正在编辑时，AI 的文件改动不刷新视图，避免覆盖未保存的草稿。
+    if (mode() === "edit") return
+    if (current?.type === "file" && locals.includes(current.path)) {
+      const currentPrefix = currentPath.length > 0 ? `${currentPath}/` : ""
+      const name = current.path.startsWith(currentPrefix)
+        ? current.path.slice(currentPrefix.length)
+        : current.path
+      if (name.length > 0 && !name.includes("/")) {
+        void openEntry({ path: name, type: "file" }, true)
+        return
+      }
+    }
+    const listChanged = locals.some((file) => {
+      const slash = file.lastIndexOf("/")
+      return (slash < 0 ? "" : file.slice(0, slash)) === currentPath
+    })
+    if (!listChanged) return
+    void load(currentPath).then(async () => {
+      if (current?.type !== "file") return
+      const currentPrefix = currentPath.length > 0 ? `${currentPath}/` : ""
+      if (!current.path.startsWith(currentPrefix)) return
+      const name = current.path.slice(currentPrefix.length)
+      if (name.length === 0 || name.includes("/")) return
+      await openEntry({ path: name, type: "file" }, true)
+    })
+  })
+
+  const revealPath = async (input: string): Promise<void> => {    const directory = props.directory
+    if (!directory) return
+    const normalized = asRelative(input)
+    const parts = normalized.split("/").filter(Boolean)
+    if (parts.length === 0) return
+    const parent = parts.slice(0, -1).join("/")
+    const name = parts[parts.length - 1]!
+    await load(parent)
+    await openEntry({ path: name, type: "file" })
+  }
+
+  /** Directory of the markdown file being previewed, for relative links/images. */
+  const markdownBase = (): string | undefined => {
+    const directory = props.directory
+    if (!directory) return undefined
+    const relative = path()
+    return relative.length > 0 ? `${directory}/${relative}` : directory
+  }
+
+  /** Open a local markdown link target inside the workbench. */
+  const openMarkdownLink = (absolute: string): void => {
+    const directory = props.directory
+    if (!directory) return
+    const root = directory.endsWith("/") ? directory : `${directory}/`
+    if (!absolute.startsWith(root)) return
+    const relative = absolute.slice(root.length)
+    if (relative.length === 0) return
+    void revealPath(relative).catch((cause: unknown) =>
+      setPreviewError(cause instanceof Error ? cause.message : "打开链接失败"),
+    )
+  }
+
+  // `revealPath` mutates path/selected, which this effect also tracks. Without
+  // the nonce guard that round trip re-triggers the effect forever (frozen tab).
+  let lastFileRequestNonce = -1
+  createEffect(() => {
+    const request = props.request
+    if (!request || request.nonce <= 0 || request.path.length === 0) return
+    if (request.nonce === lastFileRequestNonce) return
+    lastFileRequestNonce = request.nonce
+    void revealPath(request.path).catch((cause: unknown) =>
+      setPreviewError(cause instanceof Error ? cause.message : "打开文件失败"),
+    )
+  })
+
+  const writeRaw = async (file: string, body: Blob | string): Promise<void> => {
+    const directory = props.directory
+    if (!directory) throw new Error("尚未选择工作目录")
+    const payload = typeof body === "string" ? new Blob([body]) : body
+    const query = new URLSearchParams({
+      path: file,
+      "location[directory]": directory,
+    })
+    const response = await fetch(`/api/experimental/fs/write?${query.toString()}`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: payload,
+    })
+    if (!response.ok) throw new Error(`保存失败：${response.status}`)
+  }
+
+  /** 在当前目录新建目录或空文件；名称校验后创建并刷新列表。 */
+  const submitCreate = async (): Promise<void> => {
+    const kind = creating()
+    const name = createName().trim()
+    if (!kind || name.length === 0) return
+    if (name.includes("/") || name === "." || name === "..") {
+      setCreateError("名称不能包含 / 或为 . / ..")
+      return
+    }
+    const relative = path().length > 0 ? `${path()}/${name}` : name
+    const absolute = absoluteFromRelative(relative)
+    if (!absolute) {
+      setCreateError("尚未选择工作目录")
+      return
+    }
+    setCreateError("")
+    try {
+      if (kind === "directory") await api.createDirectory(absolute)
+      else await writeRaw(absolute, "")
+      setCreating(null)
+      setCreateName("")
+      await load(path())
+      props.onToast(kind === "directory" ? "已创建目录" : "已创建文件")
+    } catch (cause) {
+      setCreateError(cause instanceof Error ? cause.message : "创建失败")
+    }
+  }
+
+  /** 删除文件或目录；目录用 recursive。删除后刷新列表，若删的是当前预览则清空。 */
+  const confirmDelete = async (entry: FileEntry): Promise<void> => {
+    const relative = fullPathOf(entry)
+    const absolute = absoluteFromRelative(relative)
+    if (!absolute) {
+      props.onToast("尚未选择工作目录")
+      return
+    }
+    setDeleteBusy(true)
+    try {
+      await api.removePath(absolute, entry.type === "directory")
+      const current = selected()
+      if (current && (current.path === relative || current.path.startsWith(`${relative}/`))) {
+        setSelected(null)
+        resetPreview()
+      }
+      setDeleting(null)
+      await load(path())
+      props.onToast(entry.type === "directory" ? "已删除目录" : "已删除文件")
+    } catch (cause) {
+      props.onToast(cause instanceof Error ? cause.message : "删除失败")
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
+  const saveText = async (file: string): Promise<void> => {
+    const text = draft()
+    await writeRaw(file, text)
+    setPreview(text)
+    setMode("read")
+    if (kind() === "text") void highlightText(text, extensionOf(file))
+    props.onToast("已保存")
+  }
+
+  const saveSpreadsheet = async (file: string): Promise<void> => {
+    const data = spreadsheet?.getData() as SpreadsheetData | undefined
+    if (!data) return
+    if (!cachedXLSX) cachedXLSX = await import("xlsx")
+    const workbook = cachedXLSX.utils.book_new()
+    Object.values(data).forEach((sheet, index) => {
+      const rows: string[][] = []
+      const rowIndexes = Object.keys(sheet.rows ?? {}).map(Number).sort((a, b) => a - b)
+      const maxRow = rowIndexes.length > 0 ? rowIndexes[rowIndexes.length - 1]! : -1
+      for (let row = 0; row <= maxRow; row += 1) {
+        const cells = sheet.rows?.[row]?.cells ?? {}
+        const colIndexes = Object.keys(cells).map(Number)
+        const maxCol = colIndexes.length > 0 ? Math.max(...colIndexes) : -1
+        const values: string[] = []
+        for (let col = 0; col <= maxCol; col += 1) values.push(cells[col]?.text ?? "")
+        rows.push(values)
+      }
+      const worksheet = cachedXLSX!.utils.aoa_to_sheet(rows)
+      cachedXLSX!.utils.book_append_sheet(workbook, worksheet, sheet.name || `Sheet${index + 1}`)
+    })
+    const bytes = cachedXLSX.write(workbook, { type: "array", bookType: "xlsx" }) as ArrayBuffer
+    await writeRaw(
+      file,
+      new Blob([bytes], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+    )
+    props.onToast("已保存")
+    setMode("read")
+    setSheetData(data)
+    schedule(() => void mountSpreadsheet(data))
+  }
+
+  const save = async (): Promise<void> => {
+    const file = selected()
+    if (!file) return
+    setSaving(true)
+    try {
+      if (kind() === "xlsx") await saveSpreadsheet(file.path)
+      else await saveText(file.path)
+    } catch (cause) {
+      props.onToast(cause instanceof Error ? cause.message : "保存失败")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const copyPath = async (file: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(file)
+      props.onToast("已复制路径")
+    } catch {
+      props.onToast("复制失败：剪贴板不可用")
+    }
+  }
+
+  const saveBlob = (blob: Blob, name: string): void => {
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement("a")
+    anchor.href = url
+    anchor.download = name
+    anchor.style.display = "none"
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
+
+  const fetchFile = async (full: string): Promise<Blob> => {
+    const directory = props.directory
+    if (!directory) throw new Error("未选择工作目录")
+    const response = await fetch(`/api/fs/read/${encodePath(full)}`, {
+      headers: { "x-opencode-directory": encodeURIComponent(directory) },
+    })
+    if (!response.ok) throw new Error(`读取失败：${response.status}`)
+    return response.blob()
+  }
+
+  /** 目录下载：逐层列出、逐个读取，在浏览器里打成 zip。 */
+  const downloadDirectory = async (relative: string, name: string): Promise<void> => {
+    const directory = props.directory
+    if (!directory) throw new Error("未选择工作目录")
+    const files: Record<string, Uint8Array> = {}
+    let count = 0
+    let bytes = 0
+    const walk = async (rel: string): Promise<void> => {
+      const full = rel.length > 0 ? `${directory}/${rel}` : directory
+      const result = await api.listDirectory(full)
+      for (const entry of result.entries) {
+        const child = rel.length > 0 ? `${rel}/${entry.path}` : entry.path
+        if (entry.type === "directory") {
+          await walk(child)
+          continue
+        }
+        if (entry.type !== "file") continue
+        count += 1
+        if (count > DOWNLOAD_MAX_FILES) {
+          throw new Error(`文件超过 ${DOWNLOAD_MAX_FILES} 个，建议先压缩`)
+        }
+        const data = new Uint8Array(await (await fetchFile(`${directory}/${child}`)).arrayBuffer())
+        bytes += data.byteLength
+        if (bytes > DOWNLOAD_MAX_BYTES) {
+          throw new Error("目录超过 200MB，建议先压缩")
+        }
+        files[`${name}/${child}`] = data
+      }
+    }
+    await walk(relative)
+    if (count === 0) throw new Error("目录是空的")
+    const zipped = await new Promise<Uint8Array>((resolve, reject) => {
+      zip(files, { level: 6 }, (error, data) => (error ? reject(error) : resolve(data)))
+    })
+    saveBlob(new Blob([zipped.buffer as ArrayBuffer], { type: "application/zip" }), `${name}.zip`)
+  }
+
+  const downloadEntry = async (entry: FileEntry): Promise<void> => {
+    if (downloading().length > 0) return
+    const relative = fullPathOf(entry)
+    const name = baseName(entry.path)
+    setDownloading(relative)
+    try {
+      if (entry.type === "directory") {
+        props.onToast("正在打包目录…")
+        await downloadDirectory(relative, name)
+      } else {
+        const directory = props.directory
+        if (!directory) throw new Error("未选择工作目录")
+        saveBlob(await fetchFile(`${directory}/${relative}`), name)
+      }
+      props.onToast("已下载")
+    } catch (cause) {
+      props.onToast(cause instanceof Error ? cause.message : "下载失败")
+    } finally {
+      setDownloading("")
+    }
+  }
+
+  const startLabelMarquee = (label: HTMLSpanElement): void => {
+    const text = label.querySelector<HTMLElement>(".file-workbench__row-label-text")
+    if (!text) return
+    const overflow = text.scrollWidth - label.clientWidth
+    if (overflow <= 1) {
+      label.classList.remove("is-marquee")
+      return
+    }
+    label.style.setProperty("--marquee-shift", `-${overflow + 8}px`)
+    label.style.setProperty("--marquee-duration", `${Math.min(7, Math.max(1.5, (overflow + 8) / 35))}s`)
+    label.classList.add("is-marquee")
+  }
+
+  const stopLabelMarquee = (label: HTMLSpanElement): void => {
+    label.classList.remove("is-marquee")
+    label.style.removeProperty("--marquee-shift")
+    label.style.removeProperty("--marquee-duration")
+  }
+
+  const openExternal = async (): Promise<void> => {    const file = selected()
+    const directory = props.directory
+    if (!file || !directory) return
+    try {
+      const response = await fetch(`/api/fs/open?path=${encodePath(file.path)}`, {
+        method: "POST",
+        headers: { "x-opencode-directory": encodeURIComponent(directory) },
+      })
+      if (!response.ok) throw new Error(`打开失败：${response.status}`)
+      props.onToast("已用系统应用打开，编辑后点刷新")
+    } catch (cause) {
+      props.onToast(cause instanceof Error ? cause.message : "打开失败")
+    }
+  }
+
+  const toggleMode = (): void => {
+    if (kind() === "xlsx") {
+      if (mode() === "edit" && spreadsheet) {
+        setSheetData(spreadsheet.getData() as SpreadsheetData)
+      }
+      setMode(mode() === "edit" ? "read" : "edit")
+      schedule(() => {
+        const data = sheetData()
+        if (data) void mountSpreadsheet(data)
+      })
+      return
+    }
+    if (mode() === "read") {
+      setDraft(preview())
+      setMode("edit")
+      return
+    }
+    setDraft(preview())
+    setMode("read")
+  }
+
+  const editable = (): boolean =>
+    !truncated() &&
+    (kind() === "text" || kind() === "markdown" || kind() === "html" || kind() === "xlsx" || kind() === "csv")
+  const externalEditable = (): boolean => kind() === "docx" || kind() === "pptx"
+
+  return (
+    <div class="file-workbench">
+      <Show
+        when={props.directory}
+        fallback={
+          <div class="file-workbench__empty">
+            <strong>先选择一个工作目录</strong>
+            <p>橙子AI只会在你选择的文件夹里读取和修改文件。</p>
+            <button type="button" class="file-workbench__choose" onClick={props.onSelectProject}>
+              选择文件夹
+            </button>
+          </div>
+        }
+      >
+        <div class="file-workbench__body" style={listStyle()}>
+          <aside class="file-workbench__list">
+            <div class="file-workbench__new-bar">
+              <Show when={path().length > 0} fallback={<span class="file-workbench__new-root">工作目录</span>}>
+                <button
+                  type="button"
+                  class="file-workbench__new-btn file-workbench__new-btn--up"
+                  title="上一级"
+                  aria-label="上一级"
+                  onClick={() => void load(parentOf(path()))}
+                >
+                  <BackIcon />
+                  <span>上一级</span>
+                </button>
+              </Show>
+              <div class="file-workbench__new-actions">
+                <button
+                  type="button"
+                  class="file-workbench__new-btn file-workbench__new-btn--icon"
+                  title="新建目录"
+                  aria-label="新建目录"
+                  onClick={() => { setCreating("directory"); setCreateName(""); setCreateError("") }}
+                >
+                  <NewFolderIcon />
+                </button>
+                <button
+                  type="button"
+                  class="file-workbench__new-btn file-workbench__new-btn--icon"
+                  title="新建文件"
+                  aria-label="新建文件"
+                  onClick={() => { setCreating("file"); setCreateName(""); setCreateError("") }}
+                >
+                  <NewFileIcon />
+                </button>
+              </div>
+            </div>
+            <Show when={creating()}>
+              <div class="file-workbench__new-input">
+                <input
+                  value={createName()}
+                  placeholder={creating() === "directory" ? "目录名称" : "文件名（含扩展名）"}
+                  aria-label={creating() === "directory" ? "新目录名称" : "新文件名"}
+                  autofocus
+                  onInput={(event) => { setCreateName(event.currentTarget.value); setCreateError("") }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.isComposing) void submitCreate()
+                    else if (event.key === "Escape") setCreating(null)
+                  }}
+                />
+                <button type="button" class="file-workbench__new-confirm" title="创建" aria-label="创建" onClick={() => void submitCreate()}>✓</button>
+                <button type="button" class="file-workbench__new-cancel" title="取消" aria-label="取消创建" onClick={() => setCreating(null)}>×</button>
+                <Show when={createError().length > 0}>
+                  <div class="file-workbench__new-error">{createError()}</div>
+                </Show>
+              </div>
+            </Show>
+            <div class="file-workbench__entries">
+            <Show when={!loading()} fallback={<div class="file-workbench__state">正在读取目录…</div>}>
+              <Show when={!error()} fallback={<div class="file-workbench__state file-workbench__state--error">{error()}</div>}>
+                <Show
+                  when={entries().length > 0}
+                  fallback={<div class="file-workbench__state">这个目录是空的</div>}
+                >
+                  <Show
+                    when={visibleEntries().length > 0}
+                    fallback={<div class="file-workbench__state">没有匹配的文件或目录</div>}
+                  >
+                    <For each={visibleEntries()}>
+                    {(entry) => (
+                      <div class="file-workbench__row-shell">
+                        <button
+                          type="button"
+                          class="file-workbench__row"
+                          classList={{ "is-active": selected()?.path === fullPathOf(entry) }}
+                          title={fullPathOf(entry)}
+                          onClick={() => void openEntry(entry)}
+                        >
+                          <span
+                          class="file-workbench__row-icon"
+                          data-type={entry.type}
+                          data-kind={entry.type === "directory" ? "folder" : fileKind(entry.path)}
+                        >
+                          <Show
+                            when={entry.type === "directory"}
+                            fallback={<FileTypeIcon kind={fileKind(entry.path)} />}
+                          >
+                            <FolderIcon />
+                          </Show>
+                        </span>
+                          <span
+                            class="file-workbench__row-label"
+                            title={fullPathOf(entry)}
+                            onPointerEnter={(event) => startLabelMarquee(event.currentTarget)}
+                            onPointerLeave={(event) => stopLabelMarquee(event.currentTarget)}
+                          >
+                            <span class="file-workbench__row-label-text">{baseName(entry.path)}</span>
+                          </span>
+                        </button>
+                        <div class="file-workbench__row-actions">
+                          <button
+                            type="button"
+                            class="file-workbench__row-action"
+                            classList={{ "is-busy": downloading() === fullPathOf(entry) }}
+                            title={entry.type === "directory" ? "下载为 zip" : "下载"}
+                            aria-label={entry.type === "directory" ? "下载为 zip" : "下载"}
+                            disabled={downloading().length > 0}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              void downloadEntry(entry)
+                            }}
+                          >
+                            <DownloadIcon />
+                          </button>
+                          <button
+                            type="button"
+                            class="file-workbench__row-action"
+                            title="复制完整路径"
+                            aria-label="复制完整路径"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              const absolute = absoluteFromRelative(fullPathOf(entry))
+                              if (absolute) void copyPath(absolute)
+                              else props.onToast("尚未选择工作目录")
+                            }}
+                          >
+                            <CopyIcon />
+                          </button>
+                          <button
+                            type="button"
+                            class="file-workbench__row-action"
+                            title="在终端打开"
+                            aria-label="在终端打开"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              const relative = fullPathOf(entry)
+                              const target = entry.type === "directory" ? relative : parentOf(relative)
+                              const absolute = absoluteFromRelative(target)
+                              if (absolute) props.onOpenTerminal?.(absolute)
+                              else props.onToast("尚未选择工作目录")
+                            }}
+                          >
+                            <TerminalIcon />
+                          </button>
+                          <Show when={props.onSendToChat}>
+                            <button
+                              type="button"
+                              class="file-workbench__row-action"
+                              title="发送给 AI"
+                              aria-label="发送给 AI"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                props.onSendToChat?.(fullPathOf(entry), props.directory)
+                              }}
+                            >
+                              <SendIcon />
+                            </button>
+                          </Show>
+                          <button
+                            type="button"
+                            class="file-workbench__row-action file-workbench__row-action--danger"
+                            title={entry.type === "directory" ? "删除目录" : "删除文件"}
+                            aria-label={entry.type === "directory" ? "删除目录" : "删除文件"}
+                            disabled={deleteBusy()}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              setDeleting(entry)
+                            }}
+                          >
+                            <TrashIcon />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    </For>
+                    <Show when={hiddenEntryCount() > 0}>
+                      <div class="file-workbench__state">
+                        还有 {hiddenEntryCount()} 项未显示，用顶部过滤缩小范围
+                      </div>
+                    </Show>
+                  </Show>
+                </Show>
+              </Show>
+            </Show>
+            </div>
+          </aside>
+
+          <div
+            class="file-workbench__resizer"
+            classList={{ "is-resizing": listResizing() }}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整文件列表宽度，双击恢复自适应"
+            title="拖动调整宽度；双击恢复自适应"
+            tabindex="0"
+            onPointerDown={startListResize}
+            onPointerMove={moveListResize}
+            onPointerUp={endListResize}
+            onPointerCancel={endListResize}
+            onDblClick={resetListWidth}
+            onKeyDown={nudgeListWidth}
+          />
+
+          <section class="file-workbench__preview">
+            <Show
+              when={selected()}
+              fallback={
+                <div class="file-workbench__preview-empty">
+                  <span>选择左侧文件查看内容</span>
+                  <small>支持 PDF、docx、pptx、xlsx、CSV/TSV、Markdown/MDX、图片（含 SVG/GIF）、音视频、压缩包目录、文本代码；其他文件显示十六进制</small>
+                </div>
+              }
+            >
+              {(file) => (
+                <>
+                  <header class="file-workbench__preview-head">
+                    <strong>{baseName(file().path)}</strong>
+                    <span>{file().path}</span>
+                    <div class="file-workbench__actions">
+                      <Show when={externalEditable()}>
+                        <button type="button" class="file-workbench__action" onClick={() => void openExternal()}>
+                          用 WPS/Office 编辑
+                        </button>
+                      </Show>
+                      <Show when={editable()}>
+                        <button type="button" class="file-workbench__action" onClick={toggleMode}>
+                          {mode() === "edit" ? "预览" : "编辑"}
+                        </button>
+                      </Show>
+                      <Show when={editable() && mode() === "edit"}>
+                        <button
+                          type="button"
+                          class="file-workbench__action file-workbench__action--primary"
+                          disabled={saving()}
+                          onClick={() => void save()}
+                        >
+                          {saving() ? "保存中…" : "保存"}
+                        </button>
+                        <button
+                          type="button"
+                          class="file-workbench__action"
+                          onClick={() => {
+                            setDraft(preview())
+                            setMode("read")
+                          }}
+                        >
+                          取消
+                        </button>
+                      </Show>
+                    </div>
+                  </header>
+
+                  <Show when={previewError().length > 0}>
+                    <div class="file-workbench__preview-empty">{previewError()}</div>
+                  </Show>
+
+                  <Show when={truncated() && previewError().length === 0}>
+                    <div class="file-workbench__preview-empty">
+                      文件较大，仅显示前 512KB；已禁用编辑，可用「外部打开」查看完整内容。
+                    </div>
+                  </Show>
+
+                  <Show when={previewError().length === 0}>
+                    <Show when={mode() === "edit" && editable()}>
+                      <Show
+                        when={kind() === "xlsx"}
+                        fallback={
+                          <textarea
+                            class="file-workbench__editor"
+                            spellcheck={false}
+                            value={draft()}
+                            onInput={(event) => setDraft(event.currentTarget.value)}
+                          />
+                        }
+                      >
+                        <div
+                          class="file-workbench__sheet-host"
+                          ref={(element) => {
+                            sheetHost = element
+                          }}
+                        />
+                      </Show>
+                    </Show>
+
+                    <Show when={mode() === "read" || !editable()}>
+                      <Show when={kind() === "image" && mediaURL().length > 0}>
+                        <div class="file-workbench__image">
+                          <img src={mediaURL()} alt={baseName(file().path)} />
+                        </div>
+                      </Show>
+                      <Show when={kind() === "pdf" && mediaURL().length > 0}>
+                        <iframe
+                          class="file-workbench__pdf"
+                          src={mediaURL()}
+                          title={baseName(file().path)}
+                        />
+                      </Show>
+                      <Show when={kind() === "video" && mediaURL().length > 0}>
+                        <div class="file-workbench__media">
+                          <video src={mediaURL()} controls preload="metadata" />
+                        </div>
+                      </Show>
+                      <Show when={kind() === "audio" && mediaURL().length > 0}>
+                        <div class="file-workbench__media">
+                          <audio src={mediaURL()} controls preload="metadata" />
+                        </div>
+                      </Show>
+                      <Show when={kind() === "docx"}>
+                        <div
+                          class="file-workbench__docx-host"
+                          ref={(element) => {
+                            docxHost = element
+                          }}
+                        />
+                      </Show>
+                      <Show when={kind() === "pptx"}>
+                        <div
+                          class="file-workbench__pptx-host"
+                          ref={(element) => {
+                            pptxHost = element
+                          }}
+                        />
+                      </Show>
+                      <Show when={kind() === "xlsx" || kind() === "csv"}>
+                        <div
+                          class="file-workbench__sheet-host"
+                          ref={(element) => {
+                            sheetHost = element
+                          }}
+                        />
+                      </Show>
+                      <Show when={kind() === "archive"}>
+                        <div class="file-workbench__archive">
+                          <For each={archiveRows()}>
+                            {(row) => (
+                              <div class="file-workbench__archive-row">
+                                <span title={row.name}>{row.directory ? `${row.name}/` : row.name}</span>
+                                <small>{row.directory ? "目录" : `${row.size} B`}</small>
+                              </div>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                      <Show when={kind() === "hex"}>
+                        <pre class="file-workbench__code file-workbench__hex">{hexPreview()}</pre>
+                      </Show>
+                      <Show when={kind() === "markdown"}>
+                        <div class="file-workbench__markdown">
+                          <Markdown
+                            text={preview()}
+                            renderers={markdownRenderers}
+                            instant
+                            softBreaks={false}
+                            baseDirectory={markdownBase()}
+                            onOpenFile={openMarkdownLink}
+                          />
+                        </div>
+                      </Show>
+                      <Show when={kind() === "html"}>
+                        <Show
+                          when={htmlDoc().length > 0}
+                          fallback={<div class="file-workbench__preview-empty">正在渲染 HTML…</div>}
+                        >
+                          <iframe
+                            class="file-workbench__html"
+                            sandbox="allow-scripts"
+                            srcdoc={htmlDoc()}
+                            title={baseName(file().path)}
+                          />
+                        </Show>
+                      </Show>
+                      <Show when={kind() === "text"}>
+                        <pre class="file-workbench__code">
+                          <code innerHTML={highlighted() || escapeHtml(preview())} />
+                        </pre>
+                      </Show>
+                    </Show>
+                  </Show>
+                </>
+              )}
+            </Show>
+          </section>
+        </div>
+      </Show>
+
+      <Show when={deleting()}>
+        {(entry) => (
+          <div class="modal-layer" role="presentation" onPointerDown={() => setDeleting(null)}>
+            <section
+              class="model-modal delete-confirm-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="删除确认"
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <header class="model-modal__head">
+                <strong>删除确认</strong>
+                <span class="grow" />
+                <button type="button" class="icon-button" aria-label="关闭" title="关闭" onClick={() => setDeleting(null)}>
+                  <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
+                </button>
+              </header>
+              <div class="model-modal__body">
+                <p class="delete-confirm-modal__text">
+                  确定删除 <b>{entry().path}</b>{entry().type === "directory" ? "（该目录及其全部内容）" : ""}？此操作不可撤销。
+                </p>
+                <div class="delete-confirm-modal__actions">
+                  <button type="button" onClick={() => setDeleting(null)}>取消</button>
+                  <button
+                    type="button"
+                    class="is-danger"
+                    disabled={deleteBusy()}
+                    onClick={() => void confirmDelete(entry())}
+                  >
+                    {deleteBusy() ? "删除中…" : "确认删除"}
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+      </Show>
+    </div>
+  )
+}

@@ -2,7 +2,7 @@
  * Generate SemVer fields from the version contract's single source of truth.
  *
  * npm and Tauri require valid SemVer, so `000.001.000` is written as `0.1.0`
- * into package.json / tauri.conf.json. The canonical form stays in versions/.
+ * into package.json / tauri.conf.json. The canonical form stays in scripts/versions/.
  *
  *   bun run scripts/sync-version.ts            # uses the local platform
  *   bun run scripts/sync-version.ts macos      # explicit platform
@@ -13,11 +13,11 @@ import { display, localPlatform, normalize } from "./version.ts"
 const argv = process.argv.slice(2)
 const platform = argv[0] && !argv[0].startsWith("--") ? argv[0] : localPlatform()
 
-const versionFile = new URL(`../versions/${platform}.json`, import.meta.url)
+const versionFile = new URL(`./versions/${platform}.json`, import.meta.url)
 const raw = await Bun.file(versionFile).text()
 const parsed = JSON.parse(raw) as { version?: unknown }
 if (typeof parsed.version !== "string") {
-  throw new Error(`versions/${platform}.json 缺少 version`)
+  throw new Error(`scripts/versions/${platform}.json 缺少 version`)
 }
 const semver = display(normalize(parsed.version))
 
@@ -35,6 +35,6 @@ const patch = async (url: URL): Promise<void> => {
   await Bun.write(url, next)
 }
 
-await patch(new URL("../package.json", import.meta.url))
-await patch(new URL("../desktop/src-tauri/tauri.conf.json", import.meta.url))
+await patch(new URL("../apps/package.json", import.meta.url))
+await patch(new URL("../apps/desktop/src-tauri/tauri.conf.json", import.meta.url))
 console.log(`synced ${platform} ${semver}`)

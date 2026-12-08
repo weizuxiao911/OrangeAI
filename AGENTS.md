@@ -2,9 +2,9 @@
 
 本文件是项目级协作约束。与用户级 `~/.config/opencode/AGENTS.md` 冲突时，以用户级为准。
 
-## 0. 总纲：config/ 是业务核心
+## 1. 总纲：运行时配置是业务核心
 
-config/ 是开发创作者持续打磨业务的核心：专家、指令、插件、技能、MCP 连接器、公共依赖、系统配置、RAG 知识都在这里沉淀；webapp 是渲染层，按配置编排 UI 路由与组件，交付客户可用的 AI 工具。AI 需自包含、自学习、自沉淀，自主更新 RAG（无需授权）；生产专家/插件/技能必须经用户授权。交互以引导对齐、完成执行为目的，`question` 不是门禁。
+运行时配置（`apps/server/resources/runtime/.config/opencode/`）是业务核心：专家、指令、插件、技能、MCP 连接器都在这里沉淀；`apps/web` 是渲染层，按配置编排 UI 路由与组件。AI 需自包含、自学习、自沉淀，自主更新 RAG（无需授权）；生产专家/插件/技能必须经用户授权。交互以引导对齐、完成执行为目的，`question` 不是门禁。
 
 ### 第一原则：交付可用，不设门禁
 
@@ -19,11 +19,11 @@ config/ 是开发创作者持续打磨业务的核心：专家、指令、插件
 - **技能（skills）= 复用知识**：教 AI 怎么做某类事、怎么把工具组合复用；本身不执行。
 - **工具 = AI 的手脚**：实际执行动作。工具不属于技能，技能只是「如何复用工具」的知识。三种集成方式：
   - **plugins**：进程内扩展 + hooks 事件，负责交互层通信（如 `ui-commands` 的 RPC、工具执行前后钩子）。
-  - **MCP**：稳定服务，能力接入。AI 直接按 tool 调用，不必维护探测 / 安装 / 路径——voice 已从 skill 迁到 MCP（`config/MCP/voice/`），正是这个范式。
+  - **MCP**：稳定服务，能力接入。AI 直接按 tool 调用，不必维护探测 / 安装 / 路径——voice 已从 skill 迁到 MCP（`apps/server/resources/runtime/globals/mcpserver/voice/`），正是这个范式。
   - **skill/script**：一次性脚本，跑完即退出、不常驻（如 `say.sh`）。
 - 选哪种：需要稳定复用给 AI 的做 MCP；一次性任务用 script；交互 / 事件用 plugin；方法沉淀用 skill。
 
-## 1. 项目目标
+## 2. 项目目标
 
 单进程应用服务：在进程内嵌入 `@opencode/sdk`，对外暴露 OpenCode V2 HTTP/SSE 契约，同时托管 webapp。
 
@@ -33,16 +33,16 @@ config/ 是开发创作者持续打磨业务的核心：专家、指令、插件
   ├─ /api/*  → 200 个官方 operation → SDK in-memory router
   ├─ /openapi.json
   ├─ /api/event、session.log → SSE
-  ├─ /* → webapp/ 正式构建产物
+  ├─ /* → apps/web/ 正式构建产物
   └─ /prototype/* → 评审稿（明确不是产物）
 ```
 
-## 2. 不可破坏的架构约束
+## 3. 不可破坏的架构约束
 
 1. **禁止 `opencode serve`**：不得启动 `opencode serve`、不得 fork OpenCode 子进程、不得要求本机预先运行 OpenCode。
-2. **嵌入式宿主只来自 `@opencode/sdk`**：`server/src/host.ts` 是唯一宿主创建入口，加载 SDK 的 embedded host（`internal/host.js` 的 `create`）拿到 runtime 与内存 `fetch`，再用 `@opencode/client` 构建 client。公开的 `OpenCode.create()` 会丢掉 runtime，导致定时任务不 tick，不能单独使用。
-3. **Fastify 是唯一监听层**：`server/src/server.ts` 负责全部 HTTP/SSE；不得再起第二个 UI/API 监听端口。
-4. **契约以官方 OpenAPI 为准**：`server/src/contract/openapi.json` 是官方原文；`server/src/contract/operations.generated.ts` 由脚本生成，禁止手改。
+2. **嵌入式宿主只来自 `@opencode/sdk`**：`apps/server/src/host.ts` 是唯一宿主创建入口，加载 SDK 的 embedded host（`internal/host.js` 的 `create`）拿到 runtime 与内存 `fetch`，再用 `@opencode/client` 构建 client。公开的 `OpenCode.create()` 会丢掉 runtime，导致定时任务不 tick，不能单独使用。
+3. **Fastify 是唯一监听层**：`apps/server/src/server.ts` 负责全部 HTTP/SSE；不得再起第二个 UI/API 监听端口。
+4. **契约以官方 OpenAPI 为准**：`apps/server/src/contract/openapi.json` 是官方原文；`apps/server/src/contract/operations.generated.ts` 由脚本生成，禁止手改。
 5. **全量 operation 可寻址**：200 个 operation 必须全部注册（当前 192 可用 + 8 个显式 `501`）；不能用“先不暴露”省略路由。
 6. **终端 WebSocket 例外**：官方 `pty.connect` 允许由 Fastify 边缘做真实 upgrade，并桥接到 SDK 的 Pty service，仅用于工作区终端。`experimental.persistentPty.connect`、`experimental.mcp.client`、`experimental.machine.link` 保持显式 `501 NotImplementedError`；另有 5 个 `experimental.blob.*` 写操作（`list/create/update/remove/content`）因 `@opencode/sdk` 2.4.3 只实现 `get` 而同样返回 `501`。不得用轮询、假事件或自定义协议冒充 WebSocket。
 7. **默认无边缘鉴权**：这是用户明确选择。默认只绑定 `127.0.0.1`；改为对外监听前必须让用户拍板，不得自行加 token 或开放公网。
@@ -51,7 +51,7 @@ config/ 是开发创作者持续打磨业务的核心：专家、指令、插件
 10. **职责边界**：server 只提供稳定原子能力，不新增 `/api/ui/*` 等 UI/业务语义接口；面板、侧栏、编排等预设属于 webapp 域。OpenCode 缺失的通用能力只补充文件、运行时等无业务语义的原子 API。
 11. **业务规则不进 server**：项目必须是 git 仓库、默认项目、项目挂载/移除、会话归属等规则由 webapp 组合原子能力实现。需要执行命令时使用 OpenCode 提供的 shell / pty operation，不在 server 新增 `vcs`、`project` 等业务端点。
 
-## 3. 代码风格
+## 4. 代码风格
 
 1. **箭头函数常量**：业务代码统一 `const fn = (...) => { ... }`；不写 `function fn()`。类、类型、接口保留。
 2. 箭头函数有 TDZ，必须按调用顺序定义；需要提升时显式重排，不靠函数声明。
@@ -60,16 +60,16 @@ config/ 是开发创作者持续打磨业务的核心：专家、指令、插件
 5. 单个文件只做一件事：契约解析、输入还原、SSE、错误映射、服务注册分开。
 6. 日志不得输出模型密钥、Authorization、完整 prompt 或用户文件内容。
 
-## 4. 容错要求
+## 5. 容错要求
 
-1. 请求级异常不得升级为进程退出；统一走 Fastify `setErrorHandler` + `server/src/api/errors.ts`。
+1. 请求级异常不得升级为进程退出；统一走 Fastify `setErrorHandler` + `apps/server/src/api/errors.ts`。
 2. `uncaughtException` / `unhandledRejection` 只记录并保持存活；启动失败才允许退出。
 3. SSE 必须有心跳、背压处理、单事件序列化失败保护。
 4. 文件读取、静态资源、HTTP `clientError`、socket error 都要兜底。
 5. 不得用 `catch {}` 吞掉关键错误；至少记录可定位的上下文。
 6. 二进制响应支持单段 `Range`；不得把二进制当 JSON 包装。
 
-## 5. 契约变更流程
+## 6. 契约变更流程
 
 任何新增/升级 OpenCode 版本：
 
@@ -87,9 +87,9 @@ config/ 是开发创作者持续打磨业务的核心：专家、指令、插件
 - SSE/二进制类型正确；
 - 不破坏 200 个 operation 的全量注册。
 
-## 6. 验证门禁
+## 7. 验证门禁
 
-### 6.0 Playwright 验证硬规则（不得违反）
+### 7.1 Playwright 验证硬规则（不得违反）
 
 用 Playwright 验证 UI 时必须遵守两条硬规则：
 
@@ -117,27 +117,28 @@ bun run contract:check
 
 没有命令输出、测试结果或产物证据，不得声称“已完成”。
 
-## 7. 目录边界
+## 8. 目录地图
 
-| 路径 | 规则 |
-| --- | --- |
-| `server/src/` | 服务端代码，只放嵌入式宿主、Fastify API 与契约实现 |
-| `server/src/contract/openapi.json` | 官方原文，禁止手改 |
-| `server/src/contract/operations.generated.ts` | 脚本生成，禁止手改 |
-| `server/src/api/fs.ts` | OpenCode 缺失的通用文件原子能力，不含 UI/业务语义 |
-| `server/src/api/terminal.ts` | 官方 `pty.connect` 的 Fastify WebSocket 边缘，只做 PTY 桥接 |
-| `webapp/` | 正式 UI（Solid + Vite）；构建产物 `webapp/dist`，由 Fastify 同进程托管 |
-| `config/` | 业务与能力核心：agents / commands / plugins / skills / MCP / common / conf / RAG + opencode.json / AGENTS.md / README.md；开发期直接作为配置根，打包复制到应用数据根。预设 MDX 通过 conf/metadata.json 按 URL 映射，经 server fs.read 读取 |
-| `tasks/` | 定时任务入口的固定工作目录，由 server 创建并通过 `/health` 下发 |
-| `workspaces/` | 默认项目根；每个新对话在其下自动创建独立 `ws-*` 目录 |
-| `prototype/` | 交互主页评审稿，不是生产 UI；只能挂在 `/prototype/`，不得作为 `/` 的产物 |
-| `desktop/` | Tauri 托盘壳：菜单栏常驻、拉起并守护内置 bun server、打开系统浏览器；不渲染 UI、不含业务逻辑，资源经官方 HTTP/SSE 通道 |
-| `server/tests/` | 端到端与契约测试 |
-| `server/scripts/` | 契约生成等构建脚本 |
-| `scripts/` | 仓库级开发脚本（重启、构建、版本） |
-| `docs/` | 设计、维护、发布说明与调研文档 |
+本文件是仓库级协作契约（以下各节为硬规则）。目录采用**文件地图**维护：每个顶层目录有自己的 README / AGENTS 地图，先读地图判断方向，再打开具体文件，不在地图里堆内容。
 
-## 8. 与用户协作
+| 路径 | 职责 | 入口（地图/说明） |
+| --- | --- | --- |
+| `apps/` | 三个可运行项目 + workspace 根（package.json / tsconfig.base.json / bun.lock / node_modules 同层，不可拆） | [`apps/README.md`](apps/README.md) |
+| `apps/server/` | 嵌入式 Agent Runtime Server（Fastify / 200 operation / 出厂模板 / 容器） | [`apps/server/AGENTS.md`](apps/server/AGENTS.md) · [`README.md`](apps/server/README.md) |
+| `apps/web/` | 正式 UI（Solid + Vite），产物由 server 托管 | [`apps/web/AGENTS.md`](apps/web/AGENTS.md) · [`README.md`](apps/web/README.md) |
+| `apps/desktop/` | Tauri 托盘壳：拉起并守护 server、打开浏览器；不渲染 UI、不含业务 | [`apps/desktop/AGENTS.md`](apps/desktop/AGENTS.md) · [`README.md`](apps/desktop/README.md) |
+| `scripts/` | 根级跨项目编排（构建 / 打包 / 发布 / 安装 / 版本），不承载单应用逻辑 | [`scripts/README.md`](scripts/README.md) |
+| `docs/` | 设计 / 维护 / 发布说明 / 调研 | [`docs/README.md`](docs/README.md) |
+| 根目录 | 仅保留 AGENTS.md / README.md / CHANGELOG.md / LICENSE / index.html（GitHub Pages 站点）与运行目录 `.OrangeAI/`（gitignore） | — |
+
+关键边界（地图注解）：
+
+1. `apps/server/src/contract/openapi.json` 是官方原文、`operations.generated.ts` 是脚本生成，均禁止手改。
+2. `apps/server/resources/{runtime,data}/` 是只读出厂模板，打包下发、首次启动复制到应用根，不写回、不作为可写运行目录。
+3. `apps/*/scripts/` 是各服务专属脚本，随服务自闭环；跨项目脚本才放根 `scripts/`。
+4. 新增顶层目录或改变职责属架构变更，走 `docs/repository-structure.md` 的结构变更流程。
+
+## 9. 与用户协作
 
 1. 涉及端口、鉴权、框架、依赖、WebSocket 实现、目录迁移、删除文件的决策，必须先问用户。
 2. 已确认的决策直接执行，不重复问：Fastify、端口 34096、无边缘鉴权、箭头函数风格。
@@ -150,17 +151,43 @@ bun run contract:check
 9. **CI 需显式要求**：用户没有明确说「走 CI」时，不触发 GitHub Actions / Release 流水线；默认本地构建并本地上传 dmg。
 10. **未发布版本可原地重建**：某版本尚未打 tag、也未发布到 GitHub Releases 时，允许在 `dev` 上修改源码后按同一版本号重新打包，不递增版本号；一旦发布，版本号必须单调递增、不得重用。原地重建需在 `CHANGELOG.md` 注明。
 
-## 9. 存储边界
+## 10. 存储边界
 
-| 类别 | 内容 | 位置 |
-| --- | --- | --- |
-| 应用配置 | `opencode.json`、专家/agents、技能/skills、commands、plugins | `<应用数据根>/.config/opencode/` |
-| 运行时数据 | `opencode.db`、会话、凭据、日志、缓存、repos | `<应用数据根>/.local/share/opencode/`、`.local/state/opencode/`、`.cache/opencode/` |
-| 用户项目 | 用户让 AI 读写、修改的代码和文件 | 默认 `~/Documents/橙子AI/workspaces`（新对话各自建子目录） |
+### 三层根
 
-1. 应用数据根：开发环境用仓库根 `.data/`；打包后的 macOS App 用 `~/Library/Application Support/橙子AI/`。不得写入 `.app` bundle。
-2. 内部采用 OpenCode 原生 XDG 布局：配置在 `.config/opencode/`，数据在 `.local/share/opencode/`，状态在 `.local/state/opencode/`，缓存在 `.cache/opencode/`。
-3. 应用配置模板源在仓库 `config/`；开发期 `config.directory` 直接指向它，打包时复制到 `<应用数据根>/.config/opencode/`。项目级配置仍从 workspace 发现。
-4. 只使用 `opencode.json`，不使用 `opencode.jsonc`。
-5. 配置根用 `OPENCODE_CONFIG_DIR` / `config.directory` 覆盖；`XDG_DATA_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME` 必须在导入 SDK 前设置。不得修改 `HOME`，也不得用 `XDG_CONFIG_HOME` 覆盖配置根，避免影响 git 等外部工具。
-6. 用户项目与应用数据严格分离；不得把用户项目放进应用数据根，也不得把数据库、凭据、日志写进用户项目。
+| 根 | 变量 | 含义 | 源码启动 | 打包运行 |
+| --- | --- | --- | --- | --- |
+| 应用根 | —（父级） | 所有数据的父目录，不污染项目源码 | `<项目根>/.OrangeAI/`（gitignore） | `~/OrangeAI/` |
+| 运行时根 | `RUNTIME_DIR` | 对齐 OpenCode 官方 `~` 的设定 | `<项目根>/.OrangeAI/runtime/.config/opencode` | `<应用根>/runtime/.config/opencode` |
+| 用户数据根 | `DATA_DIR` | 用户运行时数据 | `<项目根>/.OrangeAI/data` | `<应用根>/data` |
+
+**应用根默认值**（打包运行）：macOS / Linux = `~/OrangeAI/`；Windows = `D:/OrangeAI/`（无 D 盘回退 `%USERPROFILE%/OrangeAI`）。源码启动不污染项目源码，用 `<项目根>/.OrangeAI/`（gitignore）。应用根可由 `APP_ROOT` 环境变量整体覆盖——desktop 壳、安装/卸载脚本、Dockerfile 都读取它；`D:/OrangeAI` 的盘符检测与回退逻辑在 desktop 壳与 `install.ps1` 中实现。
+
+`DATA_DIR`、`RUNTIME_DIR`、`WEB_APP`、`PROTOTYPE_DIR` 这四条路径全部由 launcher（desktop 壳 / `scripts/dev-restart.sh` / Dockerfile）注入完整绝对路径，server 代码只读、不按自身位置相对推导、不自己判断平台。其余（PORT / DATABASE / LOG_LEVEL 等）是 server 运行时参数，有默认值、打包可覆盖。
+
+### 目录树
+
+```text
+<应用根>/
+  runtime/                            RUNTIME_DIR（官方 ~ 换成的根）
+    .config/opencode/                 官方配置：agents / commands / plugins / skills / opencode.json + AGENTS.md / README.md
+    .local/share/opencode/            SDK 数据：opencode.db、会话、凭据、repos
+    .local/state/opencode/            SDK 状态
+    .cache/opencode/                  SDK 缓存
+    globals/                          系统自定义（非官方）
+      conf/                           空对话 MDX 预设 + metadata.json 清单
+      mcpserver/                      MCP server
+  data/                               DATA_DIR（用户数据根，打包预设、不覆盖）
+    rag/                              领域知识库
+    workspaces/                       用户项目根（每会话一个 ws-* 子目录）
+    tasks/                            定时任务会话工作目录
+```
+
+### 规则
+
+1. 运行时根遵循 OpenCode 官方布局，只是把 `~` 换成运行时根：配置在 `.config/opencode/`，数据在 `.local/share/opencode/`，状态在 `.local/state/opencode/`，缓存在 `.cache/opencode/`。出厂模板 `apps/server/resources/runtime/` 是只读基线，打包下发、首次启动复制到应用根的 `runtime/`。
+2. 只使用 `opencode.json`，不使用 `opencode.jsonc`。
+3. SDK 环境变量在导入前设置：`OPENCODE_CONFIG_DIR` = RUNTIME_DIR，`XDG_DATA_HOME/STATE_HOME/CACHE_HOME` = RUNTIME_DIR 下官方子目录。不得设 `HOME` 或 `XDG_CONFIG_HOME`。
+4. 系统自定义能力放 `globals/`（conf / mcpserver），不混入官方 `.config/opencode/`。
+5. 用户数据（rag / 项目 / 定时任务）放 DATA_DIR，与运行时数据严格分离；不得把数据库、凭据、日志写进 DATA_DIR。
+6. 应用路径由 launcher 注入完整绝对路径：`DATA_DIR`、`RUNTIME_DIR`、`WEB_APP`、`PROTOTYPE_DIR`。源码期 `scripts/dev-restart.sh` 注入 `<项目根>/.OrangeAI/` 下路径；打包期 desktop 壳注入 `<应用根>` 下路径；Docker 由 Dockerfile 注入。server 代码只读这些变量，不按自身位置相对推导（契约文件随代码分发是唯一例外）。

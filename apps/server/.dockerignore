@@ -1,0 +1,32 @@
+.git
+
+# 依赖在容器内由 bun install 重装，不传宿主 node_modules
+apps/node_modules
+**/node_modules/.old_modules-*
+
+# 构建产物（builder 内重新生成）
+apps/web/dist
+apps/desktop/staging
+apps/desktop/src-tauri/target
+apps/desktop/src-tauri/resources
+apps/desktop/src-tauri/gen
+
+# 运行时数据与用户数据（不进镜像）
+.app/
+.data/
+.cache/
+.playwright-mcp/
+apps/server/.data
+apps/server/resources/data/workspaces
+
+# 评审稿、安装包、日志与凭据
+docs
+prototype/
+*.dmg
+*.app
+*.log
+*.db
+*.db-shm
+*.db-wal
+.env
+.DS_Store
