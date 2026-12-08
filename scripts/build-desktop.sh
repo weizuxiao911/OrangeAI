@@ -6,7 +6,7 @@ set -euo pipefail
 # resources 时会破坏符号链接，导致 server 启动即崩。因此把整个 runtime 打成 tar
 # （tar 保留符号链接），Tauri 只复制这一个归档文件，壳启动时解压到数据目录。
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DESKTOP="$ROOT/apps/desktop"
 STAGING="$DESKTOP/staging"
 TAURI="$DESKTOP/src-tauri"
