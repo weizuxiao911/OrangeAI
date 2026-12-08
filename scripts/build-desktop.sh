@@ -21,17 +21,17 @@ BUILD_ROOT="${BUILD_DIR:-$APP_ROOT/build}"
 cd "$ROOT"
 
 echo "[1/5] typecheck"
-bun run typecheck
+(cd "$ROOT/apps" && bun run typecheck)
 
 echo "[2/5] webapp build"
-bun run webapp:build
+(cd "$ROOT/apps" && bun run webapp:build)
 
 echo "[3/5] stage runtime into desktop/staging"
 rm -rf "$STAGING"
 mkdir -p "$STAGING/payload/app" "$STAGING/payload/runtime"
 
 # 与 build-macos-app.sh 一致的文件集，排除旧依赖垃圾与开发资产
-# 无出厂资源模板：opencode 首次启动自动生成默认配置与内置 skill。
+# 出厂配置模板随 apps/server/resources/.config/opencode 一同打进包。
 rsync -a \
   --exclude '橙子AI.app' \
   --exclude '.data' \
