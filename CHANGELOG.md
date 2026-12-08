@@ -15,6 +15,8 @@
 - 内置 agent 机制：标题生成不再由 web 传初始 title（避免挡住 SDK 判定），由内置 `title` agent 自动生成；自动压缩沿用 SDK 默认 `compaction.auto=true`。保留 General / Explore / Compaction / Title / Summary（hidden），build / plan 禁用。
 - `ui-commands` 插件：`ChengziUI` 改名 `OrangeAIUI`；工具 `open_workbench` / `open_file` / `open_session` / `create_project` / `refresh` / `refresh_workspace`（agent 写入文件后可主动刷新工作区文件树）；移除截图相关工具与 web 截图代码（含临时装的 html2canvas 依赖）。
 - 项目默认目录从 `/api/boot` 的 `paths.projects` 读取；未选项目时只有空值才 fallback。源码启动端口改为 34100（`scripts/dev-restart.sh` 注入 `PORT=34100`），产品默认端口仍为 34096。
+- 修复：新建项目不再弹「项目已创建，可在项目→管理中收藏」toast（侧栏项目区当前整块隐藏，该引导指向用户看不见的入口）。
+- 打包：重新编译打包 dmg，使 822c518 的应用根修复真正进入产物——此前安装的二进制仍是修复前旧代码（`data_dir()` 落在无点 `~/OrangeAI`），重编后落 `~/.OrangeAI`。源码期应用根修复见本条上文。
 - 验证：`bun run typecheck` / `test`（14 pass）/ `contract:check`（200 operations）/ `version:check`（000.003.000）全过；Rust `cargo check` 通过；shell `bash -n` 通过；34100 启动 `/health` 正常、`/api/boot` 返回完整字段、插件 RPC `ui-commands/status` 可用；Playwright 真实浏览器验证 DOM 截图渲染正常。
 
 ## 0.2.3（dev 分支，2026-12-07）

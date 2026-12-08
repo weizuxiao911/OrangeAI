@@ -3116,10 +3116,6 @@ export const Chatbot = (props: ChatbotProps) => {
     setApiDirectory(target)
     const known = projects().find((project) => project.canonical === target)
     const project = await registerProject(target)
-    // 创建不等于收藏：只有用户在「项目 → 管理」里显式加入才进侧栏。
-    if (project.named !== true) {
-      toast("项目已创建；可在「项目 → 管理」中加入收藏")
-    }
     if (known) {
       selectProject(project)
       return
