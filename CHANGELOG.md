@@ -7,9 +7,14 @@
 
 修复上一版发布后用户反馈的三个交互/兼容问题：
 
+- 契约：`question` 新增「自包含（硬规则）」与「字段分工」——弹窗遮罩聊天、用户只看得到问题本身，四件事各有固定落点：`header`（≤30 字符，只写决策名）、正文（一句话 ≤100 字，写查证结论 + 为什么问 + 不答默认值）、`option.label`（1–5 词方案名）、`option.description`（「选它 → 我会做什么 + 代价」）。明确「正文 ≤100 字」是分工信号而非压缩要求，禁止把因果或选项解释堆进正文、`description` 留空写「同上」，禁止「这个 / 上述 / 见上文」等代指与无主语问句。
+- 契约：`question` 写法按用户级协议对齐 11 条（先查后问并注明查证结论、正文只承载一个决策、选项可执行且互斥、不另列「其他」、答复即定论、答非所问先复述再问、动作前提问、不以提问代替判断、参数硬约束）；判据补「判断不准是否命中 → 按命中处理先问」，与用户级「不确定必须问」一致。
+- 修复 `config/agents/视频创作专家.md` 与公共契约的冲突：删除不存在的 `ask` 工具表述，交互铁律改为引用 AGENTS.md 最高优先级并同步自包含要求。
+
 - 修复工作区打开绝对路径文件时的目录重复拼接：`revealPath`/`load`/`absoluteFromRelative` 统一先把落在工作目录内的绝对路径剥掉根前缀，不再把根目录拼两次导致 `Path not found` 与文件预览 404。
 - 修复 Windows「选择工作目录」失败：`ensureGitRepository` 原写死 bash 脚本，Windows 默认 shell 为 PowerShell 时全部 `ParserError`。`RuntimeInfo` 新增 `platform`（读 `/health`），按平台选用等价 PowerShell 脚本或原 bash 脚本。
 - 修复输入法合成期间按 Enter 误触发提交：所有文本输入框（新建文件/目录、重命名、标题编辑、目录路径、API 密钥、授权码、@提及/斜杠命令菜单等 11 处）统一加 `!event.isComposing` 守卫，中文输入法选字按 Enter 不再误提交。
+- 新增 iMessage 桥接插件 `config/plugins/imessage-bridge/`：进程内增量轮询 chat.db，发件人自动绑定本机 iCloud 账号，消息送入持久会话执行后把结果分片发回 iMessage；支持 `/状态`、`/新对话`、`/to`、`/帮助` 指令与官方 RPC（status/configure/send/ingest）。首次成功读取会自动初始化水位，避免处理历史消息。启用需给 `/Applications/橙子AI.app` 完全磁盘访问权限。实测修正三处：`sqlite3` CLI 参数绑定改为内联整数、空结果不再误报 JSON 解析错误、完成信号改监听 `session.execution.succeeded`（SSE 不发 `session.idle`）。随后按「收是插件、发是 MCP」拆分：插件只做入站（含语音消息转写提取），发送改为独立 MCP 工具 `imessage_send`，不再自动回传。补齐 iPhone 同步消息 `is_from_me=1` 与纯 `attributedBody` 正文的解析，并用发送日志防止自收自发回环。收件校验改为按接收人（对话参与者包含本机 iCloud 账号），会话与工作目录按对话对象分别建；发送仅由 MCP 工具负责。
 
 ## 2026-12-07（dev 分支，随 0.2.2 dmg 原地重建一并发布）
 

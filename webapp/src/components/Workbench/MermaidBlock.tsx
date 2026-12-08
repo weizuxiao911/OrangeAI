@@ -67,6 +67,10 @@ export const MermaidBlock = (props: MermaidBlockProps) => {
 
   createEffect(() => {
     const key = cacheKey()
+    // Snapshot the source together with its cache key: the render task is
+    // queued, and props.code may change while waiting. The key is
+    // `<theme>:<source>` and must never be passed to mermaid as the source.
+    const source = props.code.trim()
     themeVersion() // 主题变化时重新渲染
     const streaming = props.streaming === true
     const retry = wasStreaming && !streaming
@@ -117,7 +121,7 @@ export const MermaidBlock = (props: MermaidBlockProps) => {
           }
           return
         }
-        const result = await mermaid.render(`mermaid-${crypto.randomUUID()}`, key)
+        const result = await mermaid.render(`mermaid-${crypto.randomUUID()}`, source)
         if (version !== current) return
         remember(svgCache, key, result.svg)
         errorCache.delete(key)

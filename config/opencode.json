@@ -3,7 +3,8 @@
   "model": "opencode-go/deepseek-v4.1-flash",
   "default_agent": "橙子助理",
   "plugins": [
-    "./plugins/ui-commands"
+    "./plugins/ui-commands",
+    "./plugins/imessage-bridge"
   ],
   "mcp": {
     "playwright": {
@@ -33,12 +34,30 @@
       ],
       "enabled": true
     },
+    "imessage": {
+      "type": "local",
+      "command": [
+        "/bin/sh",
+        "-c",
+        "exec \"$HOME/.bun/bin/bun\" \"$HOME/Library/Application Support/橙子AI/.config/opencode/MCP/imessage/server.mjs\""
+      ],
+      "enabled": true
+    },
     "image": {
       "type": "local",
       "command": [
         "/bin/sh",
         "-c",
         "exec \"$HOME/.bun/bin/bun\" \"$HOME/Library/Application Support/橙子AI/.config/opencode/MCP/image/server.mjs\""
+      ],
+      "enabled": true
+    },
+    "video": {
+      "type": "local",
+      "command": [
+        "/bin/sh",
+        "-c",
+        "exec \"$HOME/.bun/bin/bun\" \"$HOME/Library/Application Support/橙子AI/.config/opencode/MCP/video/server.mjs\""
       ],
       "enabled": true
     }

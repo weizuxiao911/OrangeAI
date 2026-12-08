@@ -19,7 +19,10 @@ RAG/
 
 ## 当前领域
 
-（暂无，按需添加。添加一个领域时：建 `<领域>/` 子目录，写 `<领域>/README.md`，并在上方「当前领域」补一行索引。）
+| 领域 | 用途 | 入口 |
+| --- | --- | --- |
+| local-video-gen | 端侧视频生成小模型的参数光谱、本机可跑边界、MCP/video 落点与踩坑 | `local-video-gen/README.md` |
+| imessage-bridge | iMessage 桥接的平台事实、AppleScript 要点、本项目落点与安全边界 | `imessage-bridge/README.md` |
 
 ## 维护规则
 
