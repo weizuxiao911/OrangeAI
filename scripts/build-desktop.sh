@@ -15,7 +15,7 @@ APP="$ROOT/橙子AI.app"
 # 源码默认在 ~/Documents 下，macOS TCC 会让 tauri-build 写 ACL
 # 文件时返回 EPERM。把编译目录放到应用根（不在受保护目录），
 # 只把最终 dmg 拷回仓库。应用根可由 APP_ROOT 覆盖。
-APP_ROOT="${APP_ROOT:-$HOME/OrangeAI}"
+APP_ROOT="${APP_ROOT:-$HOME/.OrangeAI}"
 BUILD_ROOT="${BUILD_DIR:-$APP_ROOT/build}"
 
 cd "$ROOT"

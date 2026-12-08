@@ -30,13 +30,13 @@ if (-not $IsWindows -and $env:OS -ne "Windows_NT") {
     Fail "这个脚本只支持 Windows。macOS 请使用 install.sh。"
 }
 
-# 应用根：APP_ROOT 覆盖 > D:/OrangeAI（D 盘存在）> %USERPROFILE%/OrangeAI
+# 应用根：APP_ROOT 覆盖 > D:/.OrangeAI（D 盘存在）> %USERPROFILE%/.OrangeAI
 if ($env:APP_ROOT) {
     $Root = $env:APP_ROOT
 } elseif (Test-Path "D:\") {
-    $Root = "D:\OrangeAI"
+    $Root = "D:\.OrangeAI"
 } else {
-    $Root = Join-Path $env:USERPROFILE "OrangeAI"
+    $Root = Join-Path $env:USERPROFILE ".OrangeAI"
 }
 $AppDir = Join-Path $Root "app"
 $DataDir = Join-Path $Root "data"

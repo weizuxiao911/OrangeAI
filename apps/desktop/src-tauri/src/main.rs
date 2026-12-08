@@ -95,22 +95,22 @@ fn log(message: &str) {
 }
 
 /// 应用根：可由 APP_ROOT 覆盖（desktop / Dockerfile 等 launcher 注入）。
-/// 缺省：macOS/Linux = ~/OrangeAI；Windows = D:/OrangeAI，无 D 盘回退 %USERPROFILE%/OrangeAI。
+/// 缺省：macOS/Linux = ~/.OrangeAI；Windows = D:/.OrangeAI，无 D 盘回退 %USERPROFILE%/.OrangeAI。
 fn data_dir() -> Option<PathBuf> {
     if let Some(root) = std::env::var_os("APP_ROOT") {
         return Some(PathBuf::from(root));
     }
     #[cfg(windows)]
     {
-        let d_drive = PathBuf::from("D:/OrangeAI");
+        let d_drive = PathBuf::from("D:/.OrangeAI");
         if Path::new("D:\\").exists() {
             return Some(d_drive);
         }
-        std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("OrangeAI"))
+        std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(".OrangeAI"))
     }
     #[cfg(not(windows))]
     {
-        std::env::var_os("HOME").map(|home| PathBuf::from(home).join("OrangeAI"))
+        std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".OrangeAI"))
     }
 }
 
@@ -317,7 +317,7 @@ fn start_server_locked(handle: &AppHandle, state: &ShellState, request: u64) {
     log(&format!("选定监听端口 {port}"));
 
     let bun = bun_binary().unwrap_or_else(|| PathBuf::from("bun"));
-    let app_root = data_dir().unwrap_or_else(|| PathBuf::from("/tmp/OrangeAI"));
+    let app_root = data_dir().unwrap_or_else(|| PathBuf::from("/tmp/.OrangeAI"));
     // 首次启动：出厂配置模板复制到 <应用根>/.config/opencode（opencode 官方 ~），不覆盖已有。
     let config_dir = app_root.join(".config/opencode");
     if !config_dir.join("opencode.json").exists() {
@@ -693,7 +693,7 @@ fn run_tray_helper() {
 /// 单实例锁：持有数据目录下的 shell.lock 独占锁，已有实例在时新实例直接退出。
 /// 避免多个壳并发解压 runtime.tar（会互相冲突导致解压失败、依赖不全）和推送冲突的托盘状态。
 fn acquire_single_instance_lock() -> std::io::Result<std::fs::File> {
-    let dir = data_dir().unwrap_or_else(|| PathBuf::from("/tmp/OrangeAI"));
+    let dir = data_dir().unwrap_or_else(|| PathBuf::from("/tmp/.OrangeAI"));
     fs::create_dir_all(&dir)?;
     let file = OpenOptions::new().create(true).write(true).open(dir.join("shell.lock"))?;
     file.try_lock_exclusive()?;

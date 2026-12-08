@@ -10,7 +10,7 @@ set -euo pipefail
 say() { printf '\033[1;33m[橙子AI]\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31m[橙子AI]\033[0m %s\n' "$*" >&2; exit 1; }
 
-[[ "$(uname -s)" == "Darwin" ]] || fail "这个脚本只支持 macOS。Windows 请在「设置 → 应用」中卸载，并手动删除 D:/OrangeAI（无 D 盘时为 %USERPROFILE%/OrangeAI）。"
+[[ "$(uname -s)" == "Darwin" ]] || fail "这个脚本只支持 macOS。Windows 请在「设置 → 应用」中卸载，并手动删除 D:/.OrangeAI（无 D 盘时为 %USERPROFILE%/.OrangeAI）。"
 
 ASSUME_YES=0
 DRY_RUN=0
@@ -28,7 +28,7 @@ app_candidates=(
   "/Applications/$APP_NAME.app"
   "$HOME/Applications/$APP_NAME.app"
 )
-data_dir="${APP_ROOT:-$HOME/OrangeAI}"
+data_dir="${APP_ROOT:-$HOME/.OrangeAI}"
 projects_dir="$HOME/Documents/橙子AI"
 
 # 收集实际存在的目标

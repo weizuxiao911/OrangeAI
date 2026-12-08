@@ -157,11 +157,11 @@ bun run contract:check
 
 | 根 | 变量 | 含义 | 源码启动 | 打包运行 |
 | --- | --- | --- | --- | --- |
-| 应用根 | —（父级） | 所有数据的父目录，不污染项目源码 | `<项目根>/.OrangeAI/`（gitignore） | `~/OrangeAI/` |
+| 应用根 | —（父级） | 所有数据的父目录，不污染项目源码 | `<项目根>/.OrangeAI/`（gitignore） | `~/.OrangeAI/` |
 | 运行时根 | `RUNTIME_DIR` | 对齐 OpenCode 官方 `~` 的设定 | `<项目根>/.OrangeAI/runtime/.config/opencode` | `<应用根>/runtime/.config/opencode` |
 | 用户数据根 | `DATA_DIR` | 用户运行时数据 | `<项目根>/.OrangeAI/data` | `<应用根>/data` |
 
-**应用根默认值**（打包运行）：macOS / Linux = `~/OrangeAI/`；Windows = `D:/OrangeAI/`（无 D 盘回退 `%USERPROFILE%/OrangeAI`）。源码启动不污染项目源码，用 `<项目根>/.OrangeAI/`（gitignore）。应用根可由 `APP_ROOT` 环境变量整体覆盖——desktop 壳、安装/卸载脚本、Dockerfile 都读取它；`D:/OrangeAI` 的盘符检测与回退逻辑在 desktop 壳与 `install.ps1` 中实现。
+**应用根默认值**（打包运行）：macOS / Linux = `~/.OrangeAI/`；Windows = `D:/.OrangeAI/`（无 D 盘回退 `%USERPROFILE%/.OrangeAI`）。源码启动不污染项目源码，用 `<项目根>/.OrangeAI/`（gitignore）。应用根可由 `APP_ROOT` 环境变量整体覆盖——desktop 壳、安装/卸载脚本、Dockerfile 都读取它；`D:/.OrangeAI` 的盘符检测与回退逻辑在 desktop 壳与 `install.ps1` 中实现。
 
 `DATA_DIR`、`RUNTIME_DIR`、`WEB_APP`、`PROTOTYPE_DIR` 这四条路径全部由 launcher（desktop 壳 / `scripts/dev-restart.sh` / Dockerfile）注入完整绝对路径，server 代码只读、不按自身位置相对推导、不自己判断平台。其余（PORT / DATABASE / LOG_LEVEL 等）是 server 运行时参数，有默认值、打包可覆盖。
 

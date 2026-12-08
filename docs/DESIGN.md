@@ -141,7 +141,7 @@ Windows 当前不提供桌面壳，走源码安装脚本 `scripts/install.ps1`�
 
 ## 6. 存储
 
-源码启动应用根为 `<项目根>/.OrangeAI/`（gitignore，不污染项目源码）；打包后 macOS / Linux 为 `~/OrangeAI/`、Windows 为 `D:/OrangeAI/`（无 D 盘回退 `%USERPROFILE%/OrangeAI`）。应用根可由 `APP_ROOT` 环境变量整体覆盖（desktop 壳 / 安装脚本 / Dockerfile 均读取）。应用根下分 runtime（对齐 OpenCode 官方 `~`）与 data（用户数据）两棵树：
+源码启动应用根为 `<项目根>/.OrangeAI/`（gitignore，不污染项目源码）；打包后 macOS / Linux 为 `~/.OrangeAI/`、Windows 为 `D:/.OrangeAI/`（无 D 盘回退 `%USERPROFILE%/.OrangeAI`）。应用根可由 `APP_ROOT` 环境变量整体覆盖（desktop 壳 / 安装脚本 / Dockerfile 均读取）。应用根下分 runtime（对齐 OpenCode 官方 `~`）与 data（用户数据）两棵树：
 
 ```text
 <应用根>/

@@ -77,7 +77,7 @@ cat > "$MACOS/橙子AI" <<'LAUNCHER'
 set -e
 APP="$(cd "$(dirname "$0")/../.." && pwd)"
 RES="$APP/Contents/Resources"
-DATA="${APP_ROOT:-$HOME/OrangeAI}"
+DATA="${APP_ROOT:-$HOME/.OrangeAI}"
 LOG="$DATA/app.log"
 APP_ROOT="$DATA"
 DATA_ROOT="$APP_ROOT/data"

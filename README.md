@@ -58,12 +58,12 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 脚本会：
 
 1. 检测并安装 [Bun](https://bun.sh)（缺失时）
-2. 下载最新源码包到 `D:/OrangeAI\app`
+2. 下载最新源码包到 `D:/.OrangeAI\app`
 3. `bun install` 并构建 webapp
 4. 生成开始菜单快捷方式「橙子AI」
 5. 启动本地服务并打开 <http://127.0.0.1:34096>
 
-要求：Windows 10/11，PowerShell 5.1+。数据在 `D:/OrangeAI\data`，项目默认在 `文档\橙子AI\workspaces`。安装脚本按 `windows-<arch>-v*` tag 解析该平台最新版本，不依赖 GitHub 全仓库唯一的 Latest 标签。
+要求：Windows 10/11，PowerShell 5.1+。数据在 `D:/.OrangeAI\data`，项目默认在 `文档\橙子AI\workspaces`。安装脚本按 `windows-<arch>-v*` tag 解析该平台最新版本，不依赖 GitHub 全仓库唯一的 Latest 标签。
 
 > Windows 版目前是「本地服务 + 浏览器」形态，没有托盘壳。关闭命令窗口即停止服务。
 
@@ -122,7 +122,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
     tasks/                       定时任务会话
 ```
 
-应用根位置：macOS / Linux 为 `~/OrangeAI/`，Windows 为 `D:/OrangeAI/`（无 D 盘时回退 `%USERPROFILE%/OrangeAI`）。可用环境变量 `APP_ROOT` 整体覆盖（桌面壳、安装脚本、Dockerfile 均读取）。项目默认在数据根的 `workspaces/` 下，也可在「项目 → 管理」里挂载任意目录。
+应用根位置：macOS / Linux 为 `~/.OrangeAI/`，Windows 为 `D:/.OrangeAI/`（无 D 盘时回退 `%USERPROFILE%/.OrangeAI`）。可用环境变量 `APP_ROOT` 整体覆盖（桌面壳、安装脚本、Dockerfile 均读取）。项目默认在数据根的 `workspaces/` 下，也可在「项目 → 管理」里挂载任意目录。
 
 - 服务只绑定 `127.0.0.1`，默认没有边缘鉴权；不要直接暴露到公网。
 - 模型请求发往你配置的服务商，其余数据不出本机。

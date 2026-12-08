@@ -13,7 +13,7 @@ Tauri 托盘应用：常驻 macOS 菜单栏，拉起并守护内置 bun server�
 
 **端口自动探测**：从 `34096` 起尝试 bind，选第一个空闲端口（最多顺延 100 个），经 `PORT` 传给 server。客户机若占用了 34096 会自动用 34097 等。托盘菜单的状态项会显示实际端口（如 `server：运行中 :34097`），「打开工作台」也用该端口。
 
-**为什么用 runtime.tar**：bun 的 `node_modules` 是「`.bun/` 实体 + 符号链接」布局，而 Tauri 复制 bundle resources 时会破坏符号链接，导致 server 启动即报 `Cannot find package`。因此把整个 runtime 打成 `runtime.tar`（tar 保留符号链接），Tauri 只复制这一个归档文件；壳首次启动时解压到 `~/OrangeAI/runtime/`（可由 APP_ROOT 覆盖），用其中的 bun 启动 server。客户机无需安装 node/bun。
+**为什么用 runtime.tar**：bun 的 `node_modules` 是「`.bun/` 实体 + 符号链接」布局，而 Tauri 复制 bundle resources 时会破坏符号链接，导致 server 启动即报 `Cannot find package`。因此把整个 runtime 打成 `runtime.tar`（tar 保留符号链接），Tauri 只复制这一个归档文件；壳首次启动时解压到 `~/.OrangeAI/runtime/`（可由 APP_ROOT 覆盖），用其中的 bun 启动 server。客户机无需安装 node/bun。
 
 **双击行为**：server 首次就绪时自动用系统浏览器打开工作台（只弹一次；后续 server 重启不再弹）。
 
@@ -29,7 +29,7 @@ Tauri 托盘应用：常驻 macOS 菜单栏，拉起并守护内置 bun server�
 
 macOS 26 会把 **`.app` 主可执行文件**创建的状态栏项判定为不显示（AX 坐标落到屏幕外）。所以托盘由「同一份二进制 + `--tray-helper`」的独立进程创建：
 
-- 主进程把当前二进制复制到 `~/OrangeAI/bin/OrangeAI-tray` 再拉起（必须在 `.app` 之外）；
+- 主进程把当前二进制复制到 `~/.OrangeAI/bin/OrangeAI-tray` 再拉起（必须在 `.app` 之外）；
 - helper 只画托盘和菜单，点击事件打到 stdout（一行一条 JSON），状态从 stdin 读；
 - 主进程解析事件并执行菜单动作。
 
@@ -64,7 +64,7 @@ bash scripts/build-desktop.sh
 
 ## 数据目录
 
-`~/OrangeAI/`（可由 APP_ROOT 覆盖；与单进程版 launcher 一致）：
+`~/.OrangeAI/`（可由 APP_ROOT 覆盖；与单进程版 launcher 一致）：
 
 - `runtime/.config/opencode/` 应用配置（对齐 OpenCode 官方 ~）（首次从 bundle 的 `runtime/.config/opencode/` 复制；之后每次启动同步内置 `plugins/ui-commands`、`lib`、内置 `skills`，用户自建技能/插件保留）
 - `logs/server.log` server 日志（托盘「打开日志」）
