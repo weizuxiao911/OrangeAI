@@ -142,7 +142,7 @@ const ARCHIVE_MAX_ENTRIES = 5000
 const HEX_PREVIEW_BYTES = 4096
 const LIST_WIDTH_KEY = "OrangeAI.file-workbench.list-width"
 const LIST_WIDTH_MIN = 180
-const LIST_WIDTH_DEFAULT = 225
+const LIST_WIDTH_DEFAULT = 268
 
 const megabytes = (bytes: number): string => `${Math.round(bytes / 1024 / 1024)}MB`
 

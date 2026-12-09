@@ -97,13 +97,13 @@ const requirePath = (raw: string | undefined, name: string): string => {
 export const absolutePath = (path: string): string => (isAbsolute(path) ? path : resolve(path))
 
 export const loadConfig = async (env: NodeJS.ProcessEnv = process.env): Promise<AppConfig> => {
-  // 应用根由 launcher 注入，等价于 OpenCode 官方 ~；所有子目录在其下按官方布局平级展开。
+  // 应用根由 launcher 注入；OpenCode 的配置与数据通过 OPENCODE_CONFIG_DIR / XDG_* 落在其下。
   const appRoot = requirePath(env.APP_ROOT, "APP_ROOT")
   const configDir = join(appRoot, ".config", "opencode")
   const hostname = env.HOST?.trim() || "127.0.0.1"
   const port = parsePort(env.PORT)
   const databasePath = resolveDatabasePath(env.DATABASE?.trim(), appRoot)
-  // 官方 ~/.local/share/opencode/global-credentials.json，~ = appRoot。
+  // OpenCode 凭据文件：XDG_DATA_HOME = <appRoot>/.local/share 时的官方路径。
   const credentialStatePath = join(
     appRoot,
     ".local",

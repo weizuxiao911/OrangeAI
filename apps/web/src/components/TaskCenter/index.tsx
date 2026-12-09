@@ -9,10 +9,18 @@ import {
 } from "../../services/automation"
 import "./TaskCenter.css"
 
+interface ProjectLabel {
+  readonly id: string
+  readonly canonical: string
+  readonly name?: string | undefined
+}
+
 export interface TaskCenterProps {
+  /** 限定到某个项目目录；不传时列出所有项目的定时任务。 */
   readonly directory?: string | undefined
   readonly onToast: (message: string) => void
   readonly onOpenRun: (task: AutomationInfo) => void
+  readonly onOpenTask?: ((task: AutomationInfo) => void) | undefined
 }
 
 const errorText = (cause: unknown): string =>
@@ -20,6 +28,7 @@ const errorText = (cause: unknown): string =>
 
 export const TaskCenter = (props: TaskCenterProps) => {
   const [tasks, setTasks] = createSignal<readonly AutomationInfo[]>([])
+  const [projects, setProjects] = createSignal<readonly ProjectLabel[]>([])
   const [loading, setLoading] = createSignal(true)
   const [error, setError] = createSignal("")
   const [selected, setSelected] = createSignal<AutomationInfo | null>(null)
@@ -28,17 +37,14 @@ export const TaskCenter = (props: TaskCenterProps) => {
   let timer: number | undefined
   let inFlightDirectory: string | undefined
 
+  const directoryKey = (directory: string | undefined): string => directory ?? "__all__"
+
   const refresh = async (): Promise<void> => {
     const directory = props.directory
-    if (!directory) {
-      setTasks([])
-      setLoading(false)
-      return
-    }
-    if (inFlightDirectory === directory) return
-    inFlightDirectory = directory
+    if (inFlightDirectory === directoryKey(directory)) return
+    inFlightDirectory = directoryKey(directory)
     try {
-      const list = await api.automations({ directory })
+      const list = await api.automations(directory === undefined ? undefined : { directory })
       if (props.directory !== directory) return
       setTasks(
         [...list].sort((left, right) => {
@@ -53,7 +59,7 @@ export const TaskCenter = (props: TaskCenterProps) => {
     } catch (cause) {
       if (props.directory === directory) setError(errorText(cause))
     } finally {
-      if (inFlightDirectory === directory) inFlightDirectory = undefined
+      if (inFlightDirectory === directoryKey(directory)) inFlightDirectory = undefined
       setLoading(false)
     }
   }
@@ -65,7 +71,17 @@ export const TaskCenter = (props: TaskCenterProps) => {
     void refresh()
   })
 
+  const projectNameOf = (task: AutomationInfo): string => {
+    const byID = projects().find((item) => item.id === task.projectID)
+    const byDirectory = projects().find((item) => item.canonical === task.directory)
+    const project = byID ?? byDirectory
+    if (project?.name) return project.name
+    const segments = task.directory.split(/[\\/]/).filter(Boolean)
+    return project?.canonical.split(/[\\/]/).filter(Boolean).pop() ?? segments.pop() ?? "其他项目"
+  }
+
   onMount(() => {
+    void api.projects().then(setProjects).catch(() => undefined)
     // Task state changes are minute-level; polling four times a second while
     // the tab is hidden only burns battery.
     timer = window.setInterval(() => {
@@ -125,6 +141,9 @@ export const TaskCenter = (props: TaskCenterProps) => {
       </header>
       <div class="task-card__schedule">{triggerLabel(task.trigger, task.tz)}</div>
       <div class="task-card__meta">
+        <span class="task-card__project" title={task.directory}>
+          {projectNameOf(task)}
+        </span>
         <span>下次：{formatAutomationTime(task.nextDueAt, task.tz)}</span>
         <span>最近：{outcomeLabel(task.lastOutcome)}</span>
       </div>
@@ -192,6 +211,15 @@ export const TaskCenter = (props: TaskCenterProps) => {
             运行结果
           </button>
         </Show>
+        <Show when={props.onOpenTask !== undefined && task.sessionID !== undefined}>
+          <button
+            type="button"
+            class="task-card__action"
+            onClick={() => props.onOpenTask?.(task)}
+          >
+            打开任务
+          </button>
+        </Show>
         <span class="task-card__spacer" />
         <span class="task-card__runs">{task.runCount} 次</span>
       </footer>
@@ -218,7 +246,9 @@ export const TaskCenter = (props: TaskCenterProps) => {
                 刷新
               </button>
             </header>
-            <p class="task-center__hint">任务在工作目录里运行，运行结果回到任务会话。</p>
+            <p class="task-center__hint">
+              这里列出所有项目的定时任务，运行结果回到各自的项目会话。
+            </p>
 
               <Show when={!loading()} fallback={<div class="task-center__state">正在加载任务…</div>}>
                 <Show when={!error()} fallback={<div class="task-center__state task-center__state--error">{error()}</div>}>
@@ -258,6 +288,9 @@ export const TaskCenter = (props: TaskCenterProps) => {
               </div>
             </div>
             <div class="task-detail__stats">
+              <span class="task-card__project" title={task().directory}>
+                项目：{projectNameOf(task())}
+              </span>
               <span>下次：{formatAutomationTime(task().nextDueAt, task().tz)}</span>
               <span>最近：{outcomeLabel(task().lastOutcome)}</span>
               <span>已运行：{task().runCount} 次</span>
@@ -273,6 +306,15 @@ export const TaskCenter = (props: TaskCenterProps) => {
                 : task().lastOutput?.trim() || "还没有运行输出"}</pre>
             </div>
             <div class="task-detail__actions">
+              <Show when={props.onOpenTask !== undefined && task().sessionID !== undefined}>
+                <button
+                  type="button"
+                  class="task-detail__action"
+                  onClick={() => props.onOpenTask?.(task())}
+                >
+                  打开任务会话
+                </button>
+              </Show>
               <Show when={task().runCount > 0 && task().action.to?.subagent !== undefined}>
                 <button
                   type="button"

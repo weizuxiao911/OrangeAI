@@ -276,7 +276,6 @@ export const Workbench = (props: WorkbenchProps) => {
           }
         >
           <TaskCenter
-            directory={props.directory}
             onToast={props.onToast}
             onOpenRun={props.onOpenRun}
           />

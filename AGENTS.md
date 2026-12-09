@@ -49,7 +49,7 @@
 8. **默认端口 34096**：修改端口需要用户确认。
 9. **通信边界**：HTTP/SSE + 官方插件 RPC 是主通道；唯一例外是官方 `pty.connect` 的终端 WebSocket（仅承载 PTY 字节流）。不得自行加 Unix socket、stdio RPC、Electron IPC 或自定义 WebSocket RPC。
 10. **职责边界**：server 只提供稳定原子能力，不新增 `/api/ui/*` 等 UI/业务语义接口；面板、侧栏、编排等预设属于 webapp 域。OpenCode 缺失的通用能力只补充文件、运行时等无业务语义的原子 API。
-11. **业务规则不进 server**：项目必须是 git 仓库、默认项目、项目挂载/移除、会话归属等规则由 webapp 组合原子能力实现。需要执行命令时使用 OpenCode 提供的 shell / pty operation，不在 server 新增 `vcs`、`project` 等业务端点。
+11. **业务规则不进 server**：默认项目、项目挂载/移除、会话归属等规则由 webapp 组合原子能力实现；项目目录不要求必须是 git 仓库，也不自动执行 `git init`。需要执行命令时使用 OpenCode 提供的 shell / pty operation，不在 server 新增 `vcs`、`project` 等业务端点。
 
 ## 4. 代码风格
 

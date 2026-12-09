@@ -9,7 +9,7 @@
 
 const SESSION_PATH = /^\/(ses_[^/]+)\/?$/
 const CONFIG_PATH = /^\/config(?:\/(experts|skills|plugins|connectors))?\/?$/
-const TASKS_PATH = /^\/tasks\/?$/
+const TASKS_PATH = /^\/tasks(?:\/(ses_[^/]+))?\/?$/
 // 视频创作是独立路由页：/video 列表，/video/<sessionId> 剪辑器。
 const VIDEO_PATH = /^\/video(?:\/(ses_[^/]+))?\/?$/
 const DASHBOARD_PATH = "/dashboard"
@@ -80,8 +80,12 @@ export const configSectionFromLocation = (): ConfigSection | undefined => {
 /** Whether the current URL is the config workspace route. */
 export const isConfigRoute = (): boolean => configSectionFromLocation() !== undefined
 
-/** Whether the current URL is the scheduled-tasks route. */
+/** Whether the current URL is the scheduled-tasks route (list or session). */
 export const isTasksRoute = (): boolean => TASKS_PATH.test(window.location.pathname)
+
+/** Session id encoded in `/tasks/<sessionId>`. */
+export const taskSessionFromLocation = (): string | undefined =>
+  TASKS_PATH.exec(window.location.pathname)?.[1]
 
 export interface VideoLocation {
   /** 命中 /video 路由 */
@@ -109,12 +113,16 @@ export const writeVideoURL = (sessionID: string | undefined, mode: "push" | "rep
   else window.history.pushState(state, "", path)
 }
 
-/** Navigate to the scheduled-tasks page. */
-export const writeTasksURL = (mode: "push" | "replace" = "push"): void => {
-  if (window.location.pathname === "/tasks") return
-  const state = { OrangeAITasks: true }
-  if (mode === "replace") window.history.replaceState(state, "", "/tasks")
-  else window.history.pushState(state, "", "/tasks")
+/** Navigate to the scheduled-tasks list or one task session. */
+export const writeTasksURL = (
+  sessionID: string | undefined,
+  mode: "push" | "replace" = "push",
+): void => {
+  const path = sessionID === undefined ? "/tasks" : `/tasks/${encodeURIComponent(sessionID)}`
+  if (window.location.pathname === path) return
+  const state = { OrangeAITasks: sessionID ?? null }
+  if (mode === "replace") window.history.replaceState(state, "", path)
+  else window.history.pushState(state, "", path)
 }
 
 /** Read the session id encoded in the current pathname, if any. */

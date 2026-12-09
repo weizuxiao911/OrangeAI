@@ -7,6 +7,17 @@
 
 目录与运行时结构重构，版本升至 0.3.0（已提交推送到 dev，尚未打 tag / 发布）。门禁与启动验收见文末。
 
+> 原地重建：本轮修改后按同一版本号 0.3.0 重新打包 dmg 替换本机桌面端，未递增版本号；0.3.0 尚未打 tag、未发布到 GitHub Releases。
+
+- 定时任务改为跨项目任务总览：侧栏进入的主区域直接列出所有项目的定时任务（官方 `experimental.automation.list` 不带 `directory`），卡片标注所属项目、支持打开任务会话；顶栏标题与工具条与新会话一致，右侧工作台在任务页隐藏。移除固定 `tasks/` 目录假设。
+- 新增出厂「任务管理」主代理（`.config/opencode/agents/任务管理.md`），用 `automation` 工具创建/查询/暂停/恢复/删除定时任务；此前任务页选中了不存在的代理 id，导致发消息无法进入任务管理流程。
+- dashboard / tasks / video 统一为同一套对话交互（顶栏、输入区、空态布局），仅默认专家不同；空消息改为按 URL 读取 `apps/web/public/presets/{dashboard,tasks,video}.mdx`，在消息面板水平垂直居中并与输入框左右对齐。
+- 三页输入后会话路由与右侧面板分开：`/{sessionID}` + 工作目录/内容区、`/tasks/{sessionID}` + 定时任务卡片、`/video/{sessionID}` + 视频编辑器；刷新与前进后退可恢复对应页面。
+- 出厂全局契约新增 question 交互硬约束：需要拍板/澄清时必须用 question，标题与正文自包含因果，选项写明选后影响；只写入出厂模板，不同步当前运行时。
+- dashboard 规则：未选项目发消息时，在 `paths.projects` 下按 `YYYYMMddHHmm` 建子目录作为会话工作目录（重名追加 `-2`），并自动选中持久化；顶栏工作区按钮在无显式项目/会话目录时 toast「请选择项目」；空态 mdx 改为欢迎语 + 三张引导卡片，点击填充输入框不自动发送。
+- 环境变量：HOME 保持真实用户家目录，不再设 HOME 与 XDG_CONFIG_HOME；OPENCODE_CONFIG_DIR、XDG_DATA_HOME/STATE_HOME/CACHE_HOME、TMPDIR 指向 APP_ROOT 下官方路径，符合 AGENTS.md 存储边界契约。
+- 移除创建项目时的自动 `git init` 与空提交：项目目录不再要求必须是 git 仓库，由 OpenCode 直接按目录解析项目；同步更新 AGENTS.md、`docs/PRODUCT-DIRECTION.md`、`docs/DESIGN.md` 对应约定。
+
 - 目录：`packages/` → `apps/`（`server` / `web` / `desktop`），`apps/webapp` → `apps/web`，`server` 源码移入 `apps/server`；根 `scripts/` 只维护跨项目编排，各 `apps/*/scripts/` 维护服务专属脚本；删除 `.github`（当前不要 CI）。
 - 应用根统一为 `APP_ROOT` 单一变量（删除 `DATA_DIR` / `RUNTIME_DIR` / `CHENGZI_*`）：源码期默认 `<仓库>/.OrangeAI/`（gitignore），打包期 macOS / Linux 为 `~/.OrangeAI/`、Windows 为 `D:/.OrangeAI/`（无 D 盘回退 `%USERPROFILE%/.OrangeAI`）。appRoot 即 OpenCode 官方 `~`，其下按官方布局派生 `.config/opencode`、`.local/share|state/opencode`、`.cache/opencode`、`tmp/opencode`，server 只认 launcher 注入的绝对路径、不按自身位置推导。
 - 命名统一 OrangeAI：包名 `@OrangeAI/*`、crate `OrangeAI-tray`、bundle id `ai.orangeai.desktop`、日志前缀、service 名、前端 localStorage key / 事件名、落地页文案。运行时参数改为 PORT / DATABASE / LOG_LEVEL / HOST / CORS_ORIGINS / EVENTS_PERSIST / REUSE_GLOBAL_CREDENTIALS / MAX_BODY_BYTES；资产类 `ORANGEAI_ASSETS_*` / `ORANGEAI_TTS_HOME`。代价：旧 localStorage 数据不再读取。

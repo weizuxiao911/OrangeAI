@@ -11,7 +11,7 @@ import type {
 } from "@opencode/client"
 import { ApiError, api, setApiDirectory, subscribeEvents, type PromptInboxUser, type ServerEvent } from "../../services/api"
 import { clearAttachments, loadAttachments, saveAttachments } from "../../services/attachmentStore"
-import { loadPresetForPath } from "../../services/confPreset"
+import { loadPresetDoc, presetKeyForPath, type PresetKey } from "../../services/presetDoc"
 import { Chat, openImagePreview } from "./Chat"
 import { OrangeMascot } from "./OrangeMascot"
 import { Mdx } from "./Mdx"
@@ -30,7 +30,6 @@ import { SessionViewSwitcher } from "../SessionViewSwitcher"
 import { Workbench } from "../Workbench"
 import { ConfigPanel } from "../ConfigCenter/ConfigPanel"
 import { ConfigWelcome } from "../ConfigCenter/ConfigWelcome"
-import { TaskWelcome } from "../TaskCenter/TaskWelcome"
 import { UpdateModal } from "../UpdateModal"
 import { Welcome } from "../Welcome"
 import { PanelHost } from "../PanelHost"
@@ -39,7 +38,6 @@ import { ProjectManager } from "../ProjectManager"
 import { applyStreamEvent } from "../../services/stream"
 import { notifyFilesChanged } from "../../services/fileEvents"
 import { loadRuntimeInfo } from "../../services/runtimeInfo"
-import { loadTaskCenterPreset, type TaskCenterPreset } from "../../services/taskCenter"
 import { checkForUpdate, fetchCurrentVersion, type UpdateInfo } from "../../services/update"
 import type { AutomationInfo } from "../../services/automation"
 import {
@@ -69,6 +67,7 @@ import {
   workbenchFromLocation,
   writeConfigURL,
   writeSessionURL,
+  taskSessionFromLocation,
   writeTasksURL,
   writeWorkbenchHash,
   writeWorkbenchState,
@@ -88,9 +87,8 @@ const CONFIG_TITLE: Record<ConfigSection, string> = {
 
 const isConfigSection = (panel: string): panel is ConfigSection =>
   panel === "experts" || panel === "skills" || panel === "plugins" || panel === "connectors"
-/** 产品预设面板：固定目录 + 固定专家，不允许改目录/专家。 */
-const isPresetPanel = (panel: string): boolean =>
-  panel === "tasks" || isConfigSection(panel)
+/** 配置面板：目录与专家由配置入口固定，不允许在输入框里改。 */
+const isPresetPanel = (panel: string): boolean => isConfigSection(panel)
 
 const CONFIG_SECTION_LABEL: Record<ConfigSection, string> = {
   experts: "专家",
@@ -574,9 +572,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const [allSessions, setAllSessions] = createSignal<readonly SessionInfo[]>([])
   // 归属规则：config / tasks 目录下的会话只在各自入口可见，不进「最近」。
   const [configRoot, setConfigRoot] = createSignal<string | null>(null)
-  const [tasksRoot, setTasksRoot] = createSignal<string | null>(null)
   const [sessionsLoading, setSessionsLoading] = createSignal(false)
-  const [taskPreset, setTaskPreset] = createSignal<TaskCenterPreset | null>(null)
   const [configPanelOpen, setConfigPanelOpen] = createSignal(false)
   const [appVersion, setAppVersion] = createSignal("…")
   const [updateInfo, setUpdateInfo] = createSignal<UpdateInfo | null>(null)
@@ -660,59 +656,6 @@ export const Chatbot = (props: ChatbotProps) => {
   const [commandIndex, setCommandIndex] = createSignal(0)
   const [commandDismissed, setCommandDismissed] = createSignal(false)
   const [modelsInitialView, setModelsInitialView] = createSignal<"models" | "manage">("models")
-  const ensureGitRepository = async (directory: string): Promise<void> => {
-    // OpenCode derives a project id from the git remote or the root commit.
-    // A directory that is merely inside another repo (or a fresh `git init`
-    // with no commit) resolves to the parent/global project and never shows up
-    // as its own sidebar entry. Make the target its own repo with a commit.
-    // The shell backend uses the OS default shell (bash on macOS/Linux,
-    // PowerShell on Windows), so the init script must match the platform —
-    // otherwise bash syntax becomes a PowerShell ParserError.
-    const { platform } = await loadRuntimeInfo()
-    const isWindows = platform === "windows"
-    const script = isWindows
-      ? [
-          // Avoid $ErrorActionPreference='Stop': git writes to stderr on a
-          // failed rev-parse (normal for a non-repo dir), which PowerShell
-          // would treat as a terminating error. Rely on $LASTEXITCODE instead.
-          "$top = & git rev-parse --show-toplevel 2>$null",
-          'if ($LASTEXITCODE -ne 0) { $top = "" }',
-          "$here = (Get-Location).Path",
-          'if ($top -ne $here) { & git init | Out-Null; if ($LASTEXITCODE -ne 0) { exit 1 } }',
-          "& git rev-parse HEAD 2>$null | Out-Null",
-          "if ($LASTEXITCODE -ne 0) {",
-          '  & git -c user.name="橙子AI" -c user.email="orangeai@local" -c commit.gpgsign=false commit --allow-empty -m "chore: initialize workspace $(Get-Date -Format o)" | Out-Null',
-          "  if ($LASTEXITCODE -ne 0) { exit 1 }",
-          "}",
-          "Write-Output git-ok",
-        ].join("\n")
-      : [
-          'top="$(git rev-parse --show-toplevel 2>/dev/null || true)"',
-          'here="$(pwd -P)"',
-          'if [ "$top" != "$here" ]; then git init >/dev/null 2>&1 || exit 1; fi',
-          'if ! git rev-parse HEAD >/dev/null 2>&1; then',
-          '  git -c user.name="橙子AI" -c user.email="orangeai@local" -c commit.gpgsign=false commit --allow-empty -m "chore: initialize workspace $here $(date +%s) $$" >/dev/null 2>&1 || exit 1',
-          'fi',
-          "echo git-ok",
-        ].join("\n")
-    const shell = await api.createShell(script, directory)
-    let info = shell
-    const deadline = Date.now() + 15_000
-    while (info.status === "running" && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      info = await api.shellInfo(shell.id)
-    }
-    let output = ""
-    try {
-      output = (await api.shellOutput(shell.id)).output
-    } catch {
-      // The shell may have exited before output is readable.
-    }
-    await api.removeShell(shell.id).catch(() => undefined)
-    if (info.status !== "exited" || info.exit !== 0) {
-      throw new Error(output.trim() || "无法初始化 git 仓库")
-    }
-  }
   const sidebarMedia = window.matchMedia("(max-width: 767px)")
   const initialWorkbenchOpen = workbenchFromLocation()
   const [sidebarOpen, setSidebarOpen] = createSignal(!sidebarMedia.matches && !initialWorkbenchOpen)
@@ -817,6 +760,11 @@ export const Chatbot = (props: ChatbotProps) => {
       setWorkbenchOpen(false)
       writeWorkbenchHash(false)
       setSidebarOpen(sidebarBeforeWorkbench)
+      return
+    }
+    // 没有显式项目或会话目录时没有工作区根，不用 paths.projects 兜底。
+    if (currentWorkDirectory() === undefined) {
+      toast("请选择项目")
       return
     }
     sidebarBeforeWorkbench = sidebarOpen()
@@ -974,12 +922,15 @@ export const Chatbot = (props: ChatbotProps) => {
     refresh: (target) => refreshForAgent(target),
     refreshWorkspace: () => setWorkspaceRefreshNonce((value) => value + 1),
   }
-  // 按浏览器 pathname 从 conf/metadata.json 查清单加载 MDX；只在 chatbot 空态显示。
-  // 清单/文件缺失静默放行（loadPresetForPath 返回 null）。
-  const [urlPresetMdx, setUrlPresetMdx] = createSignal<string | null>(null)
-  void loadPresetForPath(window.location.pathname)
-    .then(setUrlPresetMdx)
-    .catch(() => setUrlPresetMdx(null))
+  // 空态 MDX 按当前页面从 public/presets 读取；dashboard / tasks / video 共用面板布局。
+  const currentPresetKey = (): PresetKey =>
+    isVideoRoute() ? "video" : activePanel() === "tasks" ? "tasks" : presetKeyForPath(window.location.pathname)
+  const [presetMdx, setPresetMdx] = createSignal<string | null>(null)
+  createEffect(() => {
+    const key = currentPresetKey()
+    setPresetMdx(null)
+    void loadPresetDoc(key).then(setPresetMdx).catch(() => setPresetMdx(null))
+  })
 
   const emptyContent = createMemo(() => {
     const empty = props.empty
@@ -1596,11 +1547,11 @@ export const Chatbot = (props: ChatbotProps) => {
     return projects().find((project) => project.id === info.projectID)?.canonical
   }
 
-  /** 归属规则派生：最近列表排除 config / tasks 产品目录会话。 */
+  /** 归属规则派生：最近列表排除配置目录会话。 */
   const sessions = createMemo(() =>
     allSessions().filter((info) => {
       const directory = sessionDirectory(info)
-      return directory !== configRoot() && directory !== tasksRoot()
+      return directory !== configRoot()
     }),
   )
   /** 配置入口的历史数据源：只含配置目录会话。 */
@@ -1610,13 +1561,6 @@ export const Chatbot = (props: ChatbotProps) => {
       return root !== null && sessionDirectory(info) === root
     }),
   )
-  const tasksSessions = createMemo(() =>
-    allSessions().filter((info) => {
-      const root = tasksRoot()
-      return root !== null && sessionDirectory(info) === root
-    }),
-  )
-
   /**
    * 后台 shell 跑在会话回合之外，`session.status` 早已是 idle。
    * 页面刷新或 SSE 断线后，用服务端 shell 快照补齐“运行中”状态。
@@ -1634,6 +1578,16 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
+  /** 同一会话按所在页面写回不同路由：dashboard / tasks / video。 */
+  const writeSessionURLForRoute = (
+    sessionID: string | undefined,
+    mode: "push" | "replace" = "push",
+  ): void => {
+    if (isVideoRoute()) writeVideoURL(sessionID, mode)
+    else if (activePanel() === "tasks" || isTasksRoute()) writeTasksURL(sessionID, mode)
+    else writeSessionURL(sessionID, mode)
+  }
+
   const openSession = async (info: SessionInfo, options?: { readonly writeURL?: boolean }) => {
     const previousSessionID = session()?.id
     setConfigPanelOpen(false)
@@ -1648,7 +1602,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setProjectOpen(false)
     setVariantOpen(false)
     clearSessionUnread(info.id)
-    if (options?.writeURL !== false) writeSessionURL(info.id)
+    if (options?.writeURL !== false) writeSessionURLForRoute(info.id)
     if (info.parentID !== undefined) rememberChildSession(info.parentID, info.id)
     const directory = sessionDirectory(info)
     if (directory) {
@@ -1813,26 +1767,30 @@ export const Chatbot = (props: ChatbotProps) => {
 
   const TASK_AGENT: AgentChoice = { id: "任务管理", name: "任务管理", mode: "primary" }
 
-  /** 定时任务：固定 /tasks，进入「新任务」对话；已有任务面板由顶栏按钮展开。 */
+  /** 定时任务：进入跨项目任务总览，输入区沿用「任务管理」代理与当前项目目录。 */
   const openTaskCenter = (): void => {
     const agent = agents().find((item) => item.id === "任务管理") ?? TASK_AGENT
-    // 定时任务：预设任务管理专家 + tasks 目录，与「新对话」走同一套重置逻辑。
-    const root = tasksRoot()
-    if (root) {
-      startFreshChat({
-        panel: "tasks",
-        agent,
-        directory: root,
-        writeURL: () => writeTasksURL("replace"),
-      })
-      return
-    }
-    startFreshChat({ panel: "tasks", agent, writeURL: () => writeTasksURL("replace") })
+    startFreshChat({ panel: "tasks", agent, writeURL: () => writeTasksURL(undefined, "replace") })
   }
 
   const applyTaskPrompt = (prompt: string): void => {
     setDraft(prompt)
     queueMicrotask(() => composerInput?.focus())
+  }
+
+  /** 空态 MDX 用的引导卡片：点击只填充输入框，不自动发送。 */
+  interface PresetCardProps {
+    readonly title: string
+    readonly prompt: string
+    readonly children?: unknown
+  }
+  const presetComponents = {
+    PromptCard: (props: PresetCardProps) => (
+      <button type="button" class="preset-card" onClick={() => applyTaskPrompt(props.prompt)}>
+        <strong>{props.title}</strong>
+        <span>{props.children as JSX.Element}</span>
+      </button>
+    ),
   }
 
   const openTaskRun = async (task: AutomationInfo): Promise<void> => {
@@ -1843,6 +1801,7 @@ export const Chatbot = (props: ChatbotProps) => {
     const runID = `ses_${task.id}_${task.runCount}`
     try {
       const info = await api.sessionInfo(runID)
+      setActivePanel("chat")
       await openSession(info)
     } catch (error) {
       toast(friendlyError(error, "运行记录暂时不可用"))
@@ -1853,13 +1812,9 @@ export const Chatbot = (props: ChatbotProps) => {
     const directory = historyDirectory()
     // 数据源按历史面板的工作目录决定，不依赖当前 activePanel：
     // 删除当前配置会话会切回 chat，但历史面板仍应继续列出 config 目录会话。
-    const source =
-      directory !== undefined && directory === configRoot()
-        ? configSessions()
-        : directory !== undefined && directory === tasksRoot()
-          ? tasksSessions()
-          : sessions()
-    if (!directory) return source
+    // 没有明确工作目录就没有历史根，不返回跨项目的全部会话。
+    if (!directory) return []
+    const source = directory === configRoot() ? configSessions() : sessions()
     return source.filter((info) => sessionDirectory(info) === directory)
   })
 
@@ -1869,15 +1824,11 @@ export const Chatbot = (props: ChatbotProps) => {
     void refreshSessions()
   }
 
-  /** 配置入口的历史会话：按应用配置根目录筛选。 */
-  const openConfigHistory = async (): Promise<void> => {
-    const directory = configRoot() ?? currentWorkDirectory()
-    openHistory(directory ?? undefined)
-  }
-
-  /** 定时任务入口的历史会话：按 tasks 目录筛选。 */
-  const openTasksHistory = (): void => {
-    openHistory(tasksRoot() ?? currentWorkDirectory())
+  /** 历史会话必须有明确工作目录：不选项目、没有会话时没有「根」可看。 */
+  const openCurrentHistory = (): void => {
+    const directory = currentWorkDirectory()
+    if (directory === undefined) return
+    openHistory(directory)
   }
 
   /** 历史里打开配置会话时，保持 /config/* 路由，不跳到裸 session URL。 */
@@ -1888,10 +1839,6 @@ export const Chatbot = (props: ChatbotProps) => {
         ? (activePanel() as ConfigSection)
         : "experts"
       void openSession(info, { writeURL: false }).then(() => writeConfigURL(section))
-      return
-    }
-    if (directory !== undefined && tasksRoot() !== null && directory === tasksRoot()) {
-      void openSession(info, { writeURL: false }).then(() => writeTasksURL("replace"))
       return
     }
     void openSession(info)
@@ -2085,7 +2032,6 @@ export const Chatbot = (props: ChatbotProps) => {
   onMount(() => {
     restorePersistedSessionStatuses()
     void restoreAttachments(attachmentKey())
-    void loadTaskCenterPreset().then(setTaskPreset).catch(() => undefined)
     const bootMinTimer = window.setTimeout(() => setBootMinElapsed(true), 500)
     const bootDeadlineTimer = window.setTimeout(() => setBootForce(true), 2800)
     onCleanup(() => {
@@ -2106,7 +2052,6 @@ export const Chatbot = (props: ChatbotProps) => {
       .then((info) => {
         if (info.dataRoot !== null) setWorkspace(info.dataRoot)
         setConfigRoot(info.configRoot)
-        setTasksRoot(info.tasksRoot)
       })
       .catch(() => undefined)
       .finally(() => void refreshProjects())
@@ -2136,6 +2081,15 @@ export const Chatbot = (props: ChatbotProps) => {
         void enterConfig(section)
         return
       }
+      // /tasks/<sessionId> 深链：恢复任务页会话，保持 /tasks 路由。
+      const taskID = taskSessionFromLocation()
+      if (taskID !== undefined) {
+        setActivePanel("tasks")
+        setVideoSessionID(undefined)
+        const match = sessions().find((info) => info.id === taskID)
+        if (match && session()?.id !== taskID) void openSession(match, { writeURL: false })
+        return
+      }
       // Deep link / refresh: restore the session encoded in the URL once the
       // session list is available. `openSession` writes the canonical URL back.
       const target = sessionFromLocation()
@@ -2160,9 +2114,18 @@ export const Chatbot = (props: ChatbotProps) => {
         return
       }
       setVideoSessionID(undefined)
-      // /tasks is a workspace route, not a session.
+      // /tasks/<sessionId> 是任务页会话；/tasks 才是空的工作台入口。
       if (isTasksRoute()) {
-        openTaskCenter()
+        const taskID = taskSessionFromLocation()
+        if (taskID === undefined) {
+          openTaskCenter()
+          return
+        }
+        setActivePanel("tasks")
+        if (session()?.id !== taskID) {
+          const match = sessions().find((info) => info.id === taskID)
+          if (match) void openSession(match, { writeURL: false })
+        }
         return
       }
       // /config is a workspace route, not a session; keep the config section open.
@@ -2425,14 +2388,31 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
+  /** 未选项目时在 projects 下建 YYYYMMddHHmm 子目录；重名追加 -2、-3。 */
+  const nextTimestampDirectory = async (): Promise<string> => {
+    const root = workspace()
+    if (!root) throw new Error("还没有拿到数据根目录，请稍后重试")
+    const pad = (value: number): string => String(value).padStart(2, "0")
+    const now = new Date()
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}`
+    const base = root.replace(/\/+$/, "")
+    let directory = `${base}/${stamp}`
+    let sequence = 2
+    while (await api.statFile(directory).then(() => true).catch(() => false)) {
+      directory = `${base}/${stamp}-${sequence++}`
+    }
+    await api.createDirectory(directory)
+    return directory
+  }
+
   const ensureSession = async (model: ModelInfo): Promise<SessionInfo> => {
     const existing = session()
     if (!existing) {
-      // 未选项目（null / undefined / 空）时用 dataRoot 兜底，不建目录、不写回选择状态。
       const chosen = selectedProject()
-      const directory = chosen?.canonical?.trim() ? chosen.canonical : workspace()
-      if (!directory) throw new Error("还没有拿到数据根目录，请稍后重试")
-      const workspaceChoice = chosen && chosen.canonical === directory
+      const explicit = chosen?.canonical?.trim() ? chosen.canonical : undefined
+      // 未选项目时自动建时间戳目录作为本次对话的工作目录。
+      const directory = explicit ?? (await nextTimestampDirectory())
+      const workspaceChoice: ProjectChoice = explicit && chosen
         ? chosen
         : { id: `local:${directory}`, canonical: directory, label: projectLabelFor(directory), created: Date.now(), updated: Date.now() }
       setApiDirectory(workspaceChoice.canonical)
@@ -2450,11 +2430,14 @@ export const Chatbot = (props: ChatbotProps) => {
         created.projectID !== workspaceChoice.id
       ) {
         setSelectedProject({ ...workspaceChoice, id: created.projectID })
+        // 自动建的目录立即成为当前项目并持久化，工作区按钮随后可正常展开。
+        if (explicit === undefined) savePreference(PROJECT_STORAGE_KEY, created.projectID)
       }
       // 新建会话后，附件从“新对话”草稿转移到这条消息，清空新对话附件。
       setAttachments([])
       setSession(created)
-      if (activePanel() !== "tasks") writeSessionURL(created.id)
+      writeSessionURLForRoute(created.id)
+      if (isVideoRoute()) setVideoSessionID(created.id)
       void refreshProjects()
       setDrafts((current) => {
         if (!(NEW_SESSION_KEY in current)) return current
@@ -3015,9 +2998,9 @@ export const Chatbot = (props: ChatbotProps) => {
     await refreshProjects()
     const known = projects().find((project) => project.canonical === target)
     if (known) return known
-    await ensureGitRepository(target)
-    // OpenCode has no project.create; a temporary session registers the
-    // project, then is removed so creating a project does not leave a chat.
+    // OpenCode resolves a project from the directory itself when there is no
+    // VCS marker; a temporary session registers it, then is removed so
+    // creating a project does not leave a chat. No git repo is created.
     const bootstrap = await api.createSession({
       title: "工作目录初始化",
       location: { directory: target },
@@ -3128,32 +3111,9 @@ export const Chatbot = (props: ChatbotProps) => {
     scheduleSessionsRefresh()
   }
 
-  const moveTaskSession = async (project: SidebarProject): Promise<void> => {
-    const current = session()
-    if (!current) return
-    try {
-      await api.moveSession(current.id, project.canonical)
-      setSelectedProject(project)
-      savePreference(PROJECT_STORAGE_KEY, project.id)
-      setApiDirectory(project.canonical)
-      void reloadProjectConfig(project.canonical, true)
-      setSession({
-        ...current,
-        projectID: project.id,
-        location: { ...(current.location ?? {}), directory: project.canonical },
-      })
-      void refreshSessions()
-    } catch (error) {
-      toast(friendlyError(error, "任务目录切换失败"))
-    }
-  }
-
   const selectProject = (project: SidebarProject) => {
     if (activePanel() === "tasks") {
-      if (session()) {
-        void moveTaskSession(project)
-        return
-      }
+      // 任务页选项目只决定新任务的落点，停留在任务总览，不切到普通对话。
       setSelectedProject(project)
       savePreference(PROJECT_STORAGE_KEY, project.id)
       setApiDirectory(project.canonical)
@@ -3528,14 +3488,14 @@ export const Chatbot = (props: ChatbotProps) => {
       description: "切换会话",
       detail: "打开最近会话列表",
       builtin: true,
-      run: openHistory,
+      run: openCurrentHistory,
     },
     {
       name: "sessions",
       description: "历史会话",
       detail: "打开会话列表",
       builtin: true,
-      run: openHistory,
+      run: openCurrentHistory,
     },
     {
       name: "status",
@@ -3635,14 +3595,14 @@ export const Chatbot = (props: ChatbotProps) => {
       description: "切换会话",
       detail: "打开最近会话列表",
       builtin: true,
-      run: openHistory,
+      run: openCurrentHistory,
     },
     {
       name: "resume",
       description: "恢复会话",
       detail: "打开最近会话列表",
       builtin: true,
-      run: openHistory,
+      run: openCurrentHistory,
     },
     {
       name: "editor",
@@ -4326,7 +4286,7 @@ export const Chatbot = (props: ChatbotProps) => {
             {renderSessionViewSwitcher()}
           </div>
           <div class="topbar__right">
-          <Show when={activePanel() === "chat"}>
+          <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
             <button
               type="button"
               class="topbar__info topbar__info--status"
@@ -4365,58 +4325,34 @@ export const Chatbot = (props: ChatbotProps) => {
               isConfigSection(activePanel())
             }
           >
-            <Show when={activePanel() === "tasks"}>
-              <button
-                type="button"
-                class="topbar__task-new"
-                title="开始新的任务对话"
-                onClick={openTaskCenter}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-                <span>新任务</span>
-              </button>
+            <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
               <button
                 type="button"
                 class="topbar__workbench-toggle"
-                aria-label="历史会话"
-                title="历史会话（定时任务目录）"
-                onClick={openTasksHistory}
+                aria-label="新会话"
+                title="新会话（沿用当前工作目录、专家和模型）"
+                onClick={activePanel() === "tasks" ? openTaskCenter : newChatKeepingContext}
               >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 12a8 8 0 1 0 2.34-5.66" />
-                  <path d="M4 4v4h4" />
-                  <path d="M12 8v4l3 2" />
-                </svg>
-              </button>
-            </Show>
-            <Show when={activePanel() === "chat"}>
-            <button
-              type="button"
-              class="topbar__workbench-toggle"
-              aria-label="新会话"
-              title="新会话（沿用当前工作目录、专家和模型）"
-              onClick={newChatKeepingContext}
-            >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 4.2a7.8 7.8 0 1 1-4.2 14.37L4.2 19.8l1.2-3.62A7.8 7.8 0 0 1 12 4.2Z" />
                   <path d="M12 8.5v7M8.5 12h7" />
                 </svg>
               </button>
-              <button
-                type="button"
-                class="topbar__workbench-toggle"
-                aria-label="历史会话"
-                title="历史会话（当前工作目录）"
-                onClick={() => openHistory(currentWorkDirectory())}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 12a8 8 0 1 0 2.34-5.66" />
-                  <path d="M4 4v4h4" />
-                  <path d="M12 8v4l3 2" />
-                </svg>
-              </button>
+              <Show when={currentWorkDirectory() !== undefined}>
+                <button
+                  type="button"
+                  class="topbar__workbench-toggle"
+                  aria-label="历史会话"
+                  title="历史会话（当前工作目录）"
+                  onClick={openCurrentHistory}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 12a8 8 0 1 0 2.34-5.66" />
+                    <path d="M4 4v4h4" />
+                    <path d="M12 8v4l3 2" />
+                  </svg>
+                </button>
+              </Show>
             </Show>
             <Show when={isConfigSection(activePanel())}>
               <button
@@ -4518,29 +4454,20 @@ export const Chatbot = (props: ChatbotProps) => {
               onOpenFile={(path) => uiActions.openFile(path, undefined)}
               hasBlockingTool={hasBlockingTool()}
               empty={
-                activePanel() === "tasks" && messages().length === 0 ? (
-                  <TaskWelcome
-                    prompts={taskPreset()?.prompts ?? []}
-                    onPick={applyTaskPrompt}
-                  />
-                ) : isConfigSection(activePanel()) && messages().length === 0 ? (
+                isConfigSection(activePanel()) && messages().length === 0 ? (
                   <ConfigWelcome
                     section={activePanel() as ConfigSection}
                     onPick={applyTaskPrompt}
                   />
-                ) : activePanel() === "chat" && messages().length === 0 ? (
-                  urlPresetMdx() ? (
-                    <div class="empty-state__content message__text">
-                      <Mdx source={urlPresetMdx()!} />
-                    </div>
-                  ) : emptyContent() ?? (
-                    <Welcome
-                      onPick={applyTaskPrompt}
-                      onOpenTasks={openTaskCenter}
-                    />
-                  )
-                ) : (
-                  emptyContent()
+                ) : messages().length === 0 && presetMdx() ? (
+                  <div class="empty-state__content message__text preset-doc">
+                    <Mdx source={presetMdx()!} components={presetComponents} />
+                  </div>
+                ) : emptyContent() ?? (
+                  <Welcome
+                    onPick={applyTaskPrompt}
+                    onOpenTasks={openTaskCenter}
+                  />
                 )
               }
               onRevert={(id, restoreFiles) => void revertTo(id, restoreFiles)}
@@ -5049,12 +4976,8 @@ export const Chatbot = (props: ChatbotProps) => {
             fallback={
           <Workbench
             project={selectedProject()?.label ?? "当前工作目录"}
-            session={activePanel() === "tasks" ? "任务管理" : session()?.title || "新会话"}
-            sessionKey={
-              activePanel() === "tasks"
-                ? "__tasks__"
-                : (session()?.id ?? "__new_session__")
-            }
+            session={session()?.title || "新会话"}
+            sessionKey={session()?.id ?? "__new_session__"}
             mode={activePanel() === "tasks" ? "tasks" : "default"}
             directory={workbenchDirectory() ?? (session() ? sessionDirectory(session()!) : selectedProject()?.canonical)}
             onToast={toast}

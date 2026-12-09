@@ -655,6 +655,63 @@
   font-size: 10.5px;
   color: var(--fg-faint);
 }
+/* 空消息面板的 URL 预设：水平垂直居中，左右与输入框对齐。 */
+.empty-state__content.preset-doc {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  align-items: start;
+  gap: 10px;
+  width: 100%;
+  max-width: var(--content);
+  margin: auto;
+  text-align: left;
+}
+
+/* 欢迎语占满整行，卡片按两列瀑布流各自撑高。 */
+.empty-state__content.preset-doc > h1,
+.empty-state__content.preset-doc > p:first-of-type {
+  grid-column: 1 / -1;
+}
+
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin-top: 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tone-white) 52%, transparent);
+  text-align: left;
+  transition:
+    background 0.15s ease,
+    transform 0.15s ease;
+}
+
+.preset-card:hover {
+  background: color-mix(in srgb, var(--tone-white) 78%, transparent);
+  transform: translateY(-1px);
+}
+
+.preset-card strong {
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.preset-card span {
+  color: var(--fg-faint);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+@media (max-width: 640px) {
+  .empty-state__content.preset-doc {
+    grid-template-columns: 1fr;
+  }
+}
+
 .app--workbench .chat-scroll {
   padding: 20px 14px 48px;
 }
