@@ -1,142 +1,156 @@
-.config-panel {
-  position: relative;
-  flex: 0 0 380px;
-  min-width: 300px;
+.config-center {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-left: 1px solid color-mix(in srgb, var(--tone-brown) 8%, transparent);
-  background:
-    linear-gradient(180deg, #fdf4e9 0%, #fffaf3 38%, #fffdfc 100%);
 }
 
-.config-panel__head {
-  flex: 0 0 54px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 12px 0 18px;
-  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
+/* 内部工作区容器撑满应用中心高度，样式细节沿用 FileWorkbench.css。 */
+.config-center > .file-workbench__body {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
 }
 
-.config-panel__title {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: 1 1 auto;
-  min-width: 0;
+.config-center .file-workbench__list,
+.config-center .file-workbench__preview {
+  min-height: 0;
+  height: 100%;
 }
 
-.config-panel__title strong {
-  color: var(--fg);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.config-panel__title span {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
+.config-center__state {
+  margin: 16px;
+  padding: 32px 22px;
+  border: 1px dashed color-mix(in srgb, var(--tone-brown) 16%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--tone-white) 30%, transparent);
   color: var(--fg-faint);
-  font-size: 10.5px;
+  font-size: 12px;
+  text-align: center;
 }
 
-.config-panel__close {
-  width: 28px;
-  height: 28px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  color: var(--fg-faint);
+.config-center__state--error {
+  color: var(--tone-danger);
 }
 
-.config-panel__close:hover {
-  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
-  color: var(--fg);
-}
-
-.config-panel__close svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-}
-
-.config-panel__search {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: none;
-  margin: 12px 14px 8px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--tone-brown) 12%, transparent);
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--tone-white) 62%, transparent);
-  color: var(--fg-faint);
-}
-
-.config-panel__search svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-}
-
-.config-panel__search input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--fg);
-  font-size: 12.5px;
-}
-
-.config-panel__body {
-  flex: 1 1 auto;
+/* 分类导航嵌在工作区文件列表容器内，沿用资源管理布局。 */
+.config-center__categories {
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 12px 18px;
-}
-
-.config-panel__grid {
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
+  padding: 4px 6px 10px;
 }
 
-.config-panel__row {
+.config-center__category {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 10px;
-  border-radius: 10px;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 9px;
+  color: var(--fg-muted);
+  text-align: left;
   transition: background 0.14s ease;
 }
 
-.config-panel__row:hover {
-  background: color-mix(in srgb, var(--tone-white) 62%, transparent);
+.config-center__category:hover {
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
 }
 
-.config-panel__meta {
+.config-center__category.is-active {
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  color: var(--fg);
+}
+
+.config-center__category-name {
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.config-center__category-count {
+  flex: none;
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  color: var(--accent-active);
+  font-size: 10px;
+  text-align: center;
+}
+
+.config-center__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  align-content: start;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.config-card {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  flex: 1 1 auto;
+  min-width: 0;
+  padding: 14px 15px 12px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--tone-white) 56%, transparent);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--tone-ink) 4%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 86%, transparent);
+}
+
+.config-card__head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   min-width: 0;
 }
 
-.config-panel__meta strong {
+.config-card__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 13%, transparent);
+}
+
+.config-card__dot[data-category="skills"] {
+  background: var(--tone-cyan);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-cyan) 13%, transparent);
+}
+
+.config-card__dot[data-category="plugins"] {
+  background: var(--tone-info);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-info) 13%, transparent);
+}
+
+.config-card__dot[data-category="mcps"] {
+  background: var(--fg-faint);
+  box-shadow: none;
+  opacity: 0.7;
+}
+
+.config-card__name {
   overflow: hidden;
+  flex: 1;
   color: var(--fg);
   font-size: 13px;
   font-weight: 650;
@@ -144,111 +158,107 @@
   white-space: nowrap;
 }
 
-.config-panel__meta span {
+.config-card__category {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
+  color: var(--fg-faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.config-card__category[data-category="agents"] {
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  color: var(--accent-active);
+}
+
+.config-card__category[data-category="skills"] {
+  background: rgba(15, 139, 108, 0.12);
+  color: var(--tone-cyan);
+}
+
+.config-card__category[data-category="plugins"] {
+  background: rgba(91, 91, 214, 0.12);
+  color: var(--tone-info);
+}
+
+.config-card__tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.config-card__detail {
   display: -webkit-box;
   overflow: hidden;
-  color: var(--fg-faint);
+  margin-top: 9px;
+  color: var(--fg-muted);
   font-size: 11.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
-.config-panel__actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
+.config-card__source {
+  overflow: hidden;
+  margin-top: 8px;
+  color: var(--fg-faint);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.config-panel__action {
+/* 操作按钮默认隐藏，hover 卡片时浮现在卡片内右下角。 */
+.config-card__actions {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 10px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.config-card:hover .config-card__actions,
+.config-card:focus-within .config-card__actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.config-card__state-label {
+  color: var(--fg-faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.config-card__open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 24px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: 6px;
   color: var(--fg-muted);
+  background: color-mix(in srgb, var(--tone-surface) 88%, transparent);
   font-size: 11px;
-  font-weight: 600;
-  transition:
-    background 0.14s ease,
-    color 0.14s ease;
+  font-weight: 550;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
-.config-panel__action:hover {
-  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
-  color: var(--fg);
-}
-
-.config-panel__action:disabled {
-  opacity: 0.5;
-}
-
-.config-panel__state {
-  padding: 24px 12px;
-  color: var(--fg-faint);
-  font-size: 12px;
-  text-align: center;
-}
-
-@media (max-width: 900px) {
-  .config-panel {
-    flex-basis: 320px;
-  }
-}
-
-.config-panel__title-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.config-panel__mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+.config-card__open:hover {
+  background: color-mix(in srgb, var(--tone-accent) 10%, transparent);
   color: var(--accent-active);
-  font-size: 11px;
-  white-space: nowrap;
 }
 
-.config-panel__mode svg {
+.config-card__open svg {
   width: 13px;
   height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.config-panel__open {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--tone-brown) 14%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--tone-white) 70%, transparent);
-  color: var(--fg-muted);
-  font-size: 11.5px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
-}
-
-.config-panel__open:hover {
-  color: var(--fg);
-  border-color: color-mix(in srgb, var(--tone-accent) 32%, transparent);
-  background: color-mix(in srgb, var(--tone-accent) 8%, transparent);
-}
-
-.config-panel__open svg {
-  width: 14px;
-  height: 14px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
@@ -256,31 +266,11 @@
   stroke-linejoin: round;
 }
 
-.config-panel__type-icon {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  fill: none;
-  stroke: var(--accent-active);
-  stroke-width: 1.55;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.config-panel__source {
-  color: var(--fg-faint);
-  font-family: var(--mono);
-  font-size: 10.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.config-panel__switch {
+.config-card__switch {
   position: relative;
   flex: none;
-  width: 38px;
-  height: 22px;
+  width: 34px;
+  height: 20px;
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--tone-brown) 16%, transparent);
   border-radius: 999px;
@@ -289,50 +279,33 @@
   transition: background 180ms ease, border-color 180ms ease;
 }
 
-.config-panel__switch.is-on {
+.config-card__switch.is-on {
   border-color: var(--accent-active);
   background: var(--accent-active);
 }
 
-.config-panel__switch-knob {
+.config-card__switch-knob {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--tone-white);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
   transition: transform 200ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
 
-.config-panel__switch.is-on .config-panel__switch-knob {
-  transform: translateX(16px);
+.config-card__switch.is-on .config-card__switch-knob {
+  transform: translateX(14px);
 }
 
-.config-panel__switch:disabled {
+.config-card__switch:disabled {
   opacity: 0.55;
   cursor: wait;
 }
 
-.config-panel__state {
-  min-height: 120px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.config-panel__mode[data-mode="builtin"] {
-  background: rgba(15, 139, 108, 0.12);
-  color: var(--tone-cyan);
-}
-
-.config-panel__mode[data-mode="subagent"] {
-  background: rgba(91, 91, 214, 0.12);
-  color: var(--tone-info);
-}
-
-.config-panel__tag {
+.config-card__tag {
   flex: none;
   padding: 2px 8px;
   border-radius: 6px;
@@ -344,35 +317,183 @@
   white-space: nowrap;
 }
 
-.config-panel__tag[data-tone="primary"],
-.config-panel__tag[data-tone="on"] {
+.config-card__tag[data-tone="primary"] {
   background: color-mix(in srgb, var(--tone-accent) 14%, transparent);
   color: #b85f18;
 }
 
-.config-panel__tag[data-tone="subagent"],
-.config-panel__tag[data-tone="local"] {
+.config-card__tag[data-tone="subagent"] {
   background: rgba(91, 91, 214, 0.12);
   color: var(--tone-info);
 }
 
-.config-panel__tag[data-tone="all"],
-.config-panel__tag[data-tone="remote"] {
+.config-card__tag[data-tone="all"] {
   background: rgba(155, 79, 180, 0.12);
   color: #8b3fa0;
 }
 
-.config-panel__tag[data-tone="builtin"] {
+.config-card__tag[data-tone="builtin"] {
   background: rgba(15, 139, 108, 0.12);
   color: var(--tone-cyan);
 }
 
-.config-panel__tag[data-tone="integrated"] {
+.config-card__tag[data-tone="integrated"] {
   background: rgba(47, 128, 174, 0.12);
   color: #2f80ae;
 }
 
-.config-panel__tag[data-tone="off"] {
-  background: color-mix(in srgb, var(--tone-brown) 10%, transparent);
-  color: var(--fg-faint);
+@media (max-width: 900px) {
+  .config-center__categories {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .config-center__category {
+    flex: none;
+  }
 }
+
+/* 查看文件内容弹窗：挂在 document.body，屏幕正中，完整 md 原文可滚动。 */
+.config-view {
+  width: min(860px, calc(100vw - 48px));
+  height: min(82vh, 760px);
+  max-height: min(82vh, 760px);
+  min-height: 360px;
+}
+
+.config-view__head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px 18px 14px 22px;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 8%, transparent);
+}
+
+.config-view__title {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.config-view__title strong {
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.config-view__title span {
+  overflow: hidden;
+  color: var(--fg-faint);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.config-view__close {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.config-view__close:hover {
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
+}
+
+.config-view__close svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.config-view__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 22px 24px;
+  overscroll-behavior: contain;
+}
+
+.config-view__state {
+  padding: 32px;
+  color: var(--fg-faint);
+  font-size: 12px;
+  text-align: center;
+}
+
+.config-view__content {
+  margin: 0;
+  color: var(--fg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 查看弹窗中的 MDX 渲染样式（自包含，不依赖 Markdown 组件的 CSS 加载顺序）。 */
+.config-view__md {
+  font-size: 13.5px;
+  line-height: 1.72;
+  color: var(--fg);
+}
+.config-view__md > :first-child { margin-top: 0; }
+.config-view__md > :last-child { margin-bottom: 0; }
+.config-view__md p { margin: 0 0 10px; }
+.config-view__md h1,
+.config-view__md h2,
+.config-view__md h3,
+.config-view__md h4,
+.config-view__md h5,
+.config-view__md h6 {
+  margin: 16px 0 8px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+.config-view__md h1 { font-size: 19px; }
+.config-view__md h2 { font-size: 16.5px; }
+.config-view__md h3 { font-size: 14.5px; }
+.config-view__md ul,
+.config-view__md ol { margin: 6px 0 10px; padding-left: 22px; }
+.config-view__md li { margin: 3px 0; }
+.config-view__md code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--tone-ink) 7%, transparent);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.config-view__md pre {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tone-ink) 5%, transparent);
+  overflow-x: auto;
+  line-height: 1.6;
+}
+.config-view__md pre code { padding: 0; background: none; }
+.config-view__md a { color: var(--accent-active); text-decoration: underline; text-underline-offset: 2px; }
+.config-view__md blockquote {
+  margin: 10px 0;
+  padding-left: 12px;
+  border-left: 3px solid color-mix(in srgb, var(--tone-accent) 30%, transparent);
+  color: var(--fg-muted);
+}
+.config-view__md hr {
+  height: 1px;
+  margin: 14px 0;
+  border: 0;
+  background: color-mix(in srgb, var(--tone-brown) 12%, transparent);
+}
+.config-view__md strong { font-weight: 650; color: var(--fg); }

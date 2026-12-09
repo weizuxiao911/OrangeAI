@@ -204,7 +204,7 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
       /^\/session(?:\/(?:ses_[^/]+))?\/?$/,
       /^\/task(?:\/(?:ses_[^/]+))?\/?$/,
       /^\/video(?:\/(?:ses_[^/]+))?\/?$/,
-      /^\/config(?:\/(?:experts|skills|plugins|connectors))?\/?$/,
+      /^\/(?:agents|skills|plugins|mcps)(?:\/(?:ses_[^/]+))?\/?$/,
     ]
     const isSpaRoute = SPA_ROUTES.some((pattern) => pattern.test(pathname))
     if (isSpaRoute && request.headers.accept?.includes("text/html")) {
@@ -487,6 +487,7 @@ const bootPayload = async (config: AppConfig) => {
     version: SERVICE_VERSION,
     paths: {
       app,
+      config: config.configDir,
       rag: join(app, "rag"),
       projects: join(app, "projects"),
       tmp: join(app, "tmp"),

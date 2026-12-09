@@ -22,6 +22,26 @@ export interface TaskCenterProps {
 }
 
 const ALL_PROJECTS = "__all__"
+const LIST_WIDTH_KEY = "OrangeAI.task-center.list-width"
+const LIST_WIDTH_DEFAULT = 278
+const LIST_WIDTH_MIN = 160
+
+const readListWidth = (): number | null => {
+  try {
+    const value = Number(localStorage.getItem(LIST_WIDTH_KEY))
+    return Number.isFinite(value) && value >= LIST_WIDTH_MIN && value <= 720 ? value : null
+  } catch {
+    return null
+  }
+}
+const saveListWidth = (value: number | null): void => {
+  try {
+    if (value === null) localStorage.removeItem(LIST_WIDTH_KEY)
+    else localStorage.setItem(LIST_WIDTH_KEY, String(value))
+  } catch {
+    // best-effort
+  }
+}
 
 const errorText = (cause: unknown): string =>
   cause instanceof Error ? cause.message : "定时任务加载失败"
@@ -99,6 +119,62 @@ export const TaskCenter = (props: TaskCenterProps) => {
         .includes(query),
     )
   })
+
+  // 左侧项目列宽，支持拖拽与持久化（与工作区一致的交互）。
+  const [listWidth, setListWidth] = createSignal<number | null>(readListWidth())
+  const [listResizing, setListResizing] = createSignal(false)
+  let listBodyWidth = 800
+  let listStartX = 0
+  let listStartWidth = LIST_WIDTH_DEFAULT
+  let listMoved = false
+  const clampListWidth = (value: number, total: number): number => {
+    const max = Math.max(LIST_WIDTH_MIN, Math.min(total * 0.7, total - 320))
+    return Math.round(Math.min(max, Math.max(LIST_WIDTH_MIN, value)))
+  }
+  const startListResize = (event: PointerEvent): void => {
+    if (window.matchMedia("(max-width: 900px)").matches) return
+    const body = (event.currentTarget as HTMLElement).parentElement
+    if (!body) return
+    listBodyWidth = body.getBoundingClientRect().width
+    listStartX = event.clientX
+    listStartWidth = listWidth() ?? LIST_WIDTH_DEFAULT
+    listMoved = false
+    setListResizing(true)
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    event.preventDefault()
+  }
+  const moveListResize = (event: PointerEvent): void => {
+    if (!listResizing()) return
+    if (Math.abs(event.clientX - listStartX) > 2) listMoved = true
+    setListWidth(clampListWidth(listStartWidth + event.clientX - listStartX, listBodyWidth))
+  }
+  const endListResize = (event: PointerEvent): void => {
+    if (!listResizing()) return
+    setListResizing(false)
+    if (listMoved) saveListWidth(listWidth())
+    try {
+      ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
+    } catch {
+      // best-effort
+    }
+  }
+  const nudgeListWidth = (event: KeyboardEvent): void => {
+    const step = event.shiftKey ? 60 : 20
+    if (event.key === "Home") {
+      event.preventDefault()
+      setListWidth(null)
+      saveListWidth(null)
+      return
+    }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+    event.preventDefault()
+    const next = (listWidth() ?? LIST_WIDTH_DEFAULT) + (event.key === "ArrowLeft" ? -step : step)
+    setListWidth(clampListWidth(next, listBodyWidth))
+  }
+  const listStyle = (): string | undefined => {
+    const width = listWidth()
+    return width === null ? undefined : `--list-width:${width}px`
+  }
 
   onMount(() => {
     void api.projects().then(setProjects).catch(() => undefined)
@@ -234,38 +310,58 @@ export const TaskCenter = (props: TaskCenterProps) => {
     <div class="task-center">
       <Show when={!loading()} fallback={<div class="task-center__state">正在加载任务…</div>}>
         <Show when={!error()} fallback={<div class="task-center__state task-center__state--error">{error()}</div>}>
-          <div class="task-center__columns">
-            <nav class="task-center__projects" aria-label="项目列表">
-              <button
-                type="button"
-                class="task-center__project"
-                classList={{ "is-active": selectedProjectID() === ALL_PROJECTS }}
-                onClick={() => setSelectedProjectID(ALL_PROJECTS)}
-              >
-                <span class="task-center__project-name">全部</span>
-                <span class="task-center__project-count">{tasks().length}</span>
-              </button>
-              <For each={groups()}>
-                {(group) => (
-                  <button
-                    type="button"
-                    class="task-center__project"
-                    classList={{ "is-active": selectedProjectID() === group.id }}
-                    onClick={() => setSelectedProjectID(group.id)}
-                  >
-                    <span class="task-center__project-name">{group.name}</span>
-                    <span class="task-center__project-count">{group.tasks.length}</span>
-                  </button>
-                )}
-              </For>
-            </nav>
-            <div class="task-center__tasks">
+          <div class="file-workbench__body" style={listStyle()}>
+            <aside class="file-workbench__list">
+              <div class="file-workbench__new-bar">
+                <span class="file-workbench__new-root">工作目录</span>
+              </div>
+              <nav class="task-center__projects" aria-label="项目列表">
+                <button
+                  type="button"
+                  class="task-center__project"
+                  classList={{ "is-active": selectedProjectID() === ALL_PROJECTS }}
+                  onClick={() => setSelectedProjectID(ALL_PROJECTS)}
+                >
+                  <span class="task-center__project-name">全部</span>
+                  <span class="task-center__project-count">{tasks().length}</span>
+                </button>
+                <For each={groups()}>
+                  {(group) => (
+                    <button
+                      type="button"
+                      class="task-center__project"
+                      classList={{ "is-active": selectedProjectID() === group.id }}
+                      onClick={() => setSelectedProjectID(group.id)}
+                    >
+                      <span class="task-center__project-name">{group.name}</span>
+                      <span class="task-center__project-count">{group.tasks.length}</span>
+                    </button>
+                  )}
+                </For>
+              </nav>
+            </aside>
+            <div
+              class="file-workbench__resizer"
+              classList={{ "is-resizing": listResizing() }}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调整项目列表与任务区宽度"
+              title="拖动调整宽度，双击复原"
+              tabindex="0"
+              onPointerDown={startListResize}
+              onPointerMove={moveListResize}
+              onPointerUp={endListResize}
+              onPointerCancel={endListResize}
+              onDblClick={() => { setListWidth(null); saveListWidth(null) }}
+              onKeyDown={nudgeListWidth}
+            />
+            <div class="file-workbench__preview">
               <Show
                 when={visibleTasks().length > 0}
                 fallback={
-                  <div class="task-center__empty">
+                  <div class="file-workbench__preview-empty">
                     <strong>{selectedProjectID() === ALL_PROJECTS ? "还没有定时任务" : "这个项目下没有任务"}</strong>
-                    <p>在左侧对「任务管理」说一句：每天 9 点检查构建结果。</p>
+                    <small>在左侧对「任务管理」说一句：每天 9 点检查构建结果。</small>
                   </div>
                 }
               >

@@ -244,7 +244,10 @@ const stageStatus = (project: Project, stage: string): "done" | "running" | "fai
 const stageStatusOf = (project: Project | null, stage: string): "done" | "running" | "failed" | "pending" =>
   project ? stageStatus(project, stage) : "pending"
 
-const VideoList = (props: { readonly onOpen: (sessionID: string) => void }) => {
+const VideoList = (props: {
+  readonly onOpen: (sessionID: string) => void
+  readonly embedded?: boolean | undefined
+}) => {
   type Item = {
     id: string
     directory: string
@@ -334,15 +337,17 @@ const VideoList = (props: { readonly onOpen: (sessionID: string) => void }) => {
 
   return (
     <div class="vstudio vstudio--list">
-      <header class="vstudio__topbar">
-        <strong class="vstudio__title">视频创作</strong>
-        <div class="vstudio__actions">
-          <span class="vstudio__hint">{items().length} 个项目</span>
-          <button type="button" class="vstudio__ghost" onClick={() => void load()}>
-            刷新
-          </button>
-        </div>
-      </header>
+      <Show when={!props.embedded}>
+        <header class="vstudio__topbar">
+          <strong class="vstudio__title">视频创作</strong>
+          <div class="vstudio__actions">
+            <span class="vstudio__hint">{items().length} 个项目</span>
+            <button type="button" class="vstudio__ghost" onClick={() => void load()}>
+              刷新
+            </button>
+          </div>
+        </header>
+      </Show>
       <div class="vstudio__list">
         <Show when={!loading()} fallback={<p class="vstudio__empty">正在查找视频项目…</p>}>
           <Show
@@ -1421,8 +1426,9 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
 export const VideoStudio = (props: {
   readonly sessionID?: string | undefined
   readonly onOpenProject: (sessionID: string | undefined) => void
+  readonly embedded?: boolean | undefined
 }) => (
-  <Show when={props.sessionID} fallback={<VideoList onOpen={(id) => props.onOpenProject(id)} />}>
+  <Show when={props.sessionID} fallback={<VideoList embedded={props.embedded} onOpen={(id) => props.onOpenProject(id)} />}>
     {(id) => <VideoEditor sessionID={id()} />}
   </Show>
 )

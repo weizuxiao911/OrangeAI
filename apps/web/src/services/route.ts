@@ -1,14 +1,17 @@
 /**
  * 场景化路由约定：
- *   /{场景}         进入业务场景，尚无会话
- *   /{场景}/{ID}    该场景下的对话
- * 现有场景：开始对话 session、定时任务 task、视频 video。新增场景沿用同一规则。
- * 服务端 SPA fallback 对任意无扩展名路径返回 index.html（server.ts setNotFoundHandler），
- * 所以这些路径不需要动 200 个 operation 契约。本模块负责场景路径与会话 id 的互转。
+ *   ""  /                     落地页
+ *   /session/{ID}             对话场景
+ *   /task/{ID}                定时任务场景
+ *   /video/{ID}               视频创作场景
+ *   /{agents|skills|plugins|mcps}         应用中心场景（无会话）
+ *   /{agents|skills|plugins|mcps}/{ID}   应用中心场景会话
+ * 服务端 SPA fallback 对白名单路径返回 index.html（server.ts setNotFoundHandler），
+ * 不触碰 200 个 operation 契约。本模块负责场景路径与会话 id 的互转。
  */
 
 const SESSION_PATH = /^\/session\/(ses_[^/]+)\/?$/
-const CONFIG_PATH = /^\/config(?:\/(experts|skills|plugins|connectors))?\/?$/
+const APP_PATH = /^\/(agents|skills|plugins|mcps)(?:\/(ses_[^/]+))?\/?$/
 const TASKS_PATH = /^\/task(?:\/(ses_[^/]+))?\/?$/
 // 视频创作是独立路由页：/video 列表，/video/<sessionId> 剪辑器。
 const VIDEO_PATH = /^\/video(?:\/(ses_[^/]+))?\/?$/
@@ -68,16 +71,20 @@ export const writeWorkbenchHash = (open: boolean): void => {
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${hash}`)
 }
 
-export type ConfigSection = "experts" | "skills" | "plugins" | "connectors"
+export type ConfigSection = "agents" | "skills" | "plugins" | "mcps"
 
-/** Config workspace section encoded in the URL; `/config` defaults to experts. */
+/** App center section encoded in the URL; `/agents` is the default. */
 export const configSectionFromLocation = (): ConfigSection | undefined => {
-  const match = CONFIG_PATH.exec(window.location.pathname)
+  const match = APP_PATH.exec(window.location.pathname)
   if (!match) return undefined
-  return (match[1] as ConfigSection | undefined) ?? "experts"
+  return (match[1] as ConfigSection | undefined) ?? "agents"
 }
 
-/** Whether the current URL is the config workspace route. */
+/** Session id encoded in `/{section}/<sessionId>`. */
+export const configSessionFromLocation = (): string | undefined =>
+  APP_PATH.exec(window.location.pathname)?.[2]
+
+/** Whether the current URL is the app center route. */
 export const isConfigRoute = (): boolean => configSectionFromLocation() !== undefined
 
 /** Whether the current URL is the scheduled-tasks route (list or session). */
@@ -132,11 +139,18 @@ export const sessionFromLocation = (): string | undefined => {
   return match?.[1]
 }
 
-/** Navigate to one config workspace section. */
-export const writeConfigURL = (section: ConfigSection = "experts"): void => {
-  const path = `/config/${section}`
+/** Navigate to one app center section (and an optional session). */
+export const writeConfigURL = (
+  section: ConfigSection = "agents",
+  sessionID?: string,
+  mode: "push" | "replace" = "push",
+): void => {
+  const path = sessionID === undefined ? `/${section}` : `/${section}/${encodeURIComponent(sessionID)}`
+  const target = `${path}${window.location.hash}`
   if (window.location.pathname === path) return
-  window.history.pushState({ OrangeAIConfig: true }, "", path)
+  const state = { OrangeAIConfig: section, OrangeAISession: sessionID ?? null }
+  if (mode === "replace") window.history.replaceState(state, "", target)
+  else window.history.pushState(state, "", target)
 }
 
 /** Replace the address with the canonical URL for a session (or root for none). */

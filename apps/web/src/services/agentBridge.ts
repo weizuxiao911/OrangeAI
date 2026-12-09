@@ -34,7 +34,7 @@ export interface RefreshResult {
 export interface UIActions {
   /** Commands must belong to the session currently shown in the window. */
   readonly isCurrentSession: (sessionID: string | undefined) => boolean
-  readonly openWorkbench: (mode: "files" | "tasks", directory?: string) => void
+  readonly openWorkbench: (mode: "files" | "task", directory?: string) => void
   readonly openFile: (path: string, directory?: string) => void
   readonly openSession: (sessionID: string) => void
   readonly createProject: (args: CreateProjectArgs) => Promise<CreateProjectResult>
@@ -106,7 +106,7 @@ export const handleAgentEvent = (event: { type: string; data?: Record<string, un
   const args = command.args ?? {}
   switch (command.action) {
     case "open_workbench": {
-      const mode = args.mode === "tasks" ? "tasks" : "files"
+      const mode = args.mode === "task" ? "task" : "files"
       const directory = typeof args.directory === "string" ? args.directory : undefined
       actions.openWorkbench(mode, directory)
       break

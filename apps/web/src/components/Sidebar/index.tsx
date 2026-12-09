@@ -11,7 +11,7 @@ import { isDark, setThemeMode, type ThemeMode } from "../../services/theme"
 import { loadRuntimeInfo } from "../../services/runtimeInfo"
 import "./Sidebar.css"
 
-export type SidebarPanel = "chat" | "tasks" | "experts" | "skills" | "plugins" | "connectors"
+export type SidebarPanel = "chat" | "task" | "agents" | "skills" | "plugins" | "mcps"
 
 const startHoverMarquee = (label: HTMLSpanElement): void => {
   const text = label.querySelector<HTMLElement>(".hover-marquee-text")
@@ -671,8 +671,8 @@ export const Sidebar = (props: SidebarProps) => {
         <button
           type="button"
           class="side-nav__item"
-          classList={{ "is-active": panelActive("tasks") }}
-          onClick={() => props.onSelectPanel("tasks")}
+          classList={{ "is-active": panelActive("task") }}
+          onClick={() => props.onSelectPanel("task")}
         >
           <TasksIcon />
           <span>定时任务</span>
@@ -688,12 +688,12 @@ export const Sidebar = (props: SidebarProps) => {
           class="side-nav__item"
           classList={{
             "is-active":
-              panelActive("experts") ||
+              panelActive("agents") ||
               panelActive("skills") ||
               panelActive("plugins") ||
-              panelActive("connectors"),
+              panelActive("mcps"),
           }}
-          onClick={() => props.onSelectPanel("experts")}
+          onClick={() => props.onSelectPanel("agents")}
         >
           <CapabilityIcon />
           <span>应用中心</span>

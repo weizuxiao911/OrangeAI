@@ -1,7 +1,10 @@
 .task-center {
   width: 100%;
+  flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .task-center__state,
@@ -36,19 +39,16 @@
   line-height: 1.6;
 }
 
-/* 两栏：左侧项目列表，右侧该项目的任务卡片。 */
-.task-center__columns {
-  display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-}
-
+/* 项目列表嵌在工作区文件列表容器内，沿用资源管理布局。 */
 .task-center__projects {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-width: 0;
+  gap: 2px;
+  padding: 4px 6px 10px;
 }
 
 .task-center__project {
@@ -93,14 +93,16 @@
   text-align: center;
 }
 
-.task-center__tasks {
-  min-width: 0;
-}
-
 .task-center__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  align-content: start;
+  flex: 1;
+  min-height: 0;
   gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .task-card {

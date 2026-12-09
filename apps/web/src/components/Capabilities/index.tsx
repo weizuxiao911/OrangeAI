@@ -43,7 +43,7 @@ interface CapabilitiesConf {
 }
 
 export interface CapabilitiesProps {
-  readonly section: "experts" | "skills" | "connectors"
+  readonly section: "agents" | "skills" | "mcps"
   readonly query: string
   readonly onQuery: (value: string) => void
   readonly agents: readonly CapabilityAgent[]
@@ -362,7 +362,7 @@ export const Capabilities = (props: CapabilitiesProps) => {
   })
 
   const placeholder = (): string => {
-    if (props.section === "experts") return "搜索专家"
+    if (props.section === "agents") return "搜索专家"
     if (props.section === "skills") return "搜索技能"
     return "搜索连接器"
   }
@@ -512,7 +512,7 @@ export const Capabilities = (props: CapabilitiesProps) => {
   }
 
   const add = (): void => {
-    if (props.section === "experts") {
+    if (props.section === "agents") {
       setExpertName("")
       setExpertDescription("")
       setExpertMode("primary")
@@ -556,7 +556,7 @@ export const Capabilities = (props: CapabilitiesProps) => {
           </div>
         </header>
 
-        <Show when={props.section === "experts"}>
+        <Show when={props.section === "agents"}>
           <div class="capabilities__body">
             <div class="cap-grid">
               <AddCard label="新建专家" onClick={add} />
@@ -671,7 +671,7 @@ export const Capabilities = (props: CapabilitiesProps) => {
           </div>
         </Show>
 
-        <Show when={props.section === "connectors"}>
+        <Show when={props.section === "mcps"}>
           <div class="capabilities__body">
             <Show
               when={!mcpLoading()}

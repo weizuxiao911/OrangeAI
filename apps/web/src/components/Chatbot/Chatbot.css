@@ -590,7 +590,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: center;
-  align-items: start;
+  align-items: stretch;
   gap: 10px;
 }
 
@@ -604,6 +604,7 @@
   flex-direction: column;
   gap: 6px;
   width: 100%;
+  min-height: 104px;
   margin-top: 0;
   padding: 14px 16px;
   border-radius: 14px;
@@ -626,6 +627,7 @@
 }
 
 .preset-card span {
+  flex: 1;
   color: var(--fg-faint);
   font-size: 11.5px;
   line-height: 1.55;

@@ -1,10 +1,16 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { TaskCenter } from "../TaskCenter"
+import { VideoStudio } from "../VideoStudio"
+import { ConfigPanel, type ConfigPanelAgent, type ConfigPanelSkill } from "../ConfigCenter/ConfigPanel"
 import { FileWorkbench, type FileRequest } from "./FileWorkbench"
 import { TerminalDock } from "./TerminalDock"
 import type { AutomationInfo } from "../../services/automation"
 import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fileEvents"
-import { workbenchLocationFromURL, writeWorkbenchState } from "../../services/route"
+import {
+  workbenchLocationFromURL,
+  writeWorkbenchState,
+  type ConfigSection,
+} from "../../services/route"
 import "./Workbench.css"
 
 export interface WorkbenchProps {
@@ -12,12 +18,22 @@ export interface WorkbenchProps {
   readonly session: string
   /** 会话稳定标识，终端按此缓存标签（切会话不丢）。 */
   readonly sessionKey: string
-  readonly mode: "default" | "tasks"
+  readonly mode: "default" | "task" | "video" | "app"
+  readonly videoSessionID?: string | undefined
+  readonly onOpenVideo?: ((sessionID: string | undefined) => void) | undefined
+  readonly appSection?: ConfigSection | undefined
+  readonly appAgents?: readonly ConfigPanelAgent[] | undefined
+  readonly appSkills?: readonly ConfigPanelSkill[] | undefined
+  readonly onAppSection?: ((section: ConfigSection) => void) | undefined
+  readonly onOpenConfigFile?: ((path: string) => void) | undefined
+  readonly onOpenConfigPlugin?: ((pluginID: string) => void) | undefined
   readonly directory?: string | undefined
   readonly onToast: (message: string) => void
   readonly onOpenRun: (task: AutomationInfo) => void
   readonly onSelectProject: () => void
   readonly onClose: () => void
+  readonly fullscreen?: boolean | undefined
+  readonly onToggleFullscreen?: (() => void) | undefined
   readonly onSendToChat?: (path: string, directory?: string) => void
   readonly fileRequest?: FileRequest | undefined
   /** 外部（agent 指令）触发的工作区刷新；任一变化都重新加载文件树。 */
@@ -33,6 +49,18 @@ interface NavigateRequest {
 const CloseIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="m6 6 12 12M18 6 6 18" />
+  </svg>
+)
+
+const FullscreenIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" />
+  </svg>
+)
+
+const RestoreIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5" />
   </svg>
 )
 
@@ -162,8 +190,14 @@ export const Workbench = (props: WorkbenchProps) => {
         <div class="workbench-panel__heading">
           <span class="workbench-panel__dot" aria-hidden="true" />
           <Show
-            when={props.mode !== "tasks"}
-            fallback={<strong class="workbench-panel__label">定时任务</strong>}
+            when={props.mode === "default"}
+            fallback={
+              <strong class="workbench-panel__label">
+                {props.mode === "video" ? "视频创作"
+                  : props.mode === "app" ? "应用中心"
+                  : "定时任务"}
+              </strong>
+            }
           >
             <nav class="workbench-panel__breadcrumbs" aria-label="工作目录路径">
               <button
@@ -198,8 +232,12 @@ export const Workbench = (props: WorkbenchProps) => {
             <input
               ref={(element) => queueMicrotask(() => element.focus())}
               value={searchQuery()}
-              placeholder={props.mode === "tasks" ? "搜索定时任务" : "过滤文件或目录"}
-              aria-label={props.mode === "tasks" ? "搜索定时任务" : "过滤当前目录的文件或目录"}
+              placeholder={props.mode === "task" ? "搜索定时任务"
+                : props.mode === "app" ? "搜索能力"
+                : "过滤文件或目录"}
+              aria-label={props.mode === "task" ? "搜索定时任务"
+                : props.mode === "app" ? "搜索应用能力"
+                : "过滤当前目录的文件或目录"}
               onInput={(event) => setSearchQuery(event.currentTarget.value)}
               onKeyDown={(event) => {
                 if (event.key !== "Escape") return
@@ -213,8 +251,10 @@ export const Workbench = (props: WorkbenchProps) => {
           type="button"
           class="workbench-panel__search-toggle"
           classList={{ "is-active": searchOpen() }}
-          aria-label={props.mode === "tasks" ? "搜索定时任务" : "搜索当前目录"}
-          title={props.mode === "tasks" ? "搜索定时任务" : "搜索当前目录"}
+          aria-label={props.mode === "task" ? "搜索定时任务"
+            : props.mode === "app" ? "搜索应用能力" : "搜索当前目录"}
+          title={props.mode === "task" ? "搜索定时任务"
+            : props.mode === "app" ? "搜索应用能力" : "搜索当前目录"}
           onClick={() => {
             if (searchOpen()) {
               setSearchOpen(false)
@@ -230,11 +270,25 @@ export const Workbench = (props: WorkbenchProps) => {
           type="button"
           class="workbench-panel__refresh"
           aria-label="刷新"
-          title={props.mode === "tasks" ? "刷新定时任务" : "刷新文件与目录"}
+          title={props.mode === "task" ? "刷新定时任务"
+            : props.mode === "app" ? "刷新应用能力" : "刷新文件与目录"}
           onClick={() => setRefreshNonce((value) => value + 1)}
         >
           <RefreshIcon />
         </button>
+        <Show when={props.onToggleFullscreen}>
+          <button
+            type="button"
+            class="workbench-panel__fullscreen"
+            aria-label={props.fullscreen ? "退出全屏" : "全屏显示工作区"}
+            title={props.fullscreen ? "退出全屏，恢复对话面板" : "全屏显示工作区"}
+            onClick={props.onToggleFullscreen}
+          >
+            <Show when={props.fullscreen} fallback={<FullscreenIcon />}>
+              <RestoreIcon />
+            </Show>
+          </button>
+        </Show>
         <button
           type="button"
           class="workbench-panel__close"
@@ -248,11 +302,36 @@ export const Workbench = (props: WorkbenchProps) => {
 
       <div
         class="workbench-panel__body"
-        classList={{ "workbench-panel__body--files": props.mode === "default" }}
+        classList={{
+          "workbench-panel__body--files":
+            props.mode === "default" || props.mode === "task" || props.mode === "app",
+        }}
       >
-        <Show
-          when={props.mode === "tasks"}
-          fallback={
+        <Switch>
+          <Match when={props.mode === "video"}>
+            <VideoStudio embedded sessionID={props.videoSessionID} onOpenProject={props.onOpenVideo ?? (() => undefined)} />
+          </Match>
+          <Match when={props.mode === "task"}>
+            <TaskCenter
+              onToast={props.onToast}
+              searchQuery={searchQuery()}
+              refreshNonce={refreshNonce()}
+            />
+          </Match>
+          <Match when={props.mode === "app"}>
+            <ConfigPanel
+              section={props.appSection ?? "agents"}
+              agents={props.appAgents ?? []}
+              skills={props.appSkills ?? []}
+              onSection={(section) => props.onAppSection?.(section)}
+              onToast={props.onToast}
+              onOpenFile={(path) => props.onOpenConfigFile?.(path)}
+              onOpenPlugin={(id) => props.onOpenConfigPlugin?.(id)}
+              searchQuery={searchQuery()}
+              refreshNonce={refreshNonce()}
+            />
+          </Match>
+          <Match when={props.mode === "default"}>
             <FileWorkbench
               directory={props.directory}
               filter={searchQuery()}
@@ -269,16 +348,10 @@ export const Workbench = (props: WorkbenchProps) => {
               onOpenTerminal={(directory) => setTerminalRequest({ directory, nonce: Date.now() })}
               request={props.fileRequest}
             />
-          }
-        >
-          <TaskCenter
-            onToast={props.onToast}
-            searchQuery={searchQuery()}
-            refreshNonce={refreshNonce()}
-          />
-        </Show>
+          </Match>
+        </Switch>
       </div>
-      <Show when={props.mode !== "tasks"}>
+      <Show when={props.mode === "default"}>
         <TerminalDock
           sessionKey={props.sessionKey}
           directory={props.directory}

@@ -28,7 +28,6 @@ import { SettingsModal } from "../SettingsModal"
 import { Sidebar, type SidebarPanel, type SidebarProject } from "../Sidebar"
 import { SessionViewSwitcher } from "../SessionViewSwitcher"
 import { Workbench } from "../Workbench"
-import { ConfigPanel } from "../ConfigCenter/ConfigPanel"
 import { ConfigWelcome } from "../ConfigCenter/ConfigWelcome"
 import { UpdateModal } from "../UpdateModal"
 import { Welcome } from "../Welcome"
@@ -54,8 +53,10 @@ import {
 } from "../../services/sessionStatus"
 import { clearSessionUnread, markSessionUnread } from "../../services/sessionUnread"
 import { formatElapsedFull } from "../../services/duration"
+import { ensureVideoProject } from "../../services/videoProject"
 import {
   configSectionFromLocation,
+  configSessionFromLocation,
   isConfigRoute,
   isTasksRoute,
   isVideoRoute,
@@ -74,31 +75,30 @@ import {
 } from "../../services/route"
 import { handleAgentEvent, reportInteraction, type CreateProjectArgs, type CreateProjectResult, type RefreshResult, type RefreshTarget, type UIActions } from "../../services/agentBridge"
 import type { FileRequest } from "../Workbench/FileWorkbench"
-import { VideoStudio } from "../VideoStudio"
 import "./Chatbot.css"
 
-const CONFIG_AGENT = "配置管理"
+const CONFIG_AGENT = "应用管理"
 const CONFIG_TITLE: Record<ConfigSection, string> = {
-  experts: "专家配置",
+  agents: "专家配置",
   skills: "技能配置",
   plugins: "插件配置",
-  connectors: "连接器配置",
+  mcps: "连接器配置",
 }
 
 const isConfigSection = (panel: string): panel is ConfigSection =>
-  panel === "experts" || panel === "skills" || panel === "plugins" || panel === "connectors"
+  panel === "agents" || panel === "skills" || panel === "plugins" || panel === "mcps"
 /** 配置面板：目录与专家由配置入口固定，不允许在输入框里改。 */
 const isPresetPanel = (panel: string): boolean => isConfigSection(panel)
 
 const CONFIG_SECTION_LABEL: Record<ConfigSection, string> = {
-  experts: "专家",
+  agents: "专家",
   skills: "技能",
   plugins: "插件",
-  connectors: "连接器",
+  mcps: "连接器",
 }
 /** 内置用途的 agent（SDK 自带 + 应用预置），不给用户在「召唤专家」里选择：
  *  - SDK 自带：general/explore/compaction/title/summary/build/plan
- *  - 应用预置：默认 agent 由 boot.ai.agent 决定、任务管理/任务执行（定时任务）、配置管理（配置入口）
+ *  - 应用预置：默认 agent 由 boot.ai.agent 决定、任务管理/任务执行（定时任务）、应用管理（应用中心入口）
  * 这些通过各自的功能入口使用，不作为可召唤的业务专家。 */
 const SDK_BUILTIN_AGENTS = new Set([
   "general", "explore", "compaction", "title", "summary", "build", "plan",
@@ -378,6 +378,37 @@ const sessionTimeLabel = (value: number | undefined): string => {
 const matchesModel = (model: ModelInfo, ref: { id: string; providerID: string }): boolean =>
   model.providerID === ref.providerID && (model.modelID ?? model.id) === ref.id
 
+/**
+ * 选中模型的唯一优先级：最近使用 > 默认配置 > 列表第一个。
+ * 最近使用来自本地偏好（用户主动选过即写入）；默认配置来自 boot.ai.model，
+ * 其次目录返回的默认模型；都没有时取列表第一个。
+ */
+const resolveModelByPriority = (
+  models: readonly ModelInfo[],
+  bootModel: string,
+  defaultModel: ModelInfo | null,
+): ModelInfo | null => {
+  const saved = readSavedModel()
+  if (saved) {
+    const recent = models.find((model) => matchesModel(model, saved))
+    if (recent) return recent
+  }
+  if (bootModel) {
+    const configured = models.find(
+      (model) =>
+        `${model.providerID}/${model.modelID ?? model.id}` === bootModel ||
+        model.id === bootModel ||
+        (model.modelID ?? model.id) === bootModel,
+    )
+    if (configured) return configured
+  }
+  if (defaultModel) {
+    const fallback = models.find((model) => matchesModel(model, defaultModel))
+    if (fallback) return fallback
+  }
+  return models[0] ?? null
+}
+
 const compareMessages = (left: SessionMessageInfo, right: SessionMessageInfo): number => {
   const created = (left.time?.created ?? 0) - (right.time?.created ?? 0)
   if (created !== 0) return created
@@ -456,6 +487,8 @@ const friendlyError = (error: unknown, fallback: string): string => {
 export const Chatbot = (props: ChatbotProps) => {
   const [catalog, setCatalog] = createSignal<Catalog>(emptyCatalog)
   const [selected, setSelected] = createSignal<ModelInfo | null>(null)
+  // 配置里的默认模型名（boot.ai.model），用于「最近使用 > 默认配置 > 列表第一个」。
+  const [bootModel, setBootModel] = createSignal("")
   const [selectedVariant, setSelectedVariant] = createSignal<string | undefined>(undefined)
   const [modelsOpen, setModelsOpen] = createSignal(false)
   const [projects, setProjects] = createSignal<readonly ProjectChoice[]>([])
@@ -660,6 +693,12 @@ export const Chatbot = (props: ChatbotProps) => {
   const initialWorkbenchOpen = workbenchFromLocation()
   const [sidebarOpen, setSidebarOpen] = createSignal(!sidebarMedia.matches && !initialWorkbenchOpen)
   const [workbenchOpen, setWorkbenchOpen] = createSignal(initialWorkbenchOpen)
+  const [workbenchFullscreen, setWorkbenchFullscreen] = createSignal(false)
+  // 当前业务场景：由入口决定，不由 URL 推断。所有标题、空态、会话 URL 都从这里派生。
+  type Scene = "session" | "task" | "video" | "app"
+  const sceneFromURL = (): Scene =>
+    isVideoRoute() ? "video" : isTasksRoute() ? "task" : isConfigRoute() ? "app" : "session"
+  const [scene, setScene] = createSignal<Scene>(sceneFromURL())
   // /video/:id 的会话 id。视频创作把自己渲染成右侧工作区的具象化编辑器。
   const [videoSessionID, setVideoSessionID] = createSignal<string | undefined>(
     videoLocationFromURL().sessionID,
@@ -757,12 +796,13 @@ export const Chatbot = (props: ChatbotProps) => {
   }
   const toggleWorkbench = (): void => {
     if (workbenchOpen()) {
+      setWorkbenchFullscreen(false)
       setWorkbenchOpen(false)
       writeWorkbenchHash(false)
       setSidebarOpen(sidebarBeforeWorkbench)
       return
     }
-    // 没有显式项目或会话目录时没有工作区根，不用 paths.projects 兜底。
+    // 没有显式项目或会话目录时没有工作区根，提示选择项目。
     if (currentWorkDirectory() === undefined) {
       toast("请选择项目")
       return
@@ -772,13 +812,25 @@ export const Chatbot = (props: ChatbotProps) => {
     setWorkbenchOpen(true)
     writeWorkbenchHash(true)
   }
-  /** 进入视频创作：收起侧栏、展开工作区，并把聊天切到对应会话。 */
+  const VIDEO_AGENT: AgentChoice = { id: "视频创作", name: "视频创作", mode: "primary" }
+
+  /** 视频创作：进入场景总览，默认「视频创作」代理，写 /video。与定时任务同构。 */
+  const openVideoCenter = (): void => {
+    setScene("video")
+    setVideoSessionID(undefined)
+    const agent = agents().find((item) => item.id === "视频创作") ?? VIDEO_AGENT
+    startFreshChat({ panel: "chat", agent, writeURL: () => writeVideoURL(undefined, "replace") })
+  }
+
+  /** 从视频列表打开某个会话（VideoStudio 内点击）：只切会话与 URL，不碰工作区开合。 */
   const openVideoProject = (sessionID: string | undefined): void => {
+    if (sessionID === undefined) {
+      openVideoCenter()
+      return
+    }
+    setScene("video")
     setVideoSessionID(sessionID)
     writeVideoURL(sessionID)
-    setSidebarOpen(false)
-    setWorkbenchOpen(true)
-    if (!sessionID) return
     const match = sessions().find((info) => info.id === sessionID)
     if (match && session()?.id !== sessionID) void openSession(match, { writeURL: false })
   }
@@ -924,7 +976,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
   // 空态 MDX 按当前页面从 public/presets 读取；dashboard / tasks / video 共用面板布局。
   const currentPresetKey = (): PresetKey =>
-    isVideoRoute() ? "video" : activePanel() === "tasks" ? "task" : presetKeyForPath(window.location.pathname)
+    scene() === "video" ? "video" : scene() === "task" ? "task" : "session"
   const [presetMdx, setPresetMdx] = createSignal<string | null>(null)
   createEffect(() => {
     const key = currentPresetKey()
@@ -1019,6 +1071,22 @@ export const Chatbot = (props: ChatbotProps) => {
     scheduleToastDismiss()
   }
 
+  /**
+   * 视频创作：选中/创建项目后，保证根目录有 manifest.json 与六个约定目录，
+   * 然后把该目录设为工作区根并展开工作区（写 #workbench）。
+   */
+  const ensureVideoAndOpen = (directory: string): void => {
+    setWorkbenchDirectory(directory)
+    void ensureVideoProject(directory)
+      .catch(() => toast("视频工程初始化失败，请检查目录权限"))
+      .finally(() => {
+        sidebarBeforeWorkbench = sidebarOpen()
+        setSidebarOpen(false)
+        setWorkbenchOpen(true)
+        writeWorkbenchHash(true)
+      })
+  }
+
   const copyToast = async (): Promise<void> => {
     const message = toastText()
     if (message.length === 0) return
@@ -1101,25 +1169,10 @@ export const Chatbot = (props: ChatbotProps) => {
         return
       }
       setCatalog(next)
-      // 默认模型：boot.ai.model 优先，其次目录默认，再其次第一个，不写死。
-      const bootModel = (await loadRuntimeInfo()).aiModel
-      setSelected((current) => {
-        const saved = readSavedModel()
-        const candidates = [current, saved]
-        for (const candidate of candidates) {
-          if (!candidate) continue
-          const match = next.models.find((model) => matchesModel(model, candidate))
-          if (match) return match
-        }
-        if (bootModel) {
-          const match = next.models.find(
-            (model) => `${model.providerID}/${model.modelID ?? model.id}` === bootModel ||
-              model.id === bootModel || (model.modelID ?? model.id) === bootModel,
-          )
-          if (match) return match
-        }
-        return next.defaultModel ?? next.models[0] ?? null
-      })
+      const configured = (await loadRuntimeInfo()).aiModel
+      setBootModel(configured)
+      // 唯一优先级：最近使用 > 默认配置 > 列表第一个。
+      setSelected(resolveModelByPriority(next.models, configured, next.defaultModel))
       const saved = readSavedModel()
       if (saved?.variant) {
         const match = next.models.find((model) => matchesModel(model, saved))
@@ -1139,7 +1192,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const openAgentPicker = (): void => {
-    if (isPresetPanel(activePanel())) return
+    if (isPresetPanel(activePanel()) && !isConfigSection(activePanel())) return
     setAgentOpen(true)
   }
 
@@ -1496,15 +1549,34 @@ export const Chatbot = (props: ChatbotProps) => {
         return unique
       }
     }
-    const selected = selectedProject()
-    if (!selected) return unique
+    // 刷新恢复：没有会话时从偏好还原用户显式选择的项目。工作区根目录必须等于
+    // 显式选择的项目，不能退回应用数据根（projects）或上一个会话的目录。
+    // 会话活跃时上面已按会话目录收敛并 return，不会被这里覆盖。
+    const savedID = readPreference(PROJECT_STORAGE_KEY)
+    const savedMatch = savedID
+      ? unique.find((project) => project.id === savedID || project.canonical === savedID)
+      : undefined
+    // 本地选择的目录不是注册项目，偏好里存的是路径：用路径重建本地占位项目，
+    // 刷新后仍显示同一工作区根目录。
+    const localFromPath =
+      !savedMatch && savedID?.startsWith("/")
+        ? {
+            id: `local:${savedID}`,
+            canonical: savedID,
+            label: projectLabelFor(savedID),
+            created: Date.now(),
+            updated: Date.now(),
+          }
+        : undefined
+    const preferred = selectedProject() ?? savedMatch ?? localFromPath
+    if (!preferred) return unique
     // global 是 SDK 的隐式项目，可能指向历史目录（例如 prototype），
     // 不能用它的 id 去匹配真实项目。
     const match =
-      unique.find((project) => project.canonical === selected.canonical) ??
-      (selected.id === "global"
+      unique.find((project) => project.canonical === preferred.canonical) ??
+      (preferred.id === "global"
         ? undefined
-        : unique.find((project) => project.id === selected.id))
+        : unique.find((project) => project.id === preferred.id))
     if (match) setSelectedProject(match)
     return unique
   }
@@ -1582,8 +1654,13 @@ export const Chatbot = (props: ChatbotProps) => {
     sessionID: string | undefined,
     mode: "push" | "replace" = "push",
   ): void => {
-    if (isVideoRoute()) writeVideoURL(sessionID, mode)
-    else if (activePanel() === "tasks") writeTasksURL(sessionID, mode)
+    if (scene() === "video") writeVideoURL(sessionID, mode)
+    else if (scene() === "task") writeTasksURL(sessionID, mode)
+    else if (scene() === "app") writeConfigURL(
+      isConfigSection(activePanel()) ? activePanel() as ConfigSection : "agents",
+      sessionID,
+      mode,
+    )
     else writeSessionURL(sessionID, mode)
   }
 
@@ -1680,10 +1757,10 @@ export const Chatbot = (props: ChatbotProps) => {
   const configTabs = (
     _section: ConfigSection,
   ): readonly { readonly section: ConfigSection; readonly label: string }[] => [
-    { section: "experts", label: "专家" },
+    { section: "agents", label: "专家" },
     { section: "skills", label: "技能" },
     { section: "plugins", label: "插件" },
-    { section: "connectors", label: "连接器" },
+    { section: "mcps", label: "连接器" },
   ]
 
   /** 同组 tab 切换：只换管理面板与 URL，不新建会话。 */
@@ -1691,7 +1768,7 @@ export const Chatbot = (props: ChatbotProps) => {
     if (activePanel() === section) return
     setCapabilityQuery("")
     setActivePanel(section)
-    writeConfigURL(section)
+    writeConfigURL(section, session()?.id)
   }
 
   const configTabIndex = (): number => {
@@ -1724,12 +1801,12 @@ export const Chatbot = (props: ChatbotProps) => {
     startFreshChat({ panel: section, agent, writeURL: () => writeConfigURL(section) })
   }
 
-  /** 进入配置入口：只设置预设，会话按落地目录恢复；不主动建会话。 */
-  const enterConfig = async (section: ConfigSection = "experts"): Promise<void> => {
+  /** 进入应用中心（与定时任务同构）：设置预设，会话按落地目录恢复；工作区开合由 #workbench 决定。 */
+  const enterConfig = async (section: ConfigSection = "agents"): Promise<void> => {
+    setScene("app")
     const current = session()
     if (current && current.agent !== CONFIG_AGENT) dailySessionSnapshot = current
     setConfigPanelOpen(false)
-    closeWorkbench()
     setCapabilityQuery("")
     setSelectedProject(null)
     setSelectedAgent(agents().find((item) => item.id === CONFIG_AGENT) ?? CONFIG_AGENT_CHOICE)
@@ -1768,8 +1845,9 @@ export const Chatbot = (props: ChatbotProps) => {
 
   /** 定时任务：进入跨项目任务总览，输入区沿用「任务管理」代理与当前项目目录。 */
   const openTaskCenter = (): void => {
+    setScene("task")
     const agent = agents().find((item) => item.id === "任务管理") ?? TASK_AGENT
-    startFreshChat({ panel: "tasks", agent, writeURL: () => writeTasksURL(undefined, "replace") })
+    startFreshChat({ panel: "task", agent, writeURL: () => writeTasksURL(undefined, "replace") })
   }
 
   const applyTaskPrompt = (prompt: string): void => {
@@ -1830,13 +1908,13 @@ export const Chatbot = (props: ChatbotProps) => {
     openHistory(directory)
   }
 
-  /** 历史里打开配置会话时，保持 /config/* 路由，不跳到裸 session URL。 */
+  /** 历史里打开配置会话时，保持 /{section}/* 路由，不跳到裸 session URL。 */
   const openSessionFromHistory = (info: SessionInfo): void => {
     const directory = historyDirectory()
     if (directory !== undefined && directory === configRoot()) {
       const section: ConfigSection = isConfigSection(activePanel())
         ? (activePanel() as ConfigSection)
-        : "experts"
+        : "agents"
       void openSession(info, { writeURL: false }).then(() => writeConfigURL(section))
       return
     }
@@ -2073,28 +2151,33 @@ export const Chatbot = (props: ChatbotProps) => {
       }
       // /video deep link：收起侧栏 + 展开工作区，并按 URL 里的会话切过去。
       if (isVideoRoute()) {
+        setScene("video")
         const videoID = videoLocationFromURL().sessionID
         setVideoSessionID(videoID)
-        sidebarBeforeWorkbench = sidebarOpen()
-        setSidebarOpen(false)
-        setWorkbenchOpen(true)
         if (videoID) {
           const match = sessions().find((info) => info.id === videoID)
           if (match && session()?.id !== videoID) void openSession(match, { writeURL: false })
         }
         return
       }
-      // /config deep link: open the requested config section on refresh.
+      // /app deep link: open the requested config section on refresh.
       if (isConfigRoute()) {
-        const section = configSectionFromLocation() ?? "experts"
+        const section = configSectionFromLocation() ?? "agents"
         setActivePanel(section)
-        void enterConfig(section)
+        void enterConfig(section).then(() => {
+          const configID = configSessionFromLocation()
+          if (configID) {
+            const match = sessions().find((info) => info.id === configID)
+            if (match && session()?.id !== configID) void openSession(match, { writeURL: false })
+          }
+        })
         return
       }
       // Deep link / refresh: restore the session encoded in the URL once the
       // session list is available. `openSession` writes the canonical URL back.
       const target = sessionFromLocation()
       if (!target || session()?.id === target) return
+      setScene("session")
       const match = sessions().find((info) => info.id === target)
       if (match) void openSession(match)
       else writeSessionURL(undefined, "replace")
@@ -2104,10 +2187,9 @@ export const Chatbot = (props: ChatbotProps) => {
       syncWorkbenchFromLocation()
       // 视频创作路由：工作区固定展示剪辑器，聊天跟随 URL 里的会话。
       if (isVideoRoute()) {
+        setScene("video")
         const videoID = videoLocationFromURL().sessionID
         setVideoSessionID(videoID)
-        setSidebarOpen(false)
-        setWorkbenchOpen(true)
         if (videoID) {
           const match = sessions().find((info) => info.id === videoID)
           if (match && session()?.id !== videoID) void openSession(match, { writeURL: false })
@@ -2120,22 +2202,29 @@ export const Chatbot = (props: ChatbotProps) => {
         openTaskCenter()
         return
       }
-      // /config is a workspace route, not a session; keep the config section open.
+      // 应用中心是工作区路由，不是会话路由；保持分类面板打开并恢复会话。
       if (isConfigRoute()) {
-        const section = configSectionFromLocation() ?? "experts"
+        const section = configSectionFromLocation() ?? "agents"
         if (activePanel() !== section) {
           setActivePanel(section)
           void enterConfig(section)
         }
+        const configID = configSessionFromLocation()
+        if (configID) {
+          const match = sessions().find((info) => info.id === configID)
+          if (match && session()?.id !== configID) void openSession(match, { writeURL: false })
+        }
         return
       }
-      // Leaving /config via back/forward: restore the daily session.
+      // Leaving /app via back/forward: restore the daily session.
       if (isConfigSection(activePanel())) leaveConfig()
       if (!sessionID) {
+        setScene("session")
         newSession()
         return
       }
       if (session()?.id === sessionID) return
+      setScene("session")
       const match = sessions().find((info) => info.id === sessionID)
       if (match) {
         void openSession(match)
@@ -2429,7 +2518,11 @@ export const Chatbot = (props: ChatbotProps) => {
       setAttachments([])
       setSession(created)
       writeSessionURLForRoute(created.id)
-      if (isVideoRoute()) setVideoSessionID(created.id)
+      if (scene() === "video") {
+        setVideoSessionID(created.id)
+        const createdDir = created.location?.directory ?? workspaceChoice.canonical
+        ensureVideoAndOpen(createdDir)
+      }
       void refreshProjects()
       setDrafts((current) => {
         if (!(NEW_SESSION_KEY in current)) return current
@@ -2847,7 +2940,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const sendFromComposer = (mode: "steer" | "queue" = "steer") => {
-    // 配置页的 session() 已是配置会话（配置管理 agent + configRoot 目录），
+    // 应用中心的 session() 已是配置会话（应用管理 agent + configRoot 目录），
     // 直接用原生 send 即可，消息气泡/命令菜单全部复用主 chatbot。
     void send(mode)
   }
@@ -2857,7 +2950,7 @@ export const Chatbot = (props: ChatbotProps) => {
     const agent = selectedAgent()
     if (
       agent &&
-      (agent.id === "任务管理" || agent.id === "任务执行" || agent.id === "配置管理")
+      (agent.id === "任务管理" || agent.id === "任务执行" || agent.id === "应用管理")
     ) {
       setSelectedAgent(defaultAgent() ?? null)
       savePreference(AGENT_STORAGE_KEY, defaultAgent()?.id ?? "")
@@ -2942,7 +3035,9 @@ export const Chatbot = (props: ChatbotProps) => {
     readonly directory?: string
     readonly writeURL: () => void
   }): void => {
-    if (workbenchOpen()) {
+    // 进入任务场景时保留工作区与 #workbench（刷新 /task#workbench 不能丢 hash）。
+    // 进入任务或应用中心时保留工作区与 #workbench（刷新不能丢 hash）。
+    if (workbenchOpen() && options.panel !== "task" && !isConfigSection(options.panel)) {
       setWorkbenchOpen(false)
       setSidebarOpen(sidebarBeforeWorkbench)
       writeWorkbenchHash(false)
@@ -2958,6 +3053,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const startNewChat = () => {
+    setScene("session")
     startFreshChat({
       panel: "chat",
       agent: defaultAgent() ?? null,
@@ -2977,10 +3073,10 @@ export const Chatbot = (props: ChatbotProps) => {
     setSelectedAgent(null)
     savePreference(AGENT_STORAGE_KEY, null)
 
-    const defaultModel = catalog().defaultModel ?? catalog().models[0] ?? selected()
-    setSelected(defaultModel)
+    const chosen = resolveModelByPriority(catalog().models, bootModel(), catalog().defaultModel)
+    setSelected(chosen)
     setSelectedVariant(undefined)
-    if (defaultModel) saveModel(defaultModel)
+    if (chosen) saveModel(chosen)
     else savePreference(MODEL_STORAGE_KEY, null)
   }
 
@@ -3085,26 +3181,10 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
-  const createProject = async (directory: string): Promise<void> => {
-    const target = directory.trim()
-    if (target.length === 0) throw new Error("请选择工作目录")
-    setApiDirectory(target)
-    const known = projects().find((project) => project.canonical === target)
-    const project = await registerProject(target)
-    if (known) {
-      selectProject(project)
-      return
-    }
-    setSelectedProject(project)
-    savePreference(PROJECT_STORAGE_KEY, project.id)
-    setApiDirectory(target)
-    await reloadProjectConfig(target, true)
-    newSession()
-    scheduleSessionsRefresh()
-  }
-
   const selectProject = (project: SidebarProject) => {
-    if (activePanel() === "tasks") {
+    // 显式选择项目后，工作区根目录必须等于该项目：清掉可能残留的旧目录覆盖。
+    setWorkbenchDirectory(undefined)
+    if (activePanel() === "task") {
       // 任务页选项目只决定新任务的落点，停留在任务总览，不切到普通对话。
       setSelectedProject(project)
       savePreference(PROJECT_STORAGE_KEY, project.id)
@@ -3119,6 +3199,11 @@ export const Chatbot = (props: ChatbotProps) => {
     setApiDirectory(project.canonical)
     void reloadProjectConfig(project.canonical, true)
     setActivePanel("chat")
+
+    if (scene() === "video") {
+      ensureVideoAndOpen(project.canonical)
+      return
+    }
 
     // 点击项目总是进入该目录下的新对话，不加载历史会话。
     if (current === null) return
@@ -3181,6 +3266,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const openRecentSession = (info: SessionInfo) => {
+    setScene("session")
     setActivePanel("chat")
     void openSession(info)
   }
@@ -4141,7 +4227,7 @@ export const Chatbot = (props: ChatbotProps) => {
   let titleInput: HTMLInputElement | undefined
 
   const renderSessionViewSwitcher = () => (
-    <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
+    <Show when={activePanel() === "chat" || activePanel() === "task"}>
       <SessionViewSwitcher
         session={session()}
         childSessions={children()}
@@ -4162,7 +4248,11 @@ export const Chatbot = (props: ChatbotProps) => {
     <>
       <div
         class="app"
-        classList={{ "app--workbench": workbenchOpen(), "is-resizing": splitResizing() }}
+        classList={{
+          "app--workbench": workbenchOpen(),
+          "is-resizing": splitResizing(),
+          "app--workbench-fullscreen": workbenchFullscreen(),
+        }}
         style={splitStyle()}
       >
         <aside class="sidebar" classList={{ "is-collapsed": !sidebarOpen() }} aria-hidden={!sidebarOpen()}>
@@ -4192,9 +4282,9 @@ export const Chatbot = (props: ChatbotProps) => {
               activeSessionID={session()?.id}
               activePanel={activePanel()}
               onNewChat={startNewChat}
-              onOpenVideo={() => openVideoProject(undefined)}
+              onOpenVideo={() => openVideoCenter()}
               onSelectPanel={(panel) => {
-                if (panel === "tasks") {
+                if (panel === "task") {
                   openTaskCenter()
                   // 侧栏入场的展示效果：隐藏侧栏、展开工作区并写入 #workbench。
                   sidebarBeforeWorkbench = sidebarOpen()
@@ -4203,8 +4293,13 @@ export const Chatbot = (props: ChatbotProps) => {
                   writeWorkbenchHash(true)
                   return
                 }
-                if (panel === "experts" || panel === "skills" || panel === "plugins" || panel === "connectors") {
+                if (panel === "agents" || panel === "skills" || panel === "plugins" || panel === "mcps") {
                   void enterConfig(panel)
+                  // 与定时任务同构的入场：隐藏侧栏、展开工作区并写入 #workbench。
+                  sidebarBeforeWorkbench = sidebarOpen()
+                  setSidebarOpen(false)
+                  setWorkbenchOpen(true)
+                  writeWorkbenchHash(true)
                   return
                 }
                 // Leaving config: restore the daily session and its URL.
@@ -4259,9 +4354,11 @@ export const Chatbot = (props: ChatbotProps) => {
                 >
                   {isConfigSection(activePanel())
                     ? "应用中心"
-                    : activePanel() === "tasks"
-                      ? "定时任务"
-                      : session()?.title || "开始对话"}
+                    : scene() === "video"
+                      ? "视频创作"
+                      : scene() === "task"
+                        ? "定时任务"
+                        : session()?.title || "开始对话"}
                 </strong>
               }
             >
@@ -4285,7 +4382,7 @@ export const Chatbot = (props: ChatbotProps) => {
             {renderSessionViewSwitcher()}
           </div>
           <div class="topbar__right">
-          <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
+          <Show when={activePanel() === "chat" || activePanel() === "task"}>
             <button
               type="button"
               class="topbar__info topbar__info--status"
@@ -4320,17 +4417,17 @@ export const Chatbot = (props: ChatbotProps) => {
           <Show
             when={
               activePanel() === "chat" ||
-              activePanel() === "tasks" ||
+              activePanel() === "task" ||
               isConfigSection(activePanel())
             }
           >
-            <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
+            <Show when={activePanel() === "chat" || activePanel() === "task"}>
               <button
                 type="button"
                 class="topbar__workbench-toggle"
                 aria-label="新会话"
                 title="新会话（沿用当前工作目录、专家和模型）"
-                onClick={activePanel() === "tasks" ? openTaskCenter : newChatKeepingContext}
+                onClick={activePanel() === "task" ? openTaskCenter : newChatKeepingContext}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 4.2a7.8 7.8 0 1 1-4.2 14.37L4.2 19.8l1.2-3.62A7.8 7.8 0 0 1 12 4.2Z" />
@@ -4368,7 +4465,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 </svg>
               </button>
             </Show>
-            <Show when={activePanel() === "chat" || activePanel() === "tasks"}>
+            <Show when={activePanel() === "chat" || activePanel() === "task"}>
             <button
               type="button"
               class="topbar__workbench-toggle"
@@ -4390,45 +4487,10 @@ export const Chatbot = (props: ChatbotProps) => {
         </header>
 
         <main class="workspace">
-        <Show when={isConfigSection(activePanel())}>
-          <div class="config-dock">
-            <div class="config-dock__inner">
-            <div class="app-tabs" role="tablist" aria-label="应用类型" style={`--tab-index:${configTabIndex()}`}>
-              <span class="app-tabs__pill" aria-hidden="true" />
-              <For each={configTabs(activePanel() as ConfigSection)}>
-                {(tab) => (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activePanel() === tab.section}
-                    class="app-tabs__tab"
-                    classList={{ "is-active": activePanel() === tab.section }}
-                    onClick={() => switchConfigSection(tab.section)}
-                  >
-                    {tab.label}
-                  </button>
-                )}
-              </For>
-            </div>
-            <ConfigPanel
-              section={activePanel() as ConfigSection}
-              agents={agents()}
-              skills={skills()}
-              onClose={() => {
-                setActivePanel("chat")
-                writeSessionURL(session()?.id, "replace")
-              }}
-              onToast={toast}
-              onOpenFile={openConfigPath}
-              onOpenPlugin={openConfigPlugin}
-            />
-            </div>
-          </div>
-        </Show>
         <Show
           when={
             activePanel() === "chat" ||
-            activePanel() === "tasks" ||
+            activePanel() === "task" ||
             isConfigSection(activePanel())
           }
           fallback={
@@ -4437,7 +4499,7 @@ export const Chatbot = (props: ChatbotProps) => {
             </div>
           }
         >
-          <div class="chat-pane" hidden={isConfigSection(activePanel())}>
+          <div class="chat-pane">
           <div
             class="chat-scroll"
             ref={scrollEl}
@@ -4503,7 +4565,11 @@ export const Chatbot = (props: ChatbotProps) => {
         <div
           class="composer-wrap"
           classList={{ "has-requests": forms().length > 0 || permissions().length > 0 }}
-          hidden={activePanel() !== "chat" && activePanel() !== "tasks"}
+          hidden={
+            activePanel() !== "chat" &&
+            activePanel() !== "task" &&
+            !isConfigSection(activePanel())
+          }
         >
           <Show when={mentionOpen() && mentionItems().length > 0}>
             <div class="command-menu mention-menu" role="listbox" aria-label="提及" ref={(el) => (mentionMenuEl = el)}>
@@ -4809,7 +4875,7 @@ export const Chatbot = (props: ChatbotProps) => {
             />
             <div class="composer__bar">
               <div class="composer__tools">
-                <Show when={!isPresetPanel(activePanel()) && activePanel() !== "tasks"}>
+                <Show when={!isPresetPanel(activePanel()) && activePanel() !== "task"}>
                 <button
                   class="context-button context-button--project"
                   title={selectedProject()?.label ?? "选择项目"}
@@ -4823,7 +4889,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
                 </Show>
-                <Show when={!isPresetPanel(activePanel())}>
+                <Show when={!isPresetPanel(activePanel()) || isConfigSection(activePanel())}>
                 <button class="context-button" title={selectedAgent()?.name ?? "召唤专家"} onClick={openAgentPicker} aria-haspopup="dialog">
                   <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <circle cx="12" cy="8.4" r="3.1" />
@@ -4927,29 +4993,32 @@ export const Chatbot = (props: ChatbotProps) => {
             onDblClick={resetSplit}
             onKeyDown={nudgeSplit}
           />
-          <Show
-            when={isVideoRoute()}
-            fallback={
           <Workbench
             project={selectedProject()?.label ?? "当前工作目录"}
             session={session()?.title || "新会话"}
             sessionKey={session()?.id ?? "__new_session__"}
-            mode={activePanel() === "tasks" ? "tasks" : "default"}
+            mode={scene() === "task" ? "task"
+              : scene() === "app" ? "app"
+              : "default"}
+            videoSessionID={videoSessionID()}
+            onOpenVideo={openVideoProject}
+            appSection={isConfigSection(activePanel()) ? activePanel() as ConfigSection : "agents"}
+            appAgents={agents()}
+            appSkills={skills()}
+            onAppSection={(section) => switchConfigSection(section)}
+            onOpenConfigFile={(path) => openConfigPath(path)}
+            onOpenConfigPlugin={(id) => openConfigPlugin(id)}
             directory={workbenchDirectory() ?? (session() ? sessionDirectory(session()!) : selectedProject()?.canonical)}
             onToast={toast}
             onOpenRun={openTaskRun}
             onSelectProject={openProjectPicker}
             onClose={toggleWorkbench}
+            fullscreen={workbenchFullscreen()}
+            onToggleFullscreen={() => setWorkbenchFullscreen((value) => !value)}
             onSendToChat={sendFileToChat}
             fileRequest={fileRequest()}
             externalRefresh={workspaceRefreshNonce()}
           />
-            }
-          >
-            <div class="workbench-panel workbench-panel--studio">
-              <VideoStudio sessionID={videoSessionID()} onOpenProject={openVideoProject} />
-            </div>
-          </Show>
         </>
       </Show>
 
@@ -4979,7 +5048,23 @@ export const Chatbot = (props: ChatbotProps) => {
       <Show when={projectOpen()}>
         <ProjectCreateModal
           initialPath={selectedProject()?.canonical ?? workspace() ?? "/Users"}
-          onCreate={createProject}
+          onConfirm={(directory) => {
+            if (!directory) return
+            // 确认只做一件事：把所选目录设为当前项目/工作区根目录。
+            // 纯本地选择：不注册项目、不建会话、不创建目录。
+            const local: ProjectChoice = {
+              id: `local:${directory}`,
+              canonical: directory,
+              label: projectLabelFor(directory),
+              created: Date.now(),
+              updated: Date.now(),
+            }
+            setSelectedProject(local)
+            savePreference(PROJECT_STORAGE_KEY, directory)
+            setApiDirectory(directory)
+            setWorkbenchDirectory(directory)
+            if (scene() === "video") ensureVideoAndOpen(directory)
+          }}
           onClose={() => setProjectOpen(false)}
         />
       </Show>

@@ -72,7 +72,7 @@ const CheckIcon = () => (
 
 export const ProjectCreateModal = (props: {
   readonly initialPath?: string | undefined
-  readonly onCreate: (directory: string) => Promise<void>
+  readonly onConfirm: (directory: string) => void
   readonly onClose: () => void
 }) => {
   const [path, setPath] = createSignal(props.initialPath?.trim() || "/Users")
@@ -198,18 +198,10 @@ export const ProjectCreateModal = (props: {
     })
   })
 
-  const choose = async (): Promise<void> => {
-    if (busy()) return
-    setBusy(true)
-    setError("")
-    try {
-      await props.onCreate(path())
-      props.onClose()
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "工作目录创建失败")
-    } finally {
-      setBusy(false)
-    }
+  const choose = (): void => {
+    if (loading()) return
+    props.onConfirm(path().trim())
+    props.onClose()
   }
 
   const createDirectory = async (): Promise<void> => {
@@ -475,8 +467,8 @@ export const ProjectCreateModal = (props: {
         <footer class="project-create__foot">
           <button type="button" class="project-create__cancel" disabled={busy()} onClick={props.onClose}>取消</button>
           <div class="project-create__actions">
-            <button type="button" class="project-create__confirm" disabled={loading() || busy()} onClick={() => void choose()}>
-              {busy() ? "正在创建…" : "选择此目录"}
+            <button type="button" class="project-create__confirm" disabled={loading()} onClick={choose}>
+              确认
             </button>
           </div>
         </footer>

@@ -10,14 +10,14 @@ interface ConfigPreset {
 }
 
 const TITLE: Record<ConfigSection, string> = {
-  experts: "想让我帮你做一个专家？",
+  agents: "想让我帮你做一个专家？",
   skills: "想让我帮你做一个技能？",
   plugins: "想让我写一个插件？",
-  connectors: "想接入什么外部能力？",
+  mcps: "想接入什么外部能力？",
 }
 
 const PRESETS: Record<ConfigSection, readonly ConfigPreset[]> = {
-  experts: [
+  agents: [
     {
       tag: "代码审查",
       title: "代码审查专家",
@@ -77,7 +77,7 @@ const PRESETS: Record<ConfigSection, readonly ConfigPreset[]> = {
       prompt: "帮我写一个插件：注册一个自定义工具，告诉我需要哪些文件和最小实现。",
     },
   ],
-  connectors: [
+  mcps: [
     {
       tag: "代码托管",
       title: "接入 GitHub",
@@ -107,7 +107,7 @@ export interface ConfigWelcomeProps {
 export const ConfigWelcome = (props: ConfigWelcomeProps) => (
   <div class="config-welcome">
     <div class="config-welcome__head">
-      <span class="config-welcome__eyebrow">配置管理</span>
+      <span class="config-welcome__eyebrow">应用管理</span>
       <h2>{TITLE[props.section]}</h2>
       <p>选一个模板填入输入框，或者直接描述你要创建或调整的内容。</p>
     </div>

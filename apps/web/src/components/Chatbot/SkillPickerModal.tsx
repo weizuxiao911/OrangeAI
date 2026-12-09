@@ -12,7 +12,7 @@ interface SkillPickerModalProps {
 type SkillScope = "bundled" | "app" | "project"
 const skillScope = (skill: SkillInfo): SkillScope => {
   if (skill.path.startsWith("skill://")) return "bundled"
-  if (skill.path.includes("/config/skills/")) return "app"
+  if (skill.path.includes("/skills/")) return "app"
   return "project"
 }
 const SCOPE_LABEL: Record<SkillScope, string> = {

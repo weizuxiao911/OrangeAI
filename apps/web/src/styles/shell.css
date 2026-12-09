@@ -26,6 +26,20 @@
     #fefbfa;
 }
 
+/* 工作区全屏：隐藏对话侧与侧栏，工作区占满整个应用。 */
+.app--workbench-fullscreen .sidebar,
+.app--workbench-fullscreen .app__main,
+.app--workbench-fullscreen .app__splitter {
+  display: none;
+}
+
+.app--workbench-fullscreen .workbench-panel {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  border-radius: 0;
+}
+
 .app__splitter {
   position: relative;
   z-index: 20;

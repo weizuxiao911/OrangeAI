@@ -65,8 +65,9 @@ const readRuntimeInfo = async (): Promise<RuntimeInfo> => {
       ragRoot: stringOf(paths, "rag"),
       tmpRoot: stringOf(paths, "tmp"),
       logsRoot: stringOf(paths, "logs"),
+      // 应用配置目录（agents/skills/plugins/opencode.json），server 通过 /api/boot 下发。
+      configRoot: stringOf(paths, "config"),
       // 以下旧概念已取消，相关功能降级
-      configRoot: null,
       globalsRoot: null,
       tasksRoot: null,
       hostname: os,
