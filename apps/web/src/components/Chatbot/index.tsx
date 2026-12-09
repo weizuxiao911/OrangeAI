@@ -1917,6 +1917,17 @@ export const Chatbot = (props: ChatbotProps) => {
       scheduleSessionsRefresh()
     }
     const sessionID = (event.data as { sessionID?: string } | undefined)?.sessionID
+    // 自动重命名（title agent）只触发列表刷新；顶栏读的是单会话快照，需按事件回写 title。
+    if (event.type === "session.renamed") {
+      const renamedTitle = (event.data as { title?: unknown } | undefined)?.title
+      if (
+        typeof renamedTitle === "string" &&
+        sessionID !== undefined &&
+        sessionID === session()?.id
+      ) {
+        setSession((current) => (current && current.id === sessionID ? { ...current, title: renamedTitle } : current))
+      }
+    }
     if (
       sessionID !== undefined &&
       sessionID !== session()?.id &&

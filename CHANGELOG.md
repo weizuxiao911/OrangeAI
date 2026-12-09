@@ -28,7 +28,8 @@
 - 项目默认目录从 `/api/boot` 的 `paths.projects` 读取；未选项目时只有空值才 fallback。源码启动端口改为 34100（`scripts/dev-restart.sh` 注入 `PORT=34100`），产品默认端口仍为 34096。
 - 修复：新建项目不再弹「项目已创建，可在项目→管理中收藏」toast（侧栏项目区当前整块隐藏，该引导指向用户看不见的入口）。
 - 打包：重新编译打包 dmg，使 822c518 的应用根修复真正进入产物——此前安装的二进制仍是修复前旧代码（`data_dir()` 落在无点 `~/OrangeAI`），重编后落 `~/.OrangeAI`。源码期应用根修复见本条上文。
-- 验证：`bun run typecheck` / `test`（14 pass）/ `contract:check`（200 operations）/ `version:check`（000.003.000）全过；Rust `cargo check` 通过；shell `bash -n` 通过；34100 启动 `/health` 正常、`/api/boot` 返回完整字段、插件 RPC `ui-commands/status` 可用；Playwright 真实浏览器验证 DOM 截图渲染正常。
+- 修复自动重命名后顶栏标题不更新：`session.renamed` SSE 事件原先只刷新左侧会话列表，未回写顶栏读取的单会话快照，导致左侧已变、顶栏仍显示旧标题。现按事件的 `sessionID` / `title` 回写当前会话快照（与手动重命名路径一致），保留 `revert` 等字段。
+- 验证：`bun run typecheck` / `test`（14 pass）/ `contract:check`（200 operations）/ `version:check`（000.003.000）全过；Rust `cargo check` 通过；shell `bash -n` 通过；34100 启动 `/health` 正常、`/api/boot` 返回完整字段、插件 RPC `ui-commands/status` 可用；Playwright 真实浏览器验证 DOM 截图渲染正常。本次顶栏修复另跑 `bun run typecheck`（server + webapp）、`test`（14 pass）、`contract:check`（200 operations）、`webapp:build` 全过；当前环境无浏览器工具，顶栏随自动重命名刷新未做真机 UI 验证。
 
 ## 0.2.3（dev 分支，2026-12-07）
 
