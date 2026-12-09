@@ -8,14 +8,7 @@
 | --- | --- | --- |
 | `DESIGN.md` | 技术设计：架构、目录、环境变量、存储、API、容错、验证 | 理解实现与契约 |
 | `MAINTENANCE.md` | 维护手册：变更登记、门禁、分支、打包、基线、发布流程 | 提交/维护/发布前 |
-| `PRODUCT-DIRECTION.md` | 产品方向讨论纪要（FDE / 交付产物编排） | 理解产品定位 |
-| `repository-structure.md` | 仓库结构契约（apps / scripts / 出厂资源边界） | 改目录结构前 |
-| `sidebar-projects.md` | 侧栏项目与工作区设计 | 改项目/工作区 UI |
-| `asr-tts.md` | ASR/TTS 语音方案调研 | 语音能力开发 |
-| `design/` | 产品与交互设计（含 video-delivery） | 改对应产品设计 |
-| `prototype/` | 交互主页评审稿（不是产物） | 评审交互 |
 | `assets/` | 文档图片资源 | 引用截图 |
-| `release-notes/` | 各版本发布说明 | 发布/查历史版本 |
 
 ## 约定
 

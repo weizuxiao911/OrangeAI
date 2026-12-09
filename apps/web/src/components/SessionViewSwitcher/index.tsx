@@ -18,6 +18,9 @@ export interface SessionViewSwitcherProps {
   readonly onOpenChild: (child: SessionInfo) => void
   readonly onBackToParent: () => void
   readonly onStop: (target: SessionInfo) => void
+  /** 可选：由宿主控制菜单开合（如 ⌘/Ctrl+↓ 快捷键）。 */
+  readonly menuOpen?: boolean | undefined
+  readonly onMenuOpenChange?: ((open: boolean) => void) | undefined
 }
 
 const titleOf = (session: SessionInfo): string =>
@@ -56,7 +59,12 @@ const useDismiss = (
  * current session's parentID.
  */
 export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
-  const [menuOpen, setMenuOpen] = createSignal(false)
+  const [internalMenuOpen, setInternalMenuOpen] = createSignal(false)
+  const menuOpen = (): boolean => props.menuOpen ?? internalMenuOpen()
+  const setMenuOpen = (open: boolean): void => {
+    if (props.menuOpen !== undefined) props.onMenuOpenChange?.(open)
+    else setInternalMenuOpen(open)
+  }
   let rootEl: HTMLDivElement | undefined
 
   useDismiss(menuOpen, () => rootEl, () => setMenuOpen(false))
@@ -181,7 +189,7 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
                           ? `切换子会话（${activeChildLabel()}）`
                           : "切换子会话"
                       }
-                      onClick={() => setMenuOpen((open) => !open)}
+                      onClick={() => setMenuOpen(!menuOpen())}
                     >
                       <span
                         class="session-view__children-dot"

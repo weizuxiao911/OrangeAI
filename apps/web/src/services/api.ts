@@ -215,6 +215,11 @@ export const api = {
     dataOf<FileSystemStatInfo>(`/api/fs/stat?path=${encodeURIComponent(path)}`),
   createDirectory: (path: string) =>
     request<null>(`/api/fs/mkdir?path=${encodeURIComponent(path)}`, { method: "POST" }),
+  movePath: (from: string, to: string) =>
+    request<null>(`/api/fs/move`, {
+      method: "POST",
+      body: JSON.stringify({ from, to }),
+    }),
   removePath: (path: string, recursive = false) =>
     request<null>(
       `/api/fs/remove?path=${encodeURIComponent(path)}&recursive=${recursive}`,

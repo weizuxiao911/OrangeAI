@@ -6,8 +6,7 @@
 
 | 脚本 | 用途 | 何时用 |
 | --- | --- | --- |
-| `build-desktop.sh` | 组装出厂资源 + Tauri 构建 dmg，只产出 dmg | 本地打包 |
-| `build-macos-app.sh` | 旧版纯 shell 构建 `.app`（需 `ALLOW_APP_BUNDLE=1`） | 显式要 .app 时 |
+| `build-desktop.sh` | 组装出厂资源 + Tauri 构建 dmg，只产出 `dist/橙子AI.dmg` | 本地打包 |
 | `dev-restart.sh` | 类型检查 + webapp 构建 + 注入路径 + 重启 server | 本地开发启动 |
 | `install.sh` | macOS 一键安装 | 分发安装 |
 | `install.ps1` | Windows 源码安装 | 分发安装 |

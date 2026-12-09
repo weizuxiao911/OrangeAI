@@ -123,6 +123,6 @@ cat <<'EOF'
   系统设置 → 隐私与安全性 → 仍要打开
   或右键应用图标 → 打开
 
-数据目录：~/.OrangeAI（可用 APP_ROOT 覆盖）
-项目目录：数据根下 workspaces/
+应用根：~/.OrangeAI（可用 APP_ROOT 覆盖）
+项目目录：应用根下 projects/
 EOF

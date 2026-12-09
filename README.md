@@ -10,14 +10,14 @@
 
 ## 这是什么
 
-橙子AI不是一个聊天壳，而是一张**能干活的工作台**：
+橙子AI是一张**能干活的工作台**，不是聊天壳：
 
-- AI 在右侧工作区里直接读写文件、跑终端、预览 Markdown / 图片 / docx / pptx / xlsx。
-- 每个会话绑定一个工作目录，项目、会话、产物互不串线。
+- AI 在右侧工作区直接读写文件、跑终端、预览 Markdown / 图片 / docx / pptx / xlsx。
+- 会话绑定工作目录，项目、会话、产物互不串线。
 - 专家、技能、插件、连接器都是普通文件（`agents/*.md`、`skills/*/SKILL.md`、`plugins/`、`opencode.json`），可版本化、可分享。
-- 所有数据留在本机：默认只监听 `127.0.0.1:34096`，除模型请求外不经过第三方。
+- 数据留在本机：只监听 `127.0.0.1:34096`，除模型请求外不经过第三方。
 
-底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整暴露 OpenCode V2 契约（200 个 operation，192 个可用，其余是 SDK 版本边界上的显式 501），所以任何兼容 OpenCode 的客户端也能直接接进来。
+底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整注册 OpenCode V2 契约的 200 个 operation（机器可读统计 191 supported + 9 unsupported，功能口径 192 可用 + 8 个显式 501；差额是 `pty.connect`，由边缘 WebSocket 桥接实现），兼容 OpenCode 的客户端可直接接入。
 
 ## 功能
 
@@ -25,11 +25,23 @@
 | --- | --- |
 | 会话 | 流式回复、思考过程、消息回退、分支、历史会话、回收站 |
 | 工作区 | 文件树、文本/Markdown/MDX/HTML/图片/docx/pptx/xlsx/音视频预览、在线编辑保存、下载、AI 改完自动刷新 |
-| 终端 | 工作区底部多标签终端，真实 PTY |
-| 项目 | 任意目录即项目，收藏管理，AI 可在项目根下自动开新工作区 |
+| 终端 | 工作区底部多标签终端，真实 PTY；`⌘/Ctrl+↓` 展开顶栏子会话菜单 |
+| 项目 | 任意目录即项目，输入区可切换；未选项目发消息时自动建时间戳目录 |
 | 专家·技能 / 插件·连接器 | 配置对话 + 右侧管理面板；插件按 `opencode.json` 的 `plugins` 启停，连接器支持远程 URL 与本地命令 MCP |
-| 定时任务 | 到点由独立会话执行，任务中心可查看运行记录 |
-| AI 控制 UI | 打开工作区、预览文件、跳转会话、创建项目、刷新列表、截图 |
+| 定时任务 | 跨所有项目查询任务；由「任务管理」代理创建，到点在对应项目会话执行 |
+| AI 控制 UI | 打开工作区、预览文件、跳转会话、创建项目、刷新列表 |
+
+## 三个入口
+
+dashboard（`/dashboard`）、tasks（`/tasks`）、video（`/video`）共用同一套顶栏、输入框和工作区交互，区别只在默认专家与右侧内容：
+
+| 入口 | 默认专家 | 会话 URL | 右侧面板 |
+| --- | --- | --- | --- |
+| 开始对话 | `橙子AI` | `/session/{sessionID}` | 工作目录 + 内容区 |
+| 定时任务 | `任务管理` | `/task/{sessionID}` | 定时任务卡片 |
+| 视频创作 | `橙子AI` | `/video/{sessionID}` | 视频编辑器 |
+
+空消息时按 URL 加载 `public/presets/{dashboard,tasks,video}.mdx`：欢迎语居中、引导卡片两列，点击卡片把提示词填入输入框，不自动发送。顶栏「历史会话」只在有明确项目或会话目录时出现；未选项目时打开工作区会提示「请选择项目」。
 
 ## 快速安装
 
@@ -55,31 +67,22 @@ curl -fsSL https://raw.githubusercontent.com/weizuxiao911/OrangeAI/dev/scripts/i
 powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/weizuxiao911/OrangeAI/dev/scripts/install.ps1 | iex"
 ```
 
-脚本会：
-
-1. 检测并安装 [Bun](https://bun.sh)（缺失时）
-2. 下载最新源码包到 `D:/.OrangeAI\app`
-3. `bun install` 并构建 webapp
-4. 生成开始菜单快捷方式「橙子AI」
-5. 启动本地服务并打开 <http://127.0.0.1:34096>
-
-要求：Windows 10/11，PowerShell 5.1+。数据在 `D:/.OrangeAI\data`，项目默认在 `文档\橙子AI\workspaces`。安装脚本按 `windows-<arch>-v*` tag 解析该平台最新版本，不依赖 GitHub 全仓库唯一的 Latest 标签。
-
-> Windows 版目前是「本地服务 + 浏览器」形态，没有托盘壳。关闭命令窗口即停止服务。
+脚本安装 Bun、取源码、构建 webapp、生成开始菜单快捷方式「橙子AI」，并启动本地服务 <http://127.0.0.1:34096>。要求 Windows 10/11、PowerShell 5.1+。Windows 版是「本地服务 + 浏览器」形态，没有托盘壳。
 
 ### 首次启动
 
 1. 打开模型选择器，登录服务商或填入 API Key（凭据只存在本机）。
-2. 选择或新建一个项目目录。
-3. 直接开始对话；需要看文件时点右上角「打开工作区」。
+2. 选项目，或直接发消息让应用在 `projects/` 下自动建目录。
+3. 需要看文件时点右上角「打开工作区」。
 
 ## 使用
 
 ### 会话与项目
 
-- 左侧「新对话」建会话；「最近」保留历史，可重命名、分支、删除。
-- 删除会话 = 移入回收站；只有回收站里的「彻底删除」才会删除数据，工作目录和文件不受影响。
-- 切换项目只影响当前会话的工作目录，不会动文件。
+- 左侧「开始对话」建新会话；「最近」保留历史，可重命名、分支、删除。
+- 删除会话 = 移入回收站；只有回收站里的「彻底删除」才删除数据，工作目录和文件不受影响。
+- 输入框的「选择项目」切换当前工作目录；不传项目时发消息会在 `projects/` 下按 `YYYYMMddHHmm` 建子目录（重名追加 `-2`）并自动选中。
+- 顶栏「新会话」沿用当前目录、专家和模型；子会话入口在顶栏会话切换器，输入框不重复放置。
 
 ### 工作区
 
@@ -88,51 +91,49 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 - 点目录浏览，点文件预览；文本、Markdown、XLSX 可直接编辑保存。
 - 文件与目录支持下载（目录打包为 zip）。
 - AI 新建文件会自动打开；修改已有文件只刷新，不抢你正在看的内容。
-- 底部终端与当前工作目录联动。
+- 底部终端与当前工作目录联动；左侧文件列表默认宽 268px，可拖动调整。
 
 ### 专家·技能 / 插件·连接器
 
 侧栏两个入口，每个入口都是配置对话：
 
 - **专家·技能**：专家 / 技能两个 tab；用自然语言或模板创建，写入 `agents/*.md`、`skills/<id>/SKILL.md`。
-- **插件·连接器**：插件 / 连接器两个 tab；连接器写入 `opencode.json` 的 MCP 配置，插件对齐 `opencode.json` 的 `plugins` 数组，放在运行时配置根的 `plugins/<id>/`。
+- **插件·连接器**：插件 / 连接器两个 tab；连接器写入 `opencode.json` 的 MCP 配置，插件对齐 `opencode.json` 的 `plugins` 数组。
 - 顶栏按钮按需展开右侧管理面板：搜索、打开文件、启停插件；创建统一走对话。
 - 配置写入后热加载，不需要重启。
 
 ### 定时任务
 
-左侧「定时任务」进入任务中心：查看下次触发时间、暂停 / 恢复 / 删除任务，打开历史运行记录。
+左侧「定时任务」进入任务总览，列出所有项目的任务：名称、状态、周期、下次与最近运行、所属项目；可暂停、恢复、删除，并打开任务所属会话。
 
-也可以直接对 AI 说「每天早上 9 点提醒我……」，新任务通过对话创建；触发时由独立会话执行，不占用当前对话。
+创建任务用「任务管理」代理，例如「每天早上 9 点检查构建结果」「30 分钟后提醒我开会」。时间含糊时会先确认，不替你决定。任务在对应项目目录运行，运行结果回到该项目会话。
 
 ## 数据与隐私
 
-所有数据都在**应用根**下，分 runtime（运行时）与 data（用户数据）两棵树：
+所有数据都在**应用根** `APP_ROOT` 下，OpenCode 配置与数据按官方 XDG 布局展开：
 
 ```text
-<应用根>/
-  runtime/                       运行时根，对齐 OpenCode 官方 ~
-    .config/opencode/            配置：agents / skills / plugins / opencode.json
-    .local/share|state/opencode/ 会话数据库、凭据、状态
-    .cache/opencode/             缓存
-    globals/                     系统自定义：conf 预设、mcpserver
-  data/                          用户数据根
-    rag/                         知识库
-    workspaces/                  项目
-    tasks/                       定时任务会话
+<APP_ROOT>/
+  .config/opencode/             配置：agents / skills / plugins / opencode.json（OPENCODE_CONFIG_DIR）
+  .local/share|state/opencode/  会话数据库、凭据、状态（XDG_DATA_HOME / XDG_STATE_HOME）
+  .cache/opencode/              缓存（XDG_CACHE_HOME）
+  tmp/                          临时目录（TMPDIR）
+  rag/                          知识库
+  projects/                     用户项目根（默认对话工作目录）
+  logs/                         server 日志
 ```
 
-应用根位置：macOS / Linux 为 `~/.OrangeAI/`，Windows 为 `D:/.OrangeAI/`（无 D 盘时回退 `%USERPROFILE%/.OrangeAI`）。可用环境变量 `APP_ROOT` 整体覆盖（桌面壳、安装脚本、Dockerfile 均读取）。项目默认在数据根的 `workspaces/` 下，也可在「项目 → 管理」里挂载任意目录。
+应用根位置：macOS / Linux 为 `~/.OrangeAI/`，Windows 为 `D:/.OrangeAI/`（无 D 盘回退 `%USERPROFILE%/.OrangeAI`）。可用 `APP_ROOT` 整体覆盖。HOME 保持真实用户家目录，server 与 desktop 都不写 HOME 与 XDG_CONFIG_HOME，只把 XDG_DATA_HOME / STATE_HOME / CACHE_HOME / TMPDIR / OPENCODE_CONFIG_DIR 指向应用根。
 
 - 服务只绑定 `127.0.0.1`，默认没有边缘鉴权；不要直接暴露到公网。
 - 模型请求发往你配置的服务商，其余数据不出本机。
-- 备份：退出应用后复制整个应用根即可；迁移机器时连同项目目录一起拷走。
+- 备份：退出应用后复制整个应用根；迁移机器时连同项目目录一起拷走。
 
 ## 版本与发布
 
-版本号为 `MAJOR.MINOR.PATCH`，每段固定 3 位十进制、左补零（如 `000.003.000`），逐段比较整数；同一平台只升不降，禁止回退、重用、回填。左补零是存储与比较规则，显示和 tag 会去掉前导零（如 `v0.3.0`）。
+版本号为 `MAJOR.MINOR.PATCH`，每段固定 3 位十进制、左补零（如 `000.003.000`），逐段比较整数；同一平台只升不降，禁止回退、重用、回填。显示和 tag 去掉前导零（如 `v0.3.0`）。
 
-平台与架构独立维护：`scripts/versions/macos.json`、`scripts/versions/windows.json` 是唯一事实源，同一平台的多架构共用该平台版本。发布 tag 格式为 `<platform>-<arch>-v<version>`，例如 `macos-arm64-v0.3.0`、`windows-amd64-v0.3.0`。更新检查精确匹配当前 platform + arch，不会跨架构推送。
+平台与架构独立维护：`scripts/versions/macos.json`、`scripts/versions/windows.json` 是唯一事实源。发布 tag 格式为 `<platform>-<arch>-v<version>`，例如 `macos-arm64-v0.3.0`。更新检查精确匹配当前 platform + arch。
 
 版本工具：
 
@@ -144,7 +145,7 @@ bun run version.ts check-tag <tag>    # CI：校验 tag 单调性与事实源一
 
 ## 从源码运行
 
-需要 [Bun](https://bun.sh) 1.2+。源码启动统一用 `dev-restart.sh`：它完成类型检查、webapp 构建、注入应用路径（`<项目根>/.OrangeAI/`）并在 34100 端口启动。
+需要 [Bun](https://bun.sh) 1.2+。源码启动统一用 `dev-restart.sh`：类型检查、webapp 构建、注入应用根路径，在 34100 端口启动。
 
 ```bash
 git clone https://github.com/weizuxiao911/OrangeAI.git
@@ -161,20 +162,20 @@ bash scripts/dev-restart.sh   # http://127.0.0.1:34100/
 (cd apps && bun run test)
 ```
 
-开发模式（需自行注入 `DATA_DIR` / `RUNTIME_DIR` / `PORT` 等路径与端口变量，见 `dev-restart.sh`）：
+开发模式（需自行注入 `APP_ROOT` / `WEB_APP` / `PORT`，见 `dev-restart.sh`）：
 
 ```bash
 (cd apps && bun run dev)        # server，带 watch
 (cd apps && bun run webapp:dev) # Vite dev server，/api 代理到 server 端口
 ```
 
-产品默认监听端口为 34096（见「架构」）；源码启动脚本用 34100。
-
-构建 macOS 托盘应用：
+产品默认监听 34096，源码启动脚本用 34100。构建 macOS 托盘应用：
 
 ```bash
-bash scripts/build-desktop.sh   # 本地只产出 橙子AI.dmg
+bash scripts/build-desktop.sh   # 本地只产出 dist/橙子AI.dmg
 ```
+
+产物统一放根级 `dist/`（gitignored），构建不保留 `.app`。
 
 ## 架构
 
@@ -195,13 +196,13 @@ bash scripts/build-desktop.sh   # 本地只产出 橙子AI.dmg
 设置 `PORT` 后重启，例如 `PORT=34100 bun run start`。
 
 **macOS 提示应用已损坏？**
-先确认下载来源是本仓库 Releases，然后执行 `xattr -dr com.apple.quarantine /Applications/橙子AI.app`。
+确认下载来源是本仓库 Releases，然后执行 `xattr -dr com.apple.quarantine /Applications/橙子AI.app`。
 
 **Windows 提示无法加载脚本？**
 用 `powershell -ExecutionPolicy Bypass -c "..."` 运行；公司电脑被策略限制时，可手动下载源码后执行 `bun install && bun run webapp:build && bun run start`。
 
 **怎么更新？**
-应用启动时和每 6 小时检查 GitHub Releases，只匹配当前平台 + 架构的 tag：侧栏版本徽标出现 `v0.3.0 → v0.4.0` 时点开可看更新说明并前往下载。也可以手动重跑安装脚本或下载新 dmg 覆盖；应用数据不会丢。当前只做提醒，不在应用内替换安装包。
+应用启动时和每 6 小时检查 GitHub Releases，只匹配当前平台 + 架构的 tag；侧栏版本徽标出现新版本时点开可看说明并前往下载。当前只做提醒，不在应用内替换安装包。
 
 **怎么卸载？**
 删除应用与数据目录即可；项目文件独立存放，不会被动。

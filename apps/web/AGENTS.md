@@ -18,7 +18,7 @@
 
 ## 约定
 
-1. 正式 UI 只在这里；评审稿在仓库根 `docs/prototype/`，不混放。
+1. 正式 UI 只在这里；空态 MDX 预设在 `public/presets/`，不混放。
 2. 通过 HTTP/SSE 与 server 交互，不在前端直接访问 server 内部模块。
 3. 产物路径由 launcher 注入 `WEB_APP`，代码不写死 `dist/` 位置。
 4. 面向使用者的编号从 1 起，去 AI 味。

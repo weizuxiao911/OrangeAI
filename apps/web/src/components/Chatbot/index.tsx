@@ -349,7 +349,7 @@ const readPreference = (key: string): string | null => {
 
 const readSplitRatio = (): number => {
   const value = Number(readPreference(SPLIT_STORAGE_KEY))
-  return Number.isFinite(value) && value >= 0.2 && value <= 0.8 ? value : 0.7
+  return Number.isFinite(value) && value >= 0.2 && value <= 0.8 ? value : 0.6
 }
 
 const savePreference = (key: string, value: string | null): void => {
@@ -706,7 +706,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setSplitRatio(clampSplit(Math.min(max, Math.max(min, splitStartRatio - delta))))
   }
   const resetSplit = (): void => {
-    setSplitRatio(0.7)
+    setSplitRatio(0.6)
     try {
       localStorage.removeItem(SPLIT_STORAGE_KEY)
     } catch {
@@ -924,7 +924,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
   // 空态 MDX 按当前页面从 public/presets 读取；dashboard / tasks / video 共用面板布局。
   const currentPresetKey = (): PresetKey =>
-    isVideoRoute() ? "video" : activePanel() === "tasks" ? "tasks" : presetKeyForPath(window.location.pathname)
+    isVideoRoute() ? "video" : activePanel() === "tasks" ? "task" : presetKeyForPath(window.location.pathname)
   const [presetMdx, setPresetMdx] = createSignal<string | null>(null)
   createEffect(() => {
     const key = currentPresetKey()
@@ -1456,8 +1456,7 @@ export const Chatbot = (props: ChatbotProps) => {
       updated: project.time.updated,
       ...(project.vcs === undefined ? {} : { vcs: project.vcs }),
     }))
-    // 同一个目录可能因为 git init 前后产生多个 project id；按 canonical 去重，
-    // 保留最近活跃/更新的一条，避免侧栏出现两个同名项目。
+    // 按 canonical 去重，保留最近活跃/更新的一条，避免侧栏出现两个同名项目。
     const byCanonical = new Map<string, (typeof mapped)[number]>()
     for (const project of mapped) {
       const previous = byCanonical.get(project.canonical)
@@ -1578,13 +1577,13 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
-  /** 同一会话按所在页面写回不同路由：dashboard / tasks / video。 */
+  /** 会话 URL 按入口场景：最近入口 /session/{id}，任务页内 /tasks/{id}，视频 /video/{id}。 */
   const writeSessionURLForRoute = (
     sessionID: string | undefined,
     mode: "push" | "replace" = "push",
   ): void => {
     if (isVideoRoute()) writeVideoURL(sessionID, mode)
-    else if (activePanel() === "tasks" || isTasksRoute()) writeTasksURL(sessionID, mode)
+    else if (activePanel() === "tasks") writeTasksURL(sessionID, mode)
     else writeSessionURL(sessionID, mode)
   }
 
@@ -2092,15 +2091,6 @@ export const Chatbot = (props: ChatbotProps) => {
         void enterConfig(section)
         return
       }
-      // /tasks/<sessionId> 深链：恢复任务页会话，保持 /tasks 路由。
-      const taskID = taskSessionFromLocation()
-      if (taskID !== undefined) {
-        setActivePanel("tasks")
-        setVideoSessionID(undefined)
-        const match = sessions().find((info) => info.id === taskID)
-        if (match && session()?.id !== taskID) void openSession(match, { writeURL: false })
-        return
-      }
       // Deep link / refresh: restore the session encoded in the URL once the
       // session list is available. `openSession` writes the canonical URL back.
       const target = sessionFromLocation()
@@ -2127,16 +2117,7 @@ export const Chatbot = (props: ChatbotProps) => {
       setVideoSessionID(undefined)
       // /tasks/<sessionId> 是任务页会话；/tasks 才是空的工作台入口。
       if (isTasksRoute()) {
-        const taskID = taskSessionFromLocation()
-        if (taskID === undefined) {
-          openTaskCenter()
-          return
-        }
-        setActivePanel("tasks")
-        if (session()?.id !== taskID) {
-          const match = sessions().find((info) => info.id === taskID)
-          if (match) void openSession(match, { writeURL: false })
-        }
+        openTaskCenter()
         return
       }
       // /config is a workspace route, not a session; keep the config section open.
@@ -2203,7 +2184,7 @@ export const Chatbot = (props: ChatbotProps) => {
         backgroundCurrent()
         return
       }
-      if (event.key === "ArrowDown" && activePanel() === "chat" && runningChildren().length > 0) {
+      if (event.key === "ArrowDown" && activePanel() === "chat" && children().length > 0) {
         event.preventDefault()
         setChildMenuOpen((open) => !open)
       }
@@ -2871,7 +2852,7 @@ export const Chatbot = (props: ChatbotProps) => {
     void send(mode)
   }
 
-  const newSession = () => {
+  const newSession = (options?: { readonly writeURL?: boolean }) => {
     setConfigPanelOpen(false)
     const agent = selectedAgent()
     if (
@@ -2883,7 +2864,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     stickToBottom = true
     setJumpVisible(false)
-    writeSessionURL(undefined)
+    if (options?.writeURL !== false) writeSessionURL(undefined)
     setActivePanel("chat")
     setApiDirectory(selectedProject()?.canonical)
     setWorkbenchDirectory(undefined)
@@ -2968,7 +2949,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     setSelectedProject(null)
     savePreference(PROJECT_STORAGE_KEY, null)
-    newSession()
+    newSession({ writeURL: false })
     setActivePanel(options.panel)
     setSelectedAgent(options.agent)
     setApiDirectory(options.directory)
@@ -4171,6 +4152,8 @@ export const Chatbot = (props: ChatbotProps) => {
           if (target.id === session()?.id) void stop()
           else void stopChild(target)
         }}
+        menuOpen={childMenuOpen()}
+        onMenuOpenChange={setChildMenuOpen}
       />
     </Show>
   )
@@ -4213,6 +4196,11 @@ export const Chatbot = (props: ChatbotProps) => {
               onSelectPanel={(panel) => {
                 if (panel === "tasks") {
                   openTaskCenter()
+                  // 侧栏入场的展示效果：隐藏侧栏、展开工作区并写入 #workbench。
+                  sidebarBeforeWorkbench = sidebarOpen()
+                  setSidebarOpen(false)
+                  setWorkbenchOpen(true)
+                  writeWorkbenchHash(true)
                   return
                 }
                 if (panel === "experts" || panel === "skills" || panel === "plugins" || panel === "connectors") {
@@ -4821,7 +4809,7 @@ export const Chatbot = (props: ChatbotProps) => {
             />
             <div class="composer__bar">
               <div class="composer__tools">
-                <Show when={!isPresetPanel(activePanel())}>
+                <Show when={!isPresetPanel(activePanel()) && activePanel() !== "tasks"}>
                 <button
                   class="context-button context-button--project"
                   title={selectedProject()?.label ?? "选择项目"}
@@ -4853,54 +4841,11 @@ export const Chatbot = (props: ChatbotProps) => {
                     <ProviderLogo id={selected()!.providerID} size={18} />
                   </Show>
                   <span>{selected() ? modelName(selected()!) : "选择模型"}</span>
-                  <Show when={selectedVariant()}>
+                  <Show when={selectedVariant() !== undefined && selectedVariant() !== "default"}>
                     <span class="context-badge">{selectedVariant()}</span>
                   </Show>
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
-                <Show when={runningChildren().length > 0}>
-                  <div class="composer-child-wrap">
-                    <button
-                      class="context-button"
-                      title="查看子会话（⌘/Ctrl+↓）"
-                      aria-label="查看子会话"
-                      aria-haspopup="menu"
-                      aria-expanded={childMenuOpen()}
-                      onClick={() => setChildMenuOpen((open) => !open)}
-                    >
-                      <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <rect x="3.5" y="4.5" width="13" height="10" rx="2" />
-                        <path d="M7 18.5h10a2.5 2.5 0 0 0 2.5-2.5V9" />
-                      </svg>
-                      <span>子会话</span>
-                      <span class="context-count">{runningChildren().length}</span>
-                    </button>
-                    <Show when={childMenuOpen()}>
-                      <div class="composer-child-menu" role="menu">
-                        <div class="composer-child-menu__head">运行中的子会话</div>
-                        <For each={runningChildren()}>
-                          {(child) => (
-                            <button
-                              type="button"
-                              class="composer-child-menu__row"
-                              role="menuitem"
-                              onClick={() => {
-                                setChildMenuOpen(false)
-                                void openChild(child)
-                              }}
-                            >
-                              <span class="composer-child-menu__dot" data-state={statusOf(child.id) ?? "idle"} />
-                              <span class="composer-child-menu__title">{child.title ?? "子会话"}</span>
-                              <span class="composer-child-menu__state">
-                                {statusOf(child.id) === "asking" ? "待确认" : "运行中"}
-                              </span>
-                            </button>
-                          )}
-                        </For>
-                      </div>
-                    </Show>
-                  </div>
-                </Show>
               </div>
               <span class="grow" />
               <button
@@ -4973,7 +4918,7 @@ export const Chatbot = (props: ChatbotProps) => {
             role="separator"
             aria-orientation="vertical"
             aria-label="调整对话与工作区宽度"
-            title="拖动调整宽度，单击恢复 35:65"
+            title="拖动调整宽度，单击恢复 4:6"
             tabIndex={0}
             onPointerDown={startSplit}
             onPointerMove={moveSplit}

@@ -15,12 +15,12 @@ export const Landing = () => {
   let progressObserver: MutationObserver | undefined
   let entering = false
 
-  /** 进入 dashboard：触发后落地页停顿 500ms，不插入任何中间转场层。 */
+  /** 进入 session 场景：触发后落地页停顿 500ms，不插入任何中间转场层。 */
   const enterDashboard = () => {
     if (entering) return
     entering = true
     progressObserver?.disconnect()
-    window.setTimeout(() => window.location.assign("/dashboard"), 500)
+    window.setTimeout(() => window.location.assign("/session"), 500)
   }
 
   // 复用 runtime 的 --open（笔记本开合进度）：它每次更新都写 stage 的 style，

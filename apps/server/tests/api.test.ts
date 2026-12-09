@@ -28,13 +28,6 @@ describe("embedded OpenCode V2 service", () => {
     await writeFile(join(webapp, "styles.css"), "body{color:#222}")
     await writeFile(join(webapp, "app.js"), "console.log('fixture')")
 
-    // 评审稿 fixture：测试自带，不依赖仓库里的设计稿目录。
-    const prototype = join(workspace, "prototype")
-    await mkdir(prototype, { recursive: true })
-    await writeFile(join(prototype, "index.html"), "<!doctype html><html><body>交互主页 fixture</body></html>")
-    await writeFile(join(prototype, "styles.css"), "body{color:#222}")
-    await writeFile(join(prototype, "app.js"), "console.log('prototype fixture')")
-
     const config: AppConfig = {
       hostname: "127.0.0.1",
       port: 0,
@@ -49,7 +42,6 @@ describe("embedded OpenCode V2 service", () => {
       maxBodyBytes: 8 * 1024 * 1024,
       openapiPath: join(import.meta.dir, "..", "src", "contract", "openapi.json"),
       webappDir: webapp,
-      prototypeDir: prototype,
     }
     const logger = createLogger("error")
     host = await createEmbeddedHost(config, logger)
@@ -271,7 +263,7 @@ describe("embedded OpenCode V2 service", () => {
     await response.text()
   })
 
-  test("keeps the prototype out of the product root and serves static css/js", async () => {
+  test("serves static css/js from the product root", async () => {
     const root = await fetch(`${address}/`)
     expect(root.status).toBe(200)
     expect(root.headers.get("content-type")).toContain("text/html")
@@ -286,11 +278,6 @@ describe("embedded OpenCode V2 service", () => {
     expect(js.status).toBe(200)
     expect(js.headers.get("content-type")).toContain("text/javascript")
     expect(await js.text()).toContain("fixture")
-
-    const prototype = await fetch(`${address}/prototype/`)
-    expect(prototype.status).toBe(200)
-    expect(prototype.headers.get("content-type")).toContain("text/html")
-    expect(await prototype.text()).toContain("交互主页")
 
     const spec = await fetch(`${address}/openapi.json`)
     expect(spec.status).toBe(200)

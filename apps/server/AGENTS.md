@@ -23,16 +23,15 @@
 | `src/contract/operations.generated.ts` / `types.ts` | 200 operation 清单与类型（脚本生成，禁手改） | 查 operation |
 | `scripts/generate-contract.ts` | 契约生成/校验 | 升级 SDK 版本 |
 | `tests/` | 集成测试：端到端、SSE、PTY、错误映射、配置 | 改测试 |
-| `resources/runtime/` | 出厂运行时模板（.config/opencode + globals），只读 | 改出厂配置 |
-| `resources/data/` | 出厂用户数据模板（rag / workspaces / tasks），只读 | 改出厂数据 |
-| `Dockerfile` / `docker-entrypoint.sh` / `.dockerignore` | 容器构建与首次启动模板复制 | 改容器交付 |
+| `resources/.config/opencode/` | 出厂配置模板（agents / skills / plugins / opencode.json），只读 | 改出厂配置 |
+| `Dockerfile` / `.dockerignore` | 容器构建 | 改容器交付 |
 | `README.md` | 本服务说明 | 上手本服务 |
 
 ## 约定
 
 1. 契约以 `src/contract/openapi.json` 为唯一事实源；生成文件不改。
-2. 路径全部由 launcher 注入（`DATA_DIR` / `RUNTIME_DIR` / `WEB_APP`），不按自身位置相对推导。
-3. 出厂模板只读，不写回 `resources/`；用户数据落运行时根。
+2. 路径全部由 launcher 注入（`APP_ROOT` / `WEB_APP`），不按自身位置相对推导。
+3. 出厂模板只读，不写回 `resources/`；用户数据落应用根。
 4. 新增路由须验证 200 operation 全量注册与官方 client 可调用。
 
-仓库级协作规则见根 `AGENTS.md`；运行时三层根见其「存储边界」。
+仓库级协作规则见根 `AGENTS.md`；存储布局见其「存储边界」。

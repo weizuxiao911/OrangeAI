@@ -27,6 +27,6 @@ bun run typecheck
 
 ## 约定
 
-1. 正式 UI 只在这里；评审稿在 `docs/prototype/`，不是产物。
+1. 正式 UI 只在这里；空态 MDX 预设随产物放在 `public/presets/`。
 2. 前端不直接访问 server 内部模块，一律走 HTTP/SSE。
 3. 面向使用者的编号从 1 起，去 AI 味。

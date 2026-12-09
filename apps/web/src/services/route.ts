@@ -1,18 +1,18 @@
 /**
- * Session-scoped client routing.
- *
- * The server's SPA fallback already serves index.html for any extensionless
- * path (server/src/server.ts setNotFoundHandler), so `/ses_xxx` works without
- * touching the 200-operation contract. This module owns the small surface that
- * maps a session id to the browser URL and back.
+ * 场景化路由约定：
+ *   /{场景}         进入业务场景，尚无会话
+ *   /{场景}/{ID}    该场景下的对话
+ * 现有场景：开始对话 session、定时任务 task、视频 video。新增场景沿用同一规则。
+ * 服务端 SPA fallback 对任意无扩展名路径返回 index.html（server.ts setNotFoundHandler），
+ * 所以这些路径不需要动 200 个 operation 契约。本模块负责场景路径与会话 id 的互转。
  */
 
-const SESSION_PATH = /^\/(ses_[^/]+)\/?$/
+const SESSION_PATH = /^\/session\/(ses_[^/]+)\/?$/
 const CONFIG_PATH = /^\/config(?:\/(experts|skills|plugins|connectors))?\/?$/
-const TASKS_PATH = /^\/tasks(?:\/(ses_[^/]+))?\/?$/
+const TASKS_PATH = /^\/task(?:\/(ses_[^/]+))?\/?$/
 // 视频创作是独立路由页：/video 列表，/video/<sessionId> 剪辑器。
 const VIDEO_PATH = /^\/video(?:\/(ses_[^/]+))?\/?$/
-const DASHBOARD_PATH = "/dashboard"
+const SESSION_PATH_BASE = "/session"
 const WORKBENCH_HASH = "#workbench"
 
 export interface WorkbenchLocation {
@@ -83,7 +83,7 @@ export const isConfigRoute = (): boolean => configSectionFromLocation() !== unde
 /** Whether the current URL is the scheduled-tasks route (list or session). */
 export const isTasksRoute = (): boolean => TASKS_PATH.test(window.location.pathname)
 
-/** Session id encoded in `/tasks/<sessionId>`. */
+/** Session id encoded in `/task/<sessionId>`. */
 export const taskSessionFromLocation = (): string | undefined =>
   TASKS_PATH.exec(window.location.pathname)?.[1]
 
@@ -113,16 +113,17 @@ export const writeVideoURL = (sessionID: string | undefined, mode: "push" | "rep
   else window.history.pushState(state, "", path)
 }
 
-/** Navigate to the scheduled-tasks list or one task session. */
+/** Navigate to the scheduled-tasks page or one task session. */
 export const writeTasksURL = (
   sessionID: string | undefined,
   mode: "push" | "replace" = "push",
 ): void => {
-  const path = sessionID === undefined ? "/tasks" : `/tasks/${encodeURIComponent(sessionID)}`
+  const path = sessionID === undefined ? "/task" : `/task/${encodeURIComponent(sessionID)}`
+  const target = `${path}${window.location.hash}`
   if (window.location.pathname === path) return
   const state = { OrangeAITasks: sessionID ?? null }
-  if (mode === "replace") window.history.replaceState(state, "", path)
-  else window.history.pushState(state, "", path)
+  if (mode === "replace") window.history.replaceState(state, "", target)
+  else window.history.pushState(state, "", target)
 }
 
 /** Read the session id encoded in the current pathname, if any. */
@@ -140,7 +141,7 @@ export const writeConfigURL = (section: ConfigSection = "experts"): void => {
 
 /** Replace the address with the canonical URL for a session (or root for none). */
 export const writeSessionURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
-  const path = sessionID === undefined ? DASHBOARD_PATH : `/${encodeURIComponent(sessionID)}`
+  const path = sessionID === undefined ? SESSION_PATH_BASE : `/session/${encodeURIComponent(sessionID)}`
   const target = `${path}${window.location.hash}`
   if (window.location.pathname === path) return
   const state = { OrangeAISession: sessionID ?? null }

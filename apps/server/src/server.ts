@@ -92,7 +92,6 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
   })
 
   const webappAvailable = await isDirectory(config.webappDir)
-  const prototypeAvailable = await isDirectory(config.prototypeDir)
   let openapi: Promise<string> | undefined
 
   app.addHook("onResponse", async (request, reply) => {
@@ -193,34 +192,22 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
       })
     }
 
-    // Review-only design draft. It is deliberately not the product root.
-    if (pathname === "/prototype" || pathname.startsWith("/prototype/")) {
-      const relative = pathname === "/prototype" ? "/" : pathname.slice("/prototype".length)
-      const file = await readWebappFile(config.prototypeDir, relative)
-      if (file) {
-        reply.type(file.type).header("cache-control", "no-cache")
-        return request.method === "HEAD" ? reply.send() : reply.send(file.body)
-      }
-      if (!extname(relative) && request.headers.accept?.includes("text/html")) {
-        const index = await readWebappFile(config.prototypeDir, "/")
-        if (index) {
-          reply.type(index.type).header("cache-control", "no-cache")
-          return request.method === "HEAD" ? reply.send() : reply.send(index.body)
-        }
-      }
-      return reply.status(404).send({
-        _tag: "NotFoundError",
-        message: "Prototype asset not found",
-      })
-    }
-
     const file = await readWebappFile(config.webappDir, pathname)
     if (file) {
       reply.type(file.type).header("cache-control", "no-cache")
       return request.method === "HEAD" ? reply.send() : reply.send(file.body)
     }
 
-    if (pathname !== "/" && !extname(pathname) && request.headers.accept?.includes("text/html")) {
+    // 只有定义过的场景路由回退到 index.html；未定义路径一律 404。
+    const SPA_ROUTES = [
+      /^\/$/,
+      /^\/session(?:\/(?:ses_[^/]+))?\/?$/,
+      /^\/task(?:\/(?:ses_[^/]+))?\/?$/,
+      /^\/video(?:\/(?:ses_[^/]+))?\/?$/,
+      /^\/config(?:\/(?:experts|skills|plugins|connectors))?\/?$/,
+    ]
+    const isSpaRoute = SPA_ROUTES.some((pattern) => pattern.test(pathname))
+    if (isSpaRoute && request.headers.accept?.includes("text/html")) {
       const index = await readWebappFile(config.webappDir, "/")
       if (index) {
         reply.type(index.type).header("cache-control", "no-cache")
@@ -237,10 +224,9 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
         openapiURL: "/openapi.json",
         events: "/api/event",
         webapp: webappAvailable,
-        prototype: prototypeAvailable ? "/prototype/" : null,
         message: webappAvailable
           ? undefined
-          : `Production webapp is not built at ${config.webappDir}. Set WEB_APP or open /prototype/ for the review draft.`,
+          : `Production webapp is not built at ${config.webappDir}. Set WEB_APP.`,
       })
     }
 

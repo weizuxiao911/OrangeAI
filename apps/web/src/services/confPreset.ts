@@ -4,7 +4,7 @@
  * The manifest lives at `<globalsRoot>/conf/metadata.json` and maps a browser
  * pathname to an MDX file under `<globalsRoot>/conf/`:
  *
- *   { "/dashboard": "dashboard.mdx", "/": "landing.mdx" }
+ *   { "/session": "session.mdx", "/": "landing.mdx" }
  *
  * Everything is read through the server filesystem API using the config root
  * from `/health`; the webapp never hardcodes user directories or bundles the

@@ -39,11 +39,10 @@ if ($env:APP_ROOT) {
     $Root = Join-Path $env:USERPROFILE ".OrangeAI"
 }
 $AppDir = Join-Path $Root "app"
-$DataDir = Join-Path $Root "data"
-$Workspace = Join-Path $DataDir "workspaces"
+$ProjectsDir = Join-Path $Root "projects"
 $Launcher = Join-Path $Root "Start-OrangeAI.cmd"
 
-New-Item -ItemType Directory -Force -Path $Root, $DataDir, $Workspace | Out-Null
+New-Item -ItemType Directory -Force -Path $Root, $ProjectsDir | Out-Null
 
 # 1. Bun
 $bun = Get-Command bun -ErrorAction SilentlyContinue
@@ -140,7 +139,7 @@ try {
 $launcherBody = @"
 @echo off
 title 橙子AI
-set "DATA_DIR=$DataDir"
+set "APP_ROOT=$Root"
 cd /d "$AppDir"
 start "" "http://127.0.0.1:34096/"
 bun server\src\index.ts
@@ -164,7 +163,7 @@ foreach ($dir in @(
 }
 
 Say "安装完成：$AppDir"
-Say "数据目录：$DataDir"
+Say "应用根：$Root"
 
 if (-not $NoLaunch) {
     Say "启动本地服务…"

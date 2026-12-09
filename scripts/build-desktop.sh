@@ -11,6 +11,7 @@ DESKTOP="$ROOT/apps/desktop"
 STAGING="$DESKTOP/staging"
 TAURI="$DESKTOP/src-tauri"
 APP="$ROOT/橙子AI.app"
+DIST="$ROOT/dist"
 
 # 源码默认在 ~/Documents 下，macOS TCC 会让 tauri-build 写 ACL
 # 文件时返回 EPERM。把编译目录放到应用根（不在受保护目录），
@@ -30,7 +31,7 @@ echo "[3/5] stage runtime into desktop/staging"
 rm -rf "$STAGING"
 mkdir -p "$STAGING/payload/app" "$STAGING/payload/runtime"
 
-# 与 build-macos-app.sh 一致的文件集，排除旧依赖垃圾与开发资产
+# 打包所需文件集，排除旧依赖垃圾与开发资产
 # 出厂配置模板随 apps/server/resources/.config/opencode 一同打进包。
 rsync -a \
   --exclude '橙子AI.app' \
@@ -73,8 +74,9 @@ if [ -z "$DMG" ]; then
   echo "tauri build 未产出 dmg" >&2
   exit 1
 fi
-cp "$DMG" "$ROOT/橙子AI.dmg"
-echo "built $ROOT/橙子AI.dmg ($(du -sh "$ROOT/橙子AI.dmg" | cut -f1))"
+mkdir -p "$DIST"
+cp "$DMG" "$DIST/橙子AI.dmg"
+echo "built $DIST/橙子AI.dmg ($(du -sh "$DIST/橙子AI.dmg" | cut -f1))"
 
 # 本地打包只交付 dmg：清理旧版本留在仓库根的 .app，以及构建目录里的中间 .app。
 rm -rf "$APP"

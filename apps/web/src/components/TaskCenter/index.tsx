@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { api } from "../../services/api"
 import {
   formatAutomationTime,
@@ -16,12 +16,12 @@ interface ProjectLabel {
 }
 
 export interface TaskCenterProps {
-  /** 限定到某个项目目录；不传时列出所有项目的定时任务。 */
-  readonly directory?: string | undefined
   readonly onToast: (message: string) => void
-  readonly onOpenRun: (task: AutomationInfo) => void
-  readonly onOpenTask?: ((task: AutomationInfo) => void) | undefined
+  readonly searchQuery?: string | undefined
+  readonly refreshNonce?: number | undefined
 }
+
+const ALL_PROJECTS = "__all__"
 
 const errorText = (cause: unknown): string =>
   cause instanceof Error ? cause.message : "定时任务加载失败"
@@ -31,21 +31,17 @@ export const TaskCenter = (props: TaskCenterProps) => {
   const [projects, setProjects] = createSignal<readonly ProjectLabel[]>([])
   const [loading, setLoading] = createSignal(true)
   const [error, setError] = createSignal("")
-  const [selected, setSelected] = createSignal<AutomationInfo | null>(null)
+  const [selectedProjectID, setSelectedProjectID] = createSignal<string>(ALL_PROJECTS)
   const [busyID, setBusyID] = createSignal<string | null>(null)
   const [confirmingID, setConfirmingID] = createSignal<string | null>(null)
   let timer: number | undefined
-  let inFlightDirectory: string | undefined
-
-  const directoryKey = (directory: string | undefined): string => directory ?? "__all__"
+  let inFlight = false
 
   const refresh = async (): Promise<void> => {
-    const directory = props.directory
-    if (inFlightDirectory === directoryKey(directory)) return
-    inFlightDirectory = directoryKey(directory)
+    if (inFlight) return
+    inFlight = true
     try {
-      const list = await api.automations(directory === undefined ? undefined : { directory })
-      if (props.directory !== directory) return
+      const list = await api.automations()
       setTasks(
         [...list].sort((left, right) => {
           if (left.status !== right.status) {
@@ -57,17 +53,15 @@ export const TaskCenter = (props: TaskCenterProps) => {
       )
       setError("")
     } catch (cause) {
-      if (props.directory === directory) setError(errorText(cause))
+      setError(errorText(cause))
     } finally {
-      if (inFlightDirectory === directoryKey(directory)) inFlightDirectory = undefined
+      inFlight = false
       setLoading(false)
     }
   }
 
   createEffect(() => {
-    props.directory
-    setLoading(true)
-    setSelected(null)
+    props.refreshNonce
     void refresh()
   })
 
@@ -80,10 +74,34 @@ export const TaskCenter = (props: TaskCenterProps) => {
     return project?.canonical.split(/[\\/]/).filter(Boolean).pop() ?? segments.pop() ?? "其他项目"
   }
 
+  const groups = createMemo(() => {
+    const map = new Map<string, { id: string; name: string; tasks: AutomationInfo[] }>()
+    for (const task of tasks()) {
+      const id = task.projectID || task.directory
+      const group = map.get(id) ?? { id, name: projectNameOf(task), tasks: [] }
+      group.tasks.push(task)
+      map.set(id, group)
+    }
+    return [...map.values()].sort((left, right) => left.name.localeCompare(right.name))
+  })
+
+  const visibleTasks = createMemo(() => {
+    const selected = selectedProjectID()
+    const inProject =
+      selected === ALL_PROJECTS
+        ? tasks()
+        : (groups().find((item) => item.id === selected)?.tasks ?? [])
+    const query = props.searchQuery?.trim().toLowerCase() ?? ""
+    if (query.length === 0) return inProject
+    return inProject.filter((task) =>
+      `${task.name} ${task.action.type === "prompt" ? task.action.prompt ?? "" : task.action.type === "shell" ? task.action.command ?? "" : task.action.code ?? ""}`
+        .toLowerCase()
+        .includes(query),
+    )
+  })
+
   onMount(() => {
     void api.projects().then(setProjects).catch(() => undefined)
-    // Task state changes are minute-level; polling four times a second while
-    // the tab is hidden only burns battery.
     timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void refresh()
     }, 8000)
@@ -97,20 +115,32 @@ export const TaskCenter = (props: TaskCenterProps) => {
     })
   })
 
-  const runAction = async (
-    task: AutomationInfo,
-    action: "pause" | "resume" | "delete",
-  ): Promise<void> => {
+  /** 终止：让任务不再生效。恢复：让任务重新生效。删除：移除任务。 */
+  const changeStatus = async (task: AutomationInfo, action: "pause" | "resume" | "delete"): Promise<void> => {
     setBusyID(task.id)
     try {
       if (action === "pause") await api.pauseAutomation(task.id)
       else if (action === "resume") await api.resumeAutomation(task.id)
       else await api.deleteAutomation(task.id)
       setConfirmingID(null)
-      if (action === "delete" && selected()?.id === task.id) setSelected(null)
       if (action === "delete") props.onToast("定时任务已删除")
-      else if (action === "pause") props.onToast("定时任务已暂停")
+      else if (action === "pause") props.onToast("定时任务已终止")
       else props.onToast("定时任务已恢复")
+      await refresh()
+    } catch (cause) {
+      props.onToast(errorText(cause))
+    } finally {
+      setBusyID(null)
+    }
+  }
+
+  /** 暂停：打断当前正在运行的任务实例（独立运行会话）。 */
+  const stopRun = async (task: AutomationInfo): Promise<void> => {
+    const runID = `ses_${task.id}_${task.runCount}`
+    setBusyID(task.id)
+    try {
+      await api.interrupt(runID)
+      props.onToast("已暂停当前运行")
       await refresh()
     } catch (cause) {
       props.onToast(errorText(cause))
@@ -126,12 +156,31 @@ export const TaskCenter = (props: TaskCenterProps) => {
         ? (task.action.command ?? "")
         : (task.action.code ?? "")
 
-  const renderTaskCard = (task: AutomationInfo) => (
-    <article
-      class="task-card"
-      data-state={task.status}
-      onClick={() => setSelected(task)}
+  const IconButton = (props: {
+    readonly label: string
+    readonly danger?: boolean
+    readonly disabled?: boolean
+    readonly onClick: () => void
+    readonly children: unknown
+  }) => (
+    <button
+      type="button"
+      class="task-card__icon-btn"
+      classList={{ "is-danger": props.danger === true }}
+      title={props.label}
+      aria-label={props.label}
+      disabled={props.disabled}
+      onClick={(event) => {
+        event.stopPropagation()
+        props.onClick()
+      }}
     >
+      {props.children as any}
+    </button>
+  )
+
+  const renderTaskCard = (task: AutomationInfo) => (
+    <article class="task-card" data-state={task.status}>
       <header class="task-card__head">
         <span class="task-card__dot" aria-hidden="true" />
         <strong class="task-card__name" title={task.name}>
@@ -141,245 +190,92 @@ export const TaskCenter = (props: TaskCenterProps) => {
       </header>
       <div class="task-card__schedule">{triggerLabel(task.trigger, task.tz)}</div>
       <div class="task-card__meta">
-        <span class="task-card__project" title={task.directory}>
-          {projectNameOf(task)}
-        </span>
+        <span>项目：{projectNameOf(task)}</span>
         <span>下次：{formatAutomationTime(task.nextDueAt, task.tz)}</span>
         <span>最近：{outcomeLabel(task.lastOutcome)}</span>
       </div>
       <div class="task-card__prompt">{promptOf(task) || "—"}</div>
-      <footer class="task-card__actions" onClick={(event) => event.stopPropagation()}>
-        <Show
-          when={task.status === "active"}
-          fallback={
-            <Show when={task.status === "paused"}>
-              <button
-                type="button"
-                class="task-card__action"
-                disabled={busyID() === task.id}
-                onClick={() => void runAction(task, "resume")}
-              >
-                恢复
-              </button>
-            </Show>
-          }
-        >
-          <button
-            type="button"
-            class="task-card__action"
-            disabled={busyID() === task.id}
-            onClick={() => void runAction(task, "pause")}
-          >
-            暂停
-          </button>
+      <div class="task-card__runs">已运行 {task.runCount} 次</div>
+      <footer class="task-card__actions">
+        <Show when={confirmingID() === task.id}>
+          <span class="task-card__confirm-text">确认删除这个任务？</span>
+          <IconButton label="确认删除" danger disabled={busyID() === task.id} onClick={() => void changeStatus(task, "delete")}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+          </IconButton>
+          <IconButton label="取消" onClick={() => setConfirmingID(null)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </IconButton>
         </Show>
-        <Show
-          when={confirmingID() === task.id}
-          fallback={
-            <button
-              type="button"
-              class="task-card__action task-card__action--danger"
-              disabled={busyID() === task.id}
-              onClick={() => setConfirmingID(task.id)}
-            >
-              删除
-            </button>
-          }
-        >
-          <button
-            type="button"
-            class="task-card__action task-card__action--danger"
-            disabled={busyID() === task.id}
-            onClick={() => void runAction(task, "delete")}
-          >
-            确认删除
-          </button>
-          <button
-            type="button"
-            class="task-card__action"
-            onClick={() => setConfirmingID(null)}
-          >
-            取消
-          </button>
+        <Show when={confirmingID() !== task.id}>
+          <Show when={task.status === "active" && task.runCount > 0 && task.action.to?.subagent !== undefined}>
+            <IconButton label="暂停当前运行" disabled={busyID() === task.id} onClick={() => void stopRun(task)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+            </IconButton>
+          </Show>
+          <Show when={task.status === "active"}>
+            <IconButton label="终止任务" disabled={busyID() === task.id} onClick={() => void changeStatus(task, "pause")}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M8 8l8 8" /></svg>
+            </IconButton>
+          </Show>
+          <Show when={task.status === "paused"}>
+            <IconButton label="恢复任务" disabled={busyID() === task.id} onClick={() => void changeStatus(task, "resume")}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+            </IconButton>
+          </Show>
+          <IconButton label="删除任务" danger disabled={busyID() === task.id} onClick={() => setConfirmingID(task.id)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
+          </IconButton>
         </Show>
-        <Show when={task.runCount > 0 && task.action.to?.subagent !== undefined}>
-          <button
-            type="button"
-            class="task-card__action"
-            onClick={() => props.onOpenRun(task)}
-          >
-            运行结果
-          </button>
-        </Show>
-        <Show when={props.onOpenTask !== undefined && task.sessionID !== undefined}>
-          <button
-            type="button"
-            class="task-card__action"
-            onClick={() => props.onOpenTask?.(task)}
-          >
-            打开任务
-          </button>
-        </Show>
-        <span class="task-card__spacer" />
-        <span class="task-card__runs">{task.runCount} 次</span>
       </footer>
     </article>
   )
 
   return (
     <div class="task-center">
-      <Show
-        when={selected()}
-        fallback={
-          <>
-            <header class="task-center__bar">
-              <div class="task-center__bar-title">
-                <span>已有任务</span>
-                <span class="task-center__count">{tasks().length}</span>
-              </div>
+      <Show when={!loading()} fallback={<div class="task-center__state">正在加载任务…</div>}>
+        <Show when={!error()} fallback={<div class="task-center__state task-center__state--error">{error()}</div>}>
+          <div class="task-center__columns">
+            <nav class="task-center__projects" aria-label="项目列表">
               <button
                 type="button"
-                class="task-center__refresh"
-                title="刷新定时任务"
-                onClick={() => void refresh()}
+                class="task-center__project"
+                classList={{ "is-active": selectedProjectID() === ALL_PROJECTS }}
+                onClick={() => setSelectedProjectID(ALL_PROJECTS)}
               >
-                刷新
+                <span class="task-center__project-name">全部</span>
+                <span class="task-center__project-count">{tasks().length}</span>
               </button>
-            </header>
-            <p class="task-center__hint">
-              这里列出所有项目的定时任务，运行结果回到各自的项目会话。
-            </p>
-
-              <Show when={!loading()} fallback={<div class="task-center__state">正在加载任务…</div>}>
-                <Show when={!error()} fallback={<div class="task-center__state task-center__state--error">{error()}</div>}>
-                  <Show
-                    when={tasks().length > 0}
-                    fallback={
-                      <div class="task-center__empty">
-                        <strong>还没有定时任务</strong>
-                        <p>在左侧对「任务管理」说一句：每天 9 点检查构建结果。</p>
-                        <small>任务会出现在这里，运行历史从任务会话查看。</small>
-                      </div>
-                    }
-                  >
-                    <div class="task-center__grid">
-                      <For each={tasks()}>{(task) => renderTaskCard(task)}</For>
-                    </div>
-                  </Show>
-                </Show>
-              </Show>
-          </>
-        }
-      >
-        {(task) => (
-          <div class="task-detail">
-            <button
-              type="button"
-              class="task-detail__back"
-              onClick={() => setSelected(null)}
-            >
-              ← 全部任务
-            </button>
-            <div class="task-detail__head">
-              <span class="task-card__dot" data-state={task().status} aria-hidden="true" />
-              <div>
-                <h2>{task().name}</h2>
-                <p>{triggerLabel(task().trigger, task().tz)} · {statusLabel(task().status)}</p>
-              </div>
-            </div>
-            <div class="task-detail__stats">
-              <span class="task-card__project" title={task().directory}>
-                项目：{projectNameOf(task())}
-              </span>
-              <span>下次：{formatAutomationTime(task().nextDueAt, task().tz)}</span>
-              <span>最近：{outcomeLabel(task().lastOutcome)}</span>
-              <span>已运行：{task().runCount} 次</span>
-            </div>
-            <div class="task-detail__block">
-              <span class="task-detail__label">任务内容</span>
-              <pre>{promptOf(task()) || "—"}</pre>
-            </div>
-            <div class="task-detail__block">
-              <span class="task-detail__label">最近输出</span>
-              <pre>{task().action.to?.subagent && task().lastOutput?.startsWith("Started subagent")
-                ? "已在独立子会话中执行，任务管理对话不受影响。"
-                : task().lastOutput?.trim() || "还没有运行输出"}</pre>
-            </div>
-            <div class="task-detail__actions">
-              <Show when={props.onOpenTask !== undefined && task().sessionID !== undefined}>
-                <button
-                  type="button"
-                  class="task-detail__action"
-                  onClick={() => props.onOpenTask?.(task())}
-                >
-                  打开任务会话
-                </button>
-              </Show>
-              <Show when={task().runCount > 0 && task().action.to?.subagent !== undefined}>
-                <button
-                  type="button"
-                  class="task-detail__action"
-                  onClick={() => props.onOpenRun(task())}
-                >
-                  查看最近运行
-                </button>
-              </Show>
-              <Show
-                when={task().status === "active"}
-                fallback={
-                  <Show when={task().status === "paused"}>
-                    <button
-                      type="button"
-                      class="task-detail__action"
-                      disabled={busyID() === task().id}
-                      onClick={() => void runAction(task(), "resume")}
-                    >
-                      恢复任务
-                    </button>
-                  </Show>
-                }
-              >
-                <button
-                  type="button"
-                  class="task-detail__action"
-                  disabled={busyID() === task().id}
-                  onClick={() => void runAction(task(), "pause")}
-                >
-                  暂停任务
-                </button>
-              </Show>
-              <Show
-                when={confirmingID() === task().id}
-                fallback={
+              <For each={groups()}>
+                {(group) => (
                   <button
                     type="button"
-                    class="task-detail__action task-detail__action--danger"
-                    disabled={busyID() === task().id}
-                    onClick={() => setConfirmingID(task().id)}
+                    class="task-center__project"
+                    classList={{ "is-active": selectedProjectID() === group.id }}
+                    onClick={() => setSelectedProjectID(group.id)}
                   >
-                    删除任务
+                    <span class="task-center__project-name">{group.name}</span>
+                    <span class="task-center__project-count">{group.tasks.length}</span>
                   </button>
+                )}
+              </For>
+            </nav>
+            <div class="task-center__tasks">
+              <Show
+                when={visibleTasks().length > 0}
+                fallback={
+                  <div class="task-center__empty">
+                    <strong>{selectedProjectID() === ALL_PROJECTS ? "还没有定时任务" : "这个项目下没有任务"}</strong>
+                    <p>在左侧对「任务管理」说一句：每天 9 点检查构建结果。</p>
+                  </div>
                 }
               >
-                <button
-                  type="button"
-                  class="task-detail__action task-detail__action--danger"
-                  disabled={busyID() === task().id}
-                  onClick={() => void runAction(task(), "delete")}
-                >
-                  确认删除
-                </button>
-                <button
-                  type="button"
-                  class="task-detail__action"
-                  onClick={() => setConfirmingID(null)}
-                >
-                  取消
-                </button>
+                <div class="task-center__grid">
+                  <For each={visibleTasks()}>{(task) => renderTaskCard(task)}</For>
+                </div>
               </Show>
             </div>
           </div>
-        )}
+        </Show>
       </Show>
     </div>
   )

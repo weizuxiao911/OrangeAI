@@ -26,5 +26,5 @@ apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/resources/
 apps/desktop/src-tauri/gen/
 橙子AI.app/
-橙子AI.dmg
+dist/
 *.dmg

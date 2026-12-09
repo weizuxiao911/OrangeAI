@@ -192,14 +192,14 @@ export const Workbench = (props: WorkbenchProps) => {
             </nav>
           </Show>
         </div>
-        <Show when={props.mode !== "tasks" && searchOpen()}>
+        <Show when={searchOpen()}>
           <label class="workbench-panel__search">
             <SearchIcon />
             <input
               ref={(element) => queueMicrotask(() => element.focus())}
               value={searchQuery()}
-              placeholder="过滤文件或目录"
-              aria-label="过滤当前目录的文件或目录"
+              placeholder={props.mode === "tasks" ? "搜索定时任务" : "过滤文件或目录"}
+              aria-label={props.mode === "tasks" ? "搜索定时任务" : "过滤当前目录的文件或目录"}
               onInput={(event) => setSearchQuery(event.currentTarget.value)}
               onKeyDown={(event) => {
                 if (event.key !== "Escape") return
@@ -209,36 +209,32 @@ export const Workbench = (props: WorkbenchProps) => {
             />
           </label>
         </Show>
-        <Show when={props.mode !== "tasks"}>
-          <button
-            type="button"
-            class="workbench-panel__search-toggle"
-            classList={{ "is-active": searchOpen() }}
-            aria-label="搜索当前目录"
-            title="搜索当前目录"
-            onClick={() => {
-              if (searchOpen()) {
-                setSearchOpen(false)
-                setSearchQuery("")
-                return
-              }
-              setSearchOpen(true)
-            }}
-          >
-            <SearchIcon />
-          </button>
-        </Show>
-        <Show when={props.mode !== "tasks"}>
-          <button
-            type="button"
-            class="workbench-panel__refresh"
-            aria-label="刷新"
-            title="刷新文件与目录"
-            onClick={() => setRefreshNonce((value) => value + 1)}
-          >
-            <RefreshIcon />
-          </button>
-        </Show>
+        <button
+          type="button"
+          class="workbench-panel__search-toggle"
+          classList={{ "is-active": searchOpen() }}
+          aria-label={props.mode === "tasks" ? "搜索定时任务" : "搜索当前目录"}
+          title={props.mode === "tasks" ? "搜索定时任务" : "搜索当前目录"}
+          onClick={() => {
+            if (searchOpen()) {
+              setSearchOpen(false)
+              setSearchQuery("")
+              return
+            }
+            setSearchOpen(true)
+          }}
+        >
+          <SearchIcon />
+        </button>
+        <button
+          type="button"
+          class="workbench-panel__refresh"
+          aria-label="刷新"
+          title={props.mode === "tasks" ? "刷新定时任务" : "刷新文件与目录"}
+          onClick={() => setRefreshNonce((value) => value + 1)}
+        >
+          <RefreshIcon />
+        </button>
         <button
           type="button"
           class="workbench-panel__close"
@@ -277,7 +273,8 @@ export const Workbench = (props: WorkbenchProps) => {
         >
           <TaskCenter
             onToast={props.onToast}
-            onOpenRun={props.onOpenRun}
+            searchQuery={searchQuery()}
+            refreshNonce={refreshNonce()}
           />
         </Show>
       </div>

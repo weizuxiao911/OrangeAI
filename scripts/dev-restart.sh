@@ -38,7 +38,6 @@ fi
 mkdir -p "$APP_ROOT/logs"
 export APP_ROOT="$APP_ROOT"
 export WEB_APP="$ROOT/apps/web/dist"
-export PROTOTYPE_DIR="$ROOT/docs/prototype"
 export PORT=34100
 
 echo "[4/4] launch server (watch) + web watcher"

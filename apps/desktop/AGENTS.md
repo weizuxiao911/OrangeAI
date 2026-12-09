@@ -21,7 +21,7 @@
 
 1. 只做托盘与本地编排，不渲染业务 UI、不含业务逻辑。
 2. 资源经官方 HTTP/SSE 通道，不自行加 RPC 或端口。
-3. 应用路径由壳注入完整绝对路径（`DATA_DIR` / `RUNTIME_DIR` / `WEB_APP`），server 只读。
+3. 应用路径由壳注入完整绝对路径（`APP_ROOT` / `WEB_APP`），server 只读；HOME 与 XDG_CONFIG_HOME 不写回。
 4. 本地打包默认只产出 dmg，不保留 `.app`。
 
 仓库级协作规则见根 `AGENTS.md`；运行时三层根见其「存储边界」。

@@ -21,10 +21,8 @@ export interface AppConfig {
   readonly reuseGlobalCredentials: boolean
   readonly maxBodyBytes: number
   readonly openapiPath: string
-  /** Directory served as the production webapp shell. Never the prototype. */
+  /** Directory served as the production webapp shell. */
   readonly webappDir: string
-  /** Directory served only under /prototype for design review. */
-  readonly prototypeDir: string
 }
 
 const parsePort = (raw: string | undefined): number => {
@@ -83,9 +81,8 @@ const isPackagedApp = (): boolean => process.execPath.includes(".app/Contents/")
 /**
  * 所有应用路径由 launcher（desktop 壳 / 启动脚本 / Dockerfile）通过环境变量注入完整绝对路径，
  * server 代码只读取，不按自身位置相对推导——打包后代码位置变化不会导致路径错位。
- *   DATA_DIR   = <应用根>/data          用户数据根
- *   RUNTIME_DIR = <应用根>/runtime/.config/opencode   对齐 OpenCode 官方 "~" 的配置根
- *   WEB_APP    = webapp 构建产物目录（跨项目，由 launcher 注入）
+ *   APP_ROOT = 应用根，OpenCode 配置与数据按官方 XDG 布局在其下展开
+ *   WEB_APP  = webapp 构建产物目录
  * 缺少必需路径直接报错，避免静默落到错误目录。
  */
 const requirePath = (raw: string | undefined, name: string): string => {
@@ -147,6 +144,5 @@ export const loadConfig = async (env: NodeJS.ProcessEnv = process.env): Promise<
     openapiPath: join(import.meta.dir, "contract", "openapi.json"),
     // 跨项目产物路径，由 launcher 注入完整绝对路径；缺失时为空字符串，server 优雅降级。
     webappDir: env.WEB_APP?.trim() ? resolve(expandHome(env.WEB_APP.trim())) : "",
-    prototypeDir: env.PROTOTYPE_DIR?.trim() ? resolve(expandHome(env.PROTOTYPE_DIR.trim())) : "",
   }
 }

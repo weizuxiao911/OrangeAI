@@ -29,7 +29,6 @@ flowchart TB
       EVENTS["/api/event\nsession.log"]
       CONTRACT["/openapi.json\n官方 OpenAPI 契约"]
       WEBAPP["/*\napps/web/dist 构建产物"]
-      PROTOTYPE["/prototype/*\n评审稿（非产物）"]
     end
 
     SDK["@opencode/sdk\nOpenCode.create()\n内存 HTTP router\n无端口、无子进程"]
@@ -40,7 +39,6 @@ flowchart TB
     EVENTS --> SDK
     FASTIFY --> CONTRACT
     FASTIFY --> WEBAPP
-    FASTIFY --> PROTOTYPE
   end
 ```
 
@@ -51,7 +49,7 @@ flowchart TB
 - `apps/server/src/server.ts` 是唯一 HTTP 监听层；它按官方 OpenAPI 清单注册路由。
 - `apps/server/src/api/input.ts` 把官方 HTTP 请求还原成 SDK 方法输入（包括 `location[directory]`、数组、二进制 body）。
 - `apps/server/src/api/sse.ts` 把 SDK 的 `AsyncIterable` 写成官方 `text/event-stream`。
-- 默认 location 注入为 `DATA_DIR`（fs 基准），UI 不需要每个请求都带 `location`。
+- 默认 location 注入为应用根 `APP_ROOT`（fs 基准），UI 不需要每个请求都带 `location`。
 
 ## 3. 目录
 
@@ -67,10 +65,8 @@ apps/
     scripts/generate-contract.ts  契约生成与校验
     tests/                   集成测试
     resources/               出厂只读模板
-      runtime/               OpenCode 配置（.config/opencode）+ globals（conf/mcpserver）
-      data/                  用户数据预设（rag / workspaces / tasks）
-    Dockerfile               服务端容器构建（构建上下文为仓库根）
-    docker-entrypoint.sh     首次启动复制出厂模板
+      .config/opencode/      OpenCode 配置（agents / skills / plugins / opencode.json / AGENTS.md）
+    Dockerfile               服务端容器构建（构建上下文为仓库根；首次启动复制出厂模板在镜像内完成）
   web/
     src/                     SolidJS UI 源码
     scripts/prune-dist.ts    构建产物清理
@@ -78,13 +74,11 @@ apps/
   desktop/
     src-tauri/src/main.rs    Tauri 托盘壳（守护内置 server、打开 Web UI）
 scripts/                     根级跨项目编排
-  build-desktop.sh           Tauri 托盘应用构建（runtime.tar + dmg）
-  build-macos-app.sh         旧版纯 shell .app 构建（需 ALLOW_APP_BUNDLE=1）
+  build-desktop.sh           Tauri 托盘应用构建（runtime.tar + dmg，输出到 dist/）
   dev-restart.sh             本地启动（注入应用根路径）
   version.ts / sync-version.ts   版本契约 CLI
   versions/                  版本唯一事实源（macos.json / windows.json）
 docs/                        设计 / 维护 / 发布说明 / 调研
-  prototype/                 交互主页评审稿（不是产物）
 ```
 
 ## 4. 启动与构建
@@ -96,8 +90,6 @@ bash scripts/dev-restart.sh   # http://127.0.0.1:34100/
 ```
 
 - 正式 webapp：<http://127.0.0.1:34100/>（未构建时返回服务信息，不回退原型）
-- 交互主页评审稿：<http://127.0.0.1:34100/prototype/>（不是产物）
-
 workspace 根在 `apps/`，手动分步：
 
 ```bash
@@ -106,7 +98,7 @@ workspace 根在 `apps/`，手动分步：
 (cd apps && bun run typecheck)
 ```
 
-直接 `bun run start` / `bun run dev` 需自行注入 `DATA_DIR` / `RUNTIME_DIR` / `WEB_APP` / `PORT` 等变量（见 `dev-restart.sh`）。产品默认监听端口 34096（desktop 壳 / Dockerfile），源码启动脚本用 34100。
+直接 `bun run start` / `bun run dev` 需自行注入 `APP_ROOT` / `WEB_APP` / `PORT` 等变量（见 `dev-restart.sh`）。产品默认监听端口 34096（desktop 壳 / Dockerfile），源码启动脚本用 34100。
 
 macOS 桌面托盘应用（菜单栏常驻）：
 
@@ -126,11 +118,9 @@ Windows 当前不提供桌面壳，走源码安装脚本 `scripts/install.ps1`�
 | --- | --- | --- |
 | `HOST` | server 默认 | 监听地址，默认 `127.0.0.1` |
 | `PORT` | launcher | 监听端口，默认 `34096` |
-| `DATA_DIR` | launcher | 用户数据根：源码期 `<项目根>/.OrangeAI/data`，打包 `<应用根>/data` |
-| `RUNTIME_DIR` | launcher | OpenCode 配置根：源码期 `<项目根>/.OrangeAI/runtime/.config/opencode`，打包 `<应用根>/runtime/.config/opencode` |
+| `APP_ROOT` | launcher | 单一应用根：源码期 `<项目根>/.OrangeAI/`，打包 `~/.OrangeAI/`（Windows `D:/.OrangeAI/`）；配置、数据、项目、日志都在其下 |
 | `WEB_APP` | launcher | 正式 webapp 产物：`apps/web/dist`；缺失时 `/` 返回服务信息 |
-| `PROTOTYPE_DIR` | launcher | 评审稿目录 `docs/prototype`；只挂在 `/prototype/`，不随包分发 |
-| `DATABASE` | server 默认 | SQLite 路径，默认 `<RUNTIME_DIR>/.local/share/opencode/opencode.db`；`:memory:` 为内存库 |
+| `DATABASE` | server 默认 | SQLite 路径，默认 `<APP_ROOT>/.local/share/opencode/opencode.db`；`:memory:` 为内存库 |
 | `LOG_LEVEL` | server 默认 | `info` / `debug` / `warn` / `error` |
 | `CORS_ORIGINS` | `*` | 逗号分隔的允许来源 |
 | `EVENTS_PERSIST` | `true` | 是否持久化事件 |
@@ -141,25 +131,24 @@ Windows 当前不提供桌面壳，走源码安装脚本 `scripts/install.ps1`�
 
 ## 6. 存储
 
-源码启动应用根为 `<项目根>/.OrangeAI/`（gitignore，不污染项目源码）；打包后 macOS / Linux 为 `~/.OrangeAI/`、Windows 为 `D:/.OrangeAI/`（无 D 盘回退 `%USERPROFILE%/.OrangeAI`）。应用根可由 `APP_ROOT` 环境变量整体覆盖（desktop 壳 / 安装脚本 / Dockerfile 均读取）。应用根下分 runtime（对齐 OpenCode 官方 `~`）与 data（用户数据）两棵树：
+源码启动应用根为 `<项目根>/.OrangeAI/`（gitignore，不污染项目源码）；打包后 macOS / Linux 为 `~/.OrangeAI/`、Windows 为 `D:/.OrangeAI/`（无 D 盘回退 `%USERPROFILE%/.OrangeAI`）。应用根可由 `APP_ROOT` 环境变量整体覆盖（desktop 壳 / 安装脚本 / Dockerfile 均读取）。当前只有这一个根，OpenCode 配置与数据按官方 XDG 布局平级展开，不再分 runtime / data 两棵树：
 
 ```text
-<应用根>/
-  runtime/                   运行时根
-    .config/opencode/         官方配置：agents / skills / plugins / commands / opencode.json
-    .local/share/opencode/    DB、会话、凭据、repos
-    .local/state/opencode/    状态
-    .cache/opencode/          缓存
-    globals/                  系统自定义：conf 空对话预设、mcpserver
-  data/                       用户数据根
-    rag/                      领域知识库
-    workspaces/               用户项目根（每会话一个 ws-* 子目录）
-    tasks/                    定时任务会话工作目录
+<APP_ROOT>/
+  .config/opencode/          官方配置：agents / skills / plugins / commands / opencode.json（OPENCODE_CONFIG_DIR）
+  .local/share/opencode/     DB、会话、凭据、repos（XDG_DATA_HOME）
+  .local/state/opencode/     状态（XDG_STATE_HOME）
+  .cache/opencode/           缓存（XDG_CACHE_HOME）
+  tmp/                       临时目录（TMPDIR）
+  rag/                       领域知识库
+  projects/                  用户项目根（默认对话工作目录）
+  logs/                      server 日志
+  data/                      兼容保留目录，不作为用户数据根
 ```
 
-- 出厂模板 `apps/server/resources/runtime/` 与 `apps/server/resources/data/` 是只读基线；首次启动由 launcher 复制到应用根对应位置，不覆盖用户已有配置与数据。
-- `OPENCODE_CONFIG_DIR` 指向 RUNTIME_DIR；`XDG_DATA_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME` 在导入 SDK 前设为运行时根下官方子目录。不修改 `HOME`，也不覆盖 `XDG_CONFIG_HOME`。
-- 用户项目默认在 `<DATA_DIR>/workspaces`，可在「项目 → 管理」挂载任意目录；每个新对话建独立 `ws-*` 目录。
+- 出厂模板 `apps/server/resources/.config/opencode/` 是只读基线；首次启动由 launcher 复制到应用根的 `.config/opencode/`，不覆盖用户已有配置。
+- `OPENCODE_CONFIG_DIR = <APP_ROOT>/.config/opencode`；`XDG_DATA_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME = <APP_ROOT>/.local/{share,state,cache}`；`TMPDIR = <APP_ROOT>/tmp`（见 `apps/server/src/storage.ts`）。不修改 `HOME`（保持真实家目录），也不设置 `XDG_CONFIG_HOME`；desktop 壳同样不写这两个变量。
+- 未选项目时，发消息在 `<APP_ROOT>/projects` 下按 `YYYYMMddHHmm` 自动建子目录作为工作目录（重名追加 `-2`）；也可在输入区「选择项目」挂载任意目录。
 
 ## 7. API
 
@@ -177,8 +166,9 @@ Windows 当前不提供桌面壳，走源码安装脚本 `scripts/install.ps1`�
 
 | 端点 | 说明 |
 | --- | --- |
-| `GET /health` | 进程与契约信息（含 operation 统计） |
-| `GET /ready` | 嵌入式宿主是否可用 |
+| `GET /health` | 健康检查，只返回 `{"status":"ok"}` |
+| `GET /healthz` | 同上 |
+| `GET /api/boot` | 下发 `os/arch/version`、`paths{app,rag,projects,tmp,logs}` 与 `ai{agent,model}` |
 | `GET /openapi.json` | 完整官方 OpenAPI |
 
 `pty.connect` 由 Fastify 边缘完成真实 WebSocket upgrade，并桥接到 SDK 的 Pty service，用于工作区底部终端；HTTP 侧 `pty.create/list/get/update/remove` 与 `pty.connect.token` 仍走官方 operation。
@@ -191,7 +181,7 @@ Windows 当前不提供桌面壳，走源码安装脚本 `scripts/install.ps1`�
 
 它们在 SDK 的 in-memory fetch 中无法完成 WebSocket upgrade，因此返回 `501 NotImplementedError`。
 
-另有 5 个 `experimental.blob.*` 写操作（`list` / `create` / `update` / `remove` / `content`）已出现在官方 OpenAPI，但 `@opencode/sdk` 2.4.3 只实现了 `experimental.blob.get`，宿主没有对应客户端方法，因此同样显式返回 `501`。其余 **192 个 operation 均可用**（200 - 8）。这是嵌入式 SDK 的传输与版本边界，不是路由缺失。
+另有 5 个 `experimental.blob.*` 写操作（`list` / `create` / `update` / `remove` / `content`）已出现在官方 OpenAPI，但 `@opencode/sdk` 2.4.3 只实现了 `experimental.blob.get`，宿主没有对应客户端方法，因此同样显式返回 `501`。生成清单的机器可读统计是 **191 supported + 9 unsupported**；按功能口径 **192 个 operation 可用 + 8 个显式 501**——两种口径的差额就是 `pty.connect`：契约标为 unsupported，但由 Fastify 边缘做真实 WebSocket 桥接实现。这是嵌入式 SDK 的传输与版本边界，不是路由缺失。
 
 ## 8. 通信方式
 
@@ -207,8 +197,17 @@ Windows 当前不提供桌面壳，走源码安装脚本 `scripts/install.ps1`�
 职责边界：
 
 - server 只提供 OpenCode 运行时、官方 operation、SSE、二进制读写和缺失的通用文件原子能力。
-- 面板、侧栏、欢迎页等 UI 预设属于 webapp：空对话预设放运行时根 `globals/conf/`（`metadata.json` 按 URL 映射 MDX），通过 server 文件接口加载。
+- 面板、侧栏、空对话预设等 UI 编排属于 webapp：session / task / video 三页的空态 MDX 是静态资源 `apps/web/public/presets/{session,task,video}.mdx`，按 URL 由 web 直接 fetch，不经过 server 文件接口。
 - server 不提供 `/api/ui/*` 这类 UI/业务语义接口。
+
+### 客户端场景路由
+
+URL 表达业务场景与会话层级：
+
+- `/{场景}`：进入该业务场景，尚无会话。
+- `/{场景}/{ID}`：该场景下的对话。
+
+场景入口与 URL：开始对话 `/session`、定时任务 `/task`、视频创作 `/video`。新增场景沿用同一规则。`/{场景}/{ID}` 中的 ID 是会话 ID，刷新和前进后退按 URL 恢复对应场景与会话。路由逻辑集中在 `apps/web/src/services/route.ts`。点侧栏「定时任务」写 `/task`，在该场景内发消息产生的会话写 `/task/{ID}`；点「最近」的会话写 `/session/{ID}`。
 
 ```bash
 (cd apps && bun run webapp:dev)    # Vite dev server，/api 代理到 PORT（默认 34100，可用 PORT=<端口> 覆盖）
@@ -255,7 +254,7 @@ OpenCode 缺少的通用文件原子能力由 server 补齐，不带 UI/业务�
 
 相对路径按 `x-opencode-directory` 解析，绝对路径原样使用；错误映射到 400/403/404/409。
 
-工作区里的 `.mdx` 按 Markdown 预览，不执行文件内的 JavaScript；只有应用配置根下的 `apps/*.mdx` 预设会被 `evaluate`。
+工作区里的 `.mdx` 按 Markdown 预览，不执行文件内的 JavaScript；只有 webapp 空态预设 `public/presets/*.mdx` 会被 `evaluate`（含可填充输入框的引导卡片组件）。
 
 ### UI 控制通道（`plugins/ui-commands`）
 

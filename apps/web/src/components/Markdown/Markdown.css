@@ -234,3 +234,127 @@
   color: rgba(80, 60, 40, 0.55);
   font-size: 13px;
 }
+
+/* 本地文件/目录 chip：hover 才显示【打开】，不占布局。 */
+.md-file-chip {
+  position: relative;
+  display: inline;
+}
+.md-file-chip > code {
+  cursor: pointer;
+}
+.md-file-open {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--tone-surface);
+  color: var(--accent-active);
+  font-size: 10.5px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--tone-ink) 18%, transparent);
+  z-index: 5;
+}
+.md-file-chip:hover .md-file-open,
+.md-file-chip:focus-within .md-file-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+.md-file-open:disabled {
+  opacity: 0 !important;
+}
+.md-file-open svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 链接卡片 */
+.md-link-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  margin: 3px 0;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--tone-accent) 22%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tone-accent) 6%, transparent);
+  color: var(--fg);
+  text-decoration: none;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.md-link-card:hover {
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--tone-accent) 38%, transparent);
+}
+.md-link-card__icon {
+  flex: none;
+  color: var(--accent-active);
+  font-size: 13px;
+}
+.md-link-card__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.md-link-card__host {
+  flex: none;
+  color: var(--fg-faint);
+  font-size: 10px;
+}
+
+/* 可复制内容块：hover 显示复制按钮 */
+.md-copyable {
+  position: relative;
+}
+.md-copy-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--tone-surface);
+  color: var(--fg-muted);
+  font-size: 10.5px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--tone-ink) 14%, transparent);
+}
+.md-copyable:hover .md-copy-btn,
+.md-copyable:focus-within .md-copy-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+.md-copy-btn:hover {
+  color: var(--fg);
+}
+.md-copy-btn svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

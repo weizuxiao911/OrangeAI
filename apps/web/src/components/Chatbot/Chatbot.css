@@ -493,84 +493,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.composer-child-wrap {
-  position: relative;
-  display: inline-flex;
-}
-.context-count {
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--tone-accent) 16%, transparent);
-  color: var(--accent-active);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 15px;
-  text-align: center;
-}
-.composer-child-menu {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 0;
-  z-index: 20;
-  width: min(300px, calc(100vw - 24px));
-  max-height: 280px;
-  overflow-y: auto;
-  padding: 5px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--tone-surface) 96%, transparent);
-  box-shadow:
-    0 12px 30px rgba(120, 70, 20, 0.16),
-    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 90%, transparent);
-  backdrop-filter: blur(18px) saturate(1.08);
-  -webkit-backdrop-filter: blur(18px) saturate(1.08);
-}
-.composer-child-menu__head {
-  padding: 4px 8px 6px;
-  color: var(--fg-faint);
-  font-size: 10px;
-  font-weight: 650;
-}
-.composer-child-menu__row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  padding: 7px 8px;
-  border-radius: 8px;
-  text-align: left;
-}
-.composer-child-menu__row:hover {
-  background: color-mix(in srgb, var(--tone-accent) 9%, transparent);
-}
-.composer-child-menu__dot {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 13%, transparent);
-}
-.composer-child-menu__dot[data-state="asking"] {
-  background: var(--tone-gold);
-  box-shadow: 0 0 0 3px rgba(217, 160, 58, 0.13);
-}
-.composer-child-menu__title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--fg);
-  font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.composer-child-menu__state {
-  flex: none;
-  color: var(--fg-faint);
-  font-size: 10.5px;
-}
-
 .composer-quiet-button {
   width: 30px;
   height: 30px;
@@ -657,20 +579,23 @@
 }
 /* 空消息面板的 URL 预设：水平垂直居中，左右与输入框对齐。 */
 .empty-state__content.preset-doc {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: center;
-  align-items: start;
-  gap: 10px;
   width: 100%;
   max-width: var(--content);
   margin: auto;
   text-align: left;
 }
 
-/* 欢迎语占满整行，卡片按两列瀑布流各自撑高。 */
-.empty-state__content.preset-doc > h1,
-.empty-state__content.preset-doc > p:first-of-type {
+/* 只有含引导卡片的预设才用两列；纯文本预设保持正常段落流。 */
+.empty-state__content.preset-doc:has(.preset-card) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  align-items: start;
+  gap: 10px;
+}
+
+.empty-state__content.preset-doc:has(.preset-card) > h1,
+.empty-state__content.preset-doc:has(.preset-card) > p:first-of-type {
   grid-column: 1 / -1;
 }
 

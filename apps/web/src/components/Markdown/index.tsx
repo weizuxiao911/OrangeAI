@@ -67,10 +67,23 @@ const splitPoint = (text: string): number => {
   return best
 }
 
-const pushText = (nodes: JSX.Element[], text: string): void => {
+const pushText = (nodes: JSX.Element[], text: string, ctx?: LinkContext): void => {
   const parts = text.split(CURSOR)
   parts.forEach((part, index) => {
-    if (part.length > 0) nodes.push(part)
+    if (part.length > 0) {
+      // 把纯文本里的本地路径切成可打开的片段。
+      const PATH_TOKEN = /(\/[^\s，。；：、（）"'<>|]+\.(?:md|markdown|txt|json|ya?ml|tsx?|jsx?|py|go|rs|java|sh|css|scss|html?|xml|csv|tsv|pdf|docx?|pptx?|xlsx?|png|jpe?g|gif|svg|webp|mp[34]|wav|zip)\b)|([A-Za-z]:[\\/][^\s，。；：、（）"'<>|]+\.(?:md|markdown|txt|json|tsx?|jsx?|py|pdf|docx?|pptx?|xlsx?|png|jpe?g))=?/gi
+      let last = 0
+      PATH_TOKEN.lastIndex = 0
+      for (const match of part.matchAll(PATH_TOKEN)) {
+        const at = match.index ?? 0
+        if (at > last) nodes.push(part.slice(last, at))
+        const path = match[1] ?? match[2] ?? ""
+        nodes.push(<FileChip path={path} label={path} onOpenFile={ctx?.onOpenFile} />)
+        last = at + match[0].length
+      }
+      if (last < part.length) nodes.push(part.slice(last))
+    }
     if (index < parts.length - 1) {
       nodes.push(<span class="typing-cursor" aria-hidden="true" />)
     }
@@ -84,6 +97,55 @@ interface LinkContext {
   readonly base?: string | undefined
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
   readonly onOpenImage?: ((src: string, name: string) => void) | undefined
+}
+
+const copyText = async (text: string): Promise<void> => {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return
+    }
+  } catch {
+    // 回退到 execCommand
+  }
+  const area = document.createElement("textarea")
+  area.value = text
+  area.style.position = "fixed"
+  area.style.opacity = "0"
+  document.body.appendChild(area)
+  area.select()
+  document.execCommand("copy")
+  document.body.removeChild(area)
+}
+
+const CopyIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15V5h10" />
+  </svg>
+)
+
+/** 内容区 hover 时显示复制按钮。 */
+const Copyable = (props: { readonly text: string; readonly children: unknown; readonly class?: string }) => {
+  const [copied, setCopied] = createSignal(false)
+  let timer: number | undefined
+  const onCopy = (): void => {
+    void copyText(props.text).then(() => {
+      setCopied(true)
+      if (timer !== undefined) window.clearTimeout(timer)
+      timer = window.setTimeout(() => setCopied(false), 1200)
+    })
+  }
+  onCleanup(() => window.clearTimeout(timer))
+  return (
+    <div class={`md-copyable${props.class ? ` ${props.class}` : ""}`}>
+      <button type="button" class="md-copy-btn" aria-label="复制" title={copied() ? "已复制" : "复制"} onClick={onCopy}>
+        <CopyIcon />
+        <span>{copied() ? "已复制" : "复制"}</span>
+      </button>
+      {props.children as JSX.Element}
+    </div>
+  )
 }
 
 const encodePath = (path: string): string =>
@@ -115,6 +177,14 @@ const resolveLocalPath = (base: string | undefined, href: string): string | unde
 /** Drop an optional `"title"` / `'title'` suffix from a markdown target. */
 const stripTitle = (value: string): string =>
   value.trim().replace(/\s+(?:"[^"]*"|'[^']*')$/, "")
+
+const tryHost = (value: string): string => {
+  try {
+    return new URL(value).hostname
+  } catch {
+    return value
+  }
+}
 
 /** Local images go through the official fs read API, which needs a location header. */
 const LocalImage = (props: {
@@ -202,12 +272,84 @@ const imageNode = (rawSrc: string, alt: string, ctx?: LinkContext): JSX.Element 
   return <LocalImage path={absolute} base={ctx?.base} alt={alt} onOpenImage={ctx?.onOpenImage} />
 }
 
+// 识别反引号/纯文本里的本地路径：绝对路径（/ 或盘符）或以常见扩展名结尾的相对路径。
+const FILE_EXT = /\.(md|markdown|txt|json|ya?ml|tsx?|jsx?|py|go|rs|java|sh|css|scss|html?|xml|csv|tsv|pdf|docx?|pptx?|xlsx?|png|jpe?g|gif|svg|webp|mp[34]|wav|zip|tar|gz)$/i
+const localPathOf = (value: string, ctx?: LinkContext): string | undefined => {
+  const raw = value.trim()
+  if (raw.length === 0 || /[\s<>"']/.test(raw)) return undefined
+  if (/^(https?:|mailto:|data:|javascript:|#)/i.test(raw)) return undefined
+  const hasExt = FILE_EXT.test(raw)
+  const absolute = raw.startsWith("/") || raw.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(raw)
+  if (absolute && hasExt) return raw
+  if (!absolute && hasExt && raw.includes("/") && ctx?.base) {
+    return resolveLocalPath(ctx.base, raw) ?? raw
+  }
+  return undefined
+}
+
+const OpenIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M14 4h6v6M20 4l-9 9" />
+    <path d="M18 14v6H4V6h6" />
+  </svg>
+)
+
+/** 本地文件/目录地址：hover 显示【打开】按钮，点击在工作区打开。 */
+const FileChip = (props: {
+  readonly path: string
+  readonly label: string
+  readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+}) => (
+  <span class="md-file-chip">
+    <code>{props.label}</code>
+    <button
+      type="button"
+      class="md-file-open"
+      title="在工作区打开"
+      aria-label="在工作区打开"
+      disabled={!props.onOpenFile}
+      onClick={(event) => {
+        event.stopPropagation()
+        props.onOpenFile?.(props.path)
+      }}
+    >
+      <OpenIcon />
+      <span>打开</span>
+    </button>
+  </span>
+)
+
 const linkNode = (label: string, rawTarget: string, ctx?: LinkContext): JSX.Element | null => {
   const target = stripTitle(rawTarget)
   if (target.length === 0) return null
-  if (/^(https?:\/\/|mailto:|\/|#)/i.test(target)) {
+  if (/^https?:\/\//i.test(target)) {
+    return (
+      <a class="md-link-card" href={target} target="_blank" rel="noreferrer" title={target}>
+        <span class="md-link-card__icon" aria-hidden="true">↗</span>
+        <span class="md-link-card__label">{label}</span>
+        <span class="md-link-card__host">{tryHost(target)}</span>
+      </a>
+    )
+  }
+  if (/^(mailto:|#)/i.test(target)) {
     return (
       <a href={target} target="_blank" rel="noreferrer">
+        {label}
+      </a>
+    )
+  }
+  if (target.startsWith("/")) {
+    const absolute = target
+    return (
+      <a
+        href={`/api/fs/read/${encodePath(absolute)}`}
+        onClick={(event) => {
+          if (!ctx?.onOpenFile) return
+          event.preventDefault()
+          ctx.onOpenFile(absolute)
+        }}
+        title={absolute}
+      >
         {label}
       </a>
     )
@@ -263,18 +405,18 @@ const inline = (text: string, ctx?: LinkContext): JSX.Element[] => {
   for (const match of text.matchAll(INLINE)) {
     const token = match[0]
     const index = match.index ?? 0
-    if (index > last) pushText(nodes, text.slice(last, index))
+    if (index > last) pushText(nodes, text.slice(last, index), ctx)
 
     if (token.startsWith("[![")) {
       const nested = /^\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\)$/.exec(token)
       const node = nested ? imageNode(nested[2] ?? "", nested[1] ?? "", ctx) : null
       if (node) nodes.push(node)
-      else pushText(nodes, token)
+      else pushText(nodes, token, ctx)
     } else if (token.startsWith("![")) {
       const image = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token)
       const node = image ? imageNode(image[2] ?? "", image[1] ?? "", ctx) : null
       if (node) nodes.push(node)
-      else pushText(nodes, token)
+      else pushText(nodes, token, ctx)
     } else if (token.startsWith("<http")) {
       const url = token.slice(1, -1)
       nodes.push(
@@ -287,7 +429,10 @@ const inline = (text: string, ctx?: LinkContext): JSX.Element[] => {
     } else if (token.startsWith("__")) {
       nodes.push(<strong>{inline(token.slice(2, -2), ctx)}</strong>)
     } else if (token.startsWith("`")) {
-      nodes.push(<code>{token.slice(1, -1)}</code>)
+      const value = token.slice(1, -1)
+      const path = localPathOf(value, ctx)
+      if (path) nodes.push(<FileChip path={path} label={value} onOpenFile={ctx?.onOpenFile} />)
+      else nodes.push(<code>{value}</code>)
     } else if (token.startsWith("~~")) {
       nodes.push(<del>{inline(token.slice(2, -2), ctx)}</del>)
     } else if (token.startsWith("$$")) {
@@ -302,7 +447,7 @@ const inline = (text: string, ctx?: LinkContext): JSX.Element[] => {
       const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)
       const node = link ? linkNode(link[1] ?? "", link[2] ?? "", ctx) : null
       if (node) nodes.push(node)
-      else pushText(nodes, token)
+      else pushText(nodes, token, ctx)
     } else if (token.startsWith("*")) {
       nodes.push(<em>{inline(token.slice(1, -1), ctx)}</em>)
     } else {
@@ -310,7 +455,7 @@ const inline = (text: string, ctx?: LinkContext): JSX.Element[] => {
     }
     last = index + token.length
   }
-  if (last < text.length) pushText(nodes, text.slice(last))
+  if (last < text.length) pushText(nodes, text.slice(last), ctx)
   return nodes
 }
 
@@ -476,7 +621,11 @@ const blocks = (
         index += 1
       }
       if (index < lines.length) index += 1
-      nodes.push(<div class="md-math-block" innerHTML={mathHtml(math.join("\n"), true)} />)
+      nodes.push(
+        <Copyable text={math.join("\n")} class="md-copyable--math">
+          <div class="md-math-block" innerHTML={mathHtml(math.join("\n"), true)} />
+        </Copyable>,
+      )
       continue
     }
 
@@ -503,9 +652,11 @@ const blocks = (
         )
       } else {
         nodes.push(
-          <pre>
-            <code class={language ? `language-${language}` : undefined}>{source}</code>
-          </pre>,
+          <Copyable text={source} class="md-copyable--code">
+            <pre>
+              <code class={language ? `language-${language}` : undefined}>{source}</code>
+            </pre>
+          </Copyable>,
         )
       }
       continue
@@ -526,7 +677,9 @@ const blocks = (
         rows.push(splitTableRow(row))
         index += 1
       }
+      const tableText = [headers, ...rows].map((row) => row.join("\t")).join("\n")
       nodes.push(
+        <Copyable text={tableText} class="md-copyable--table">
         <div class="md-table-wrap">
           <table>
             <thead>
@@ -556,7 +709,8 @@ const blocks = (
               </For>
             </tbody>
           </table>
-        </div>,
+        </div>
+        </Copyable>,
       )
       continue
     }

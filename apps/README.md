@@ -26,8 +26,8 @@ bun run webapp:build
 
 ## 边界
 
-1. `apps/server/resources/runtime/`、`apps/server/resources/data/` 是出厂只读模板，打包下发、首次启动复制到应用根，不是可写运行目录。
+1. `apps/server/resources/.config/opencode/` 是出厂只读模板，打包下发、首次启动复制到应用根的 `.config/opencode/`，不是可写运行目录。
 2. 每个服务目录自带 `README.md`（是什么、怎么用）与 `AGENTS.md`（AI 在该目录工作时的约定）。
 3. 跨项目编排脚本在仓库根 `scripts/`，不放这里。
 
-完整结构契约见 [`docs/repository-structure.md`](../docs/repository-structure.md)，运行时三层根见根目录 [`AGENTS.md`](../AGENTS.md) 的「存储边界」。
+目录职责与存储边界见根目录 [`AGENTS.md`](../AGENTS.md) 的「目录地图」与「存储边界」。

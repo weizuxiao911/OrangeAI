@@ -73,18 +73,18 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 
 以下内容保留在本地或由构建生成，不进入 Git：
 
-- `.OrangeAI/`：源码启动的应用根（runtime / data / logs，已 gitignore）
+- `.OrangeAI/`：源码启动的应用根（OpenCode 配置 / 数据 / 项目 / 日志，已 gitignore）
 - `.tmp/`：临时脚本与截图
 - `apps/web/dist/`：webapp 构建产物
-- `<应用根>/data/workspaces/`：用户工作区（在应用根下，不提交）
+- `<APP_ROOT>/projects/`：用户项目根（在应用根下，不提交）
 - `node_modules/`
-- `.app` / `.dmg` 打包产物
+- `dist/`：本地打包产物目录（`橙子AI.dmg`），已 gitignore
 
-用户未确认的文档（例如当前未跟踪的 `docs/asr-tts.md`）不要擅自提交。
+未经用户确认的文档不要擅自提交。
 
 ## 5. 打包约定
 
-- 默认本地打包：`bash scripts/build-desktop.sh`，只产出仓库根 `橙子AI.dmg`；不复制、不保留 `.app`。Tauri 的 `.app` 仅是 dmg 的中间物，构建完成后由脚本清理。
+- 默认本地打包：`bash scripts/build-desktop.sh`，只产出 `dist/橙子AI.dmg`；不复制、不保留 `.app`。Tauri 的 `.app` 仅是 dmg 的中间物，构建完成后由脚本清理。
 - 除用户明确要求外，不重打 dmg。
 - 未经用户明确说「走 CI」，不触发 GitHub Actions / Release 流水线；需要发布时本地构建后用 `gh release create` 上传 dmg。
 - 打包前先完成构建与门禁，并确认当前代码就是用户要的版本。
@@ -94,16 +94,16 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 
 - 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.3。
 - 版本：`0.3.0`（`000.003.000`），事实源 `scripts/versions/macos.json` / `scripts/versions/windows.json`。
-- OpenCode V2 契约：200 operations，192 supported；`pty.connect` 由 Fastify 边缘 WebSocket 桥接，其余 3 个 raw WebSocket operation 与 5 个 SDK 尚未实现的 `experimental.blob.*` 写操作显式 501。
+- OpenCode V2 契约：200 operations 全部注册；机器可读统计 191 supported + 9 unsupported，功能口径 192 可用 + 8 个显式 501（差额是 `pty.connect`，由 Fastify 边缘 WebSocket 桥接）。其余 3 个 raw WebSocket operation 与 5 个 SDK 尚未实现的 `experimental.blob.*` 写操作显式 501。
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
 - 默认专家：橙子助理。
-- 默认项目根：`<DATA_DIR>/workspaces`，每个新对话在根下自动创建 `ws-*` 子目录；可在「项目 → 管理」挂载任意目录。
+- 默认项目根：`<APP_ROOT>/projects`；未选项目发消息时按 `YYYYMMddHHmm` 自动建子目录并选中，也可在输入区「选择项目」挂载任意目录。
 - 验证基线：`bun run test` 14 pass / 0 fail（含真实 PTY WebSocket 与关闭超时用例）。
 
 ## 7. 已知事项
 
-- 旧会话如果已经创建在 `workspaces/ws-*`，会保留原目录；界面现在显示真实路径，不会自动搬家。
+- 会话的工作目录按会话记录里的真实路径显示，不按项目根推导。
 - 打开过旧页面的浏览器可能仍引用旧构建 chunk；刷新一次即可。
 - 运行中回退会被拒绝，这是服务端的 `SessionBusyError`，界面已改为先提示停止。
 - **macOS 目录权限**：打包应用访问 `~/Documents`、`~/Downloads` 等受保护目录，必须在 `apps/desktop/src-tauri/Info.plist` 声明用途说明，并由系统弹窗授权。若 `/api/agent`、`/api/provider`、`/api/model` 等同时 500/403，先查「系统设置 → 隐私与安全性 → 完全磁盘访问」和 TCC 记录，不要先当成服务端 bug。
@@ -116,9 +116,9 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 对外分发走 GitHub Releases，安装入口固定为`scripts/install.sh`（macOS）与 `scripts/install.ps1`（Windows）。
 
 1. 确认目标平台通过门禁（typecheck / test / contract:check）。
-2. 更新 `scripts/versions/<platform>.json`，执行 `bun run version:sync` 同步 npm / Tauri 版本字段，再更新 `CHANGELOG.md` 与 `docs/release-notes/<tag>.md`。
-3. 本地构建：`bash scripts/build-desktop.sh`。只产出仓库根 `橙子AI.dmg`，不保留 `.app`。
-4. 本地发布：`gh release create <tag> .tmp/OrangeAI_<version>_<arch>.dmg --target dev --notes-file docs/release-notes/<tag>.md --latest`。tag 必须是 `<platform>-<arch>-v<version>`，且与版本事实源一致、单调不回退；上传前把 dmg 复制成纯 ASCII 的 `OrangeAI_<version>_<arch>.dmg`。
+2. 更新 `scripts/versions/<platform>.json`，执行 `bun run version:sync` 同步 npm / Tauri 版本字段，再更新 `CHANGELOG.md`。
+3. 本地构建：`bash scripts/build-desktop.sh`。只产出 `dist/橙子AI.dmg`，不保留 `.app`。
+4. 本地发布：`gh release create <tag> dist/OrangeAI_<version>_<arch>.dmg --target dev --notes-from-tag --latest`。tag 必须是 `<platform>-<arch>-v<version>`，且与版本事实源一致、单调不回退；上传前把 dmg 复制成纯 ASCII 的 `OrangeAI_<version>_<arch>.dmg`，说明写在 `CHANGELOG.md`。
 5. Windows 不产出桌面壳：`install.ps1` 按 `windows-<arch>-v*` tag 解析该平台最新版本（不依赖 GitHub 全局 Latest），拉取源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
 6. 未打 tag、也未发布到 GitHub Releases 的版本允许本地原地重建：修改源码后按同一版本号重新打包，不递增版本号；发布后版本号必须单调递增、不得重用。重建需在 `CHANGELOG.md` 注明。
 
