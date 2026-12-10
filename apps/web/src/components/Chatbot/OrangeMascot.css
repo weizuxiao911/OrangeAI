@@ -1,20 +1,20 @@
 /* 橙子🍊 吉祥物：图片 + CSS 动画。情绪按 mood 分组，CSS 驱动动效。 */
 .orange-mascot {
-  /* 88px，和输入框同级；定位在输入框右上角 */
-  width: 88px;
-  height: 88px;
+  /* 5.5rem，和输入框同级；定位在输入框右上角 */
+  width: 5.5rem;
+  height: 5.5rem;
   display: block;
   pointer-events: none;
   user-select: none;
   z-index: -1;
   position: absolute;
-  top: -38px;
-  right: 24px;
+  top: -2.375rem;
+  right: 1.5rem;
 }
-/* workbench 模式下 wrap padding 变小（20px 12px），抵消后维持与图2一致的探出量 */
+/* workbench 模式下 wrap padding 变小（1.25rem 0.75rem），抵消后维持与图2一致的探出量 */
 .app--workbench .orange-mascot {
-  top: -46px;
-  right: 8px;
+  top: -2.875rem;
+  right: 0.5rem;
 }
 .om-img {
   width: 100%;
@@ -33,25 +33,25 @@
 
 @keyframes om-peek {
   0%, 100% { transform: translateY(0) rotate(0); }
-  50% { transform: translateY(-3px) rotate(-2deg); }
+  50% { transform: translateY(-0.1875rem) rotate(-2deg); }
 }
 @keyframes om-nod {
   0%, 100% { transform: rotate(0) translateY(0); }
-  50% { transform: rotate(6deg) translateY(2px); }
+  50% { transform: rotate(6deg) translateY(0.125rem); }
 }
 @keyframes om-float {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
+  50% { transform: translateY(-0.25rem); }
 }
 @keyframes om-bounce {
   0%, 100% { transform: translateY(0) scale(1); }
-  40% { transform: translateY(-7px) scale(1.04); }
-  70% { transform: translateY(2px) scale(0.97); }
+  40% { transform: translateY(-0.4375rem) scale(1.04); }
+  70% { transform: translateY(0.125rem) scale(0.97); }
 }
 @keyframes om-shiver {
   0%, 100% { transform: translateX(0) rotate(0); }
-  25% { transform: translateX(-2px) rotate(-1.5deg); }
-  75% { transform: translateX(2px) rotate(1.5deg); }
+  25% { transform: translateX(-0.125rem) rotate(-1.5deg); }
+  75% { transform: translateX(0.125rem) rotate(1.5deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {

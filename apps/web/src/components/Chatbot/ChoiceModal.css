@@ -3,10 +3,10 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.625rem;
   text-align: left;
-  padding: 10px;
-  border-radius: 9px;
+  padding: 0.625rem;
+  border-radius: 0.5625rem;
 }
 .choice-item:hover {
   background: color-mix(in srgb, var(--tone-brown) 5.5%, transparent);
@@ -22,10 +22,10 @@
   flex-direction: column;
 }
 .choice-item__body span {
-  font-size: 12.5px;
+  font-size: 0.7812rem;
 }
 .choice-item__body small {
-  font: 10.5px var(--mono);
+  font: 0.6562rem var(--mono);
   color: var(--fg-faint);
   overflow: hidden;
   text-overflow: ellipsis;

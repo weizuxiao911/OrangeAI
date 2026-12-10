@@ -2,18 +2,18 @@
   width: 100%;
   max-width: var(--content); /* 左右对齐 chatbot 输入框边框 */
   margin: auto; /* 在可用区域内水平垂直居中 */
-  padding: 12px 0 8px;
+  padding: 0.75rem 0 0.5rem;
 }
 
 .config-welcome__head {
-  margin-bottom: 18px;
+  margin-bottom: 1.125rem;
 }
 
 .config-welcome__eyebrow {
   display: inline-block;
-  margin-bottom: 7px;
+  margin-bottom: 0.4375rem;
   color: var(--accent-active);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
   font-weight: 650;
   letter-spacing: 0.04em;
 }
@@ -21,35 +21,35 @@
 .config-welcome__head h2 {
   margin: 0;
   color: var(--fg);
-  font-size: 23px;
+  font-size: 1.4375rem;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 
 .config-welcome__head p {
-  margin: 7px 0 0;
+  margin: 0.4375rem 0 0;
   color: var(--fg-muted);
-  font-size: 13.5px;
+  font-size: 0.8438rem;
   line-height: 1.7;
 }
 
 .config-welcome__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 0.75rem;
 }
 
 .config-welcome__card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 0.25rem;
   min-width: 0;
-  padding: 16px 17px;
-  border-radius: 14px;
+  padding: 1rem 1.0625rem;
+  border-radius: 0.875rem;
   background: color-mix(in srgb, var(--tone-white) 54%, transparent);
   box-shadow:
-    0 1px 2px color-mix(in srgb, var(--tone-ink) 4%, transparent),
+    0 1px 0.125rem color-mix(in srgb, var(--tone-ink) 4%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--tone-white) 86%, transparent);
   text-align: left;
   transition:
@@ -61,14 +61,14 @@
 .config-welcome__card:hover {
   background: color-mix(in srgb, var(--tone-white) 80%, transparent);
   box-shadow:
-    0 10px 24px -14px color-mix(in srgb, var(--tone-ink) 24%, transparent),
+    0 0.625rem 1.5rem -0.875rem color-mix(in srgb, var(--tone-ink) 24%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--tone-white) 94%, transparent);
   transform: translateY(-1px);
 }
 
 .config-welcome__tag {
   color: var(--accent-active);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 650;
 }
 
@@ -76,7 +76,7 @@
   overflow: hidden;
   max-width: 100%;
   color: var(--fg);
-  font-size: 14.5px;
+  font-size: 0.9062rem;
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -86,7 +86,7 @@
   display: -webkit-box;
   overflow: hidden;
   color: var(--fg-faint);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.55;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

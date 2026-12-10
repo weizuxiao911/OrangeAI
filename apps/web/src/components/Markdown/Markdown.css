@@ -1,6 +1,6 @@
 /* markdown layer */
 .message__text {
-  font-size: 13.5px;
+  font-size: 0.8438rem;
   line-height: 1.72;
   white-space: normal;
   word-break: break-word;
@@ -12,7 +12,7 @@
   margin-bottom: 0;
 }
 .message__text p {
-  margin: 0 0 10px;
+  margin: 0 0 0.625rem;
 }
 .message__text h1,
 .message__text h2,
@@ -20,43 +20,43 @@
 .message__text h4,
 .message__text h5,
 .message__text h6 {
-  margin: 14px 0 8px;
+  margin: 0.875rem 0 0.5rem;
   line-height: 1.4;
   font-weight: 650;
 }
 .message__text h1 {
-  font-size: 18px;
+  font-size: 1.125rem;
 }
 .message__text h2 {
-  font-size: 16px;
+  font-size: 1rem;
 }
 .message__text h3 {
-  font-size: 14.5px;
+  font-size: 0.9062rem;
 }
 .message__text h4,
 .message__text h5,
 .message__text h6 {
-  font-size: 13.5px;
+  font-size: 0.8438rem;
 }
 .message__text ul,
 .message__text ol {
-  margin: 6px 0 10px;
-  padding-left: 22px;
+  margin: 0.375rem 0 0.625rem;
+  padding-left: 1.375rem;
 }
 .message__text li {
-  margin: 2px 0;
+  margin: 0.125rem 0;
 }
 .message__text code {
-  padding: 1px 5px;
-  border-radius: 5px;
+  padding: 1px 0.3125rem;
+  border-radius: 0.3125rem;
   background: color-mix(in srgb, var(--tone-ink) 7%, transparent);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .message__text pre {
-  margin: 10px 0;
-  padding: 12px 14px;
-  border-radius: 10px;
+  margin: 0.625rem 0;
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.625rem;
   background: rgba(40, 35, 30, 0.06);
   overflow-x: auto;
   line-height: 1.6;
@@ -64,28 +64,28 @@
 .message__text pre code {
   padding: 0;
   background: none;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .message__text a {
   color: var(--accent-active);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: 0.125rem;
 }
 .message__text blockquote {
-  margin: 10px 0;
-  padding-left: 12px;
-  border-left: 3px solid color-mix(in srgb, var(--tone-accent) 30%, transparent);
+  margin: 0.625rem 0;
+  padding-left: 0.75rem;
+  border-left: 0.1875rem solid color-mix(in srgb, var(--tone-accent) 30%, transparent);
   color: var(--fg-muted);
 }
 .message__text hr {
   height: 1px;
-  margin: 14px 0;
+  margin: 0.875rem 0;
   border: 0;
   background: color-mix(in srgb, var(--tone-brown) 12%, transparent);
 }
 .message__text .md-image {
   display: inline-block;
-  margin: 10px 10px 10px 0;
+  margin: 0.625rem 0.625rem 0.625rem 0;
   padding: 0;
   border: 0;
   background: none;
@@ -95,35 +95,35 @@
 .message__text .md-image img {
   display: block;
   max-width: 100%;
-  max-height: 180px;
+  max-height: 11.25rem;
   width: auto;
   height: auto;
   object-fit: contain;
-  border-radius: 10px;
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--tone-ink) 8%, transparent);
+  border-radius: 0.625rem;
+  box-shadow: 0 0.25rem 0.875rem color-mix(in srgb, var(--tone-ink) 8%, transparent);
 }
 .message__text .md-image.md-image--thumb::after {
   content: "点击放大";
   display: block;
-  margin-top: 4px;
-  font-size: 11px;
+  margin-top: 0.25rem;
+  font-size: 0.6875rem;
   color: rgba(80, 60, 40, 0.55);
 }
 .message__text .md-table-wrap {
-  margin: 10px 0;
+  margin: 0.625rem 0;
   overflow-x: auto;
-  border-radius: 10px;
+  border-radius: 0.625rem;
   background: color-mix(in srgb, var(--tone-white) 45%, transparent);
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--tone-ink) 5.5%, transparent);
+  box-shadow: 0 0.25rem 0.875rem color-mix(in srgb, var(--tone-ink) 5.5%, transparent);
 }
 .message__text table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 0.7812rem;
 }
 .message__text th,
 .message__text td {
-  padding: 7px 10px;
+  padding: 0.4375rem 0.625rem;
   text-align: left;
   vertical-align: top;
 }
@@ -140,34 +140,34 @@
   vertical-align: middle;
 }
 .message__text .md-math-block {
-  margin: 10px 0;
-  padding: 6px 0;
+  margin: 0.625rem 0;
+  padding: 0.375rem 0;
   overflow-x: auto;
 }
 .message__text .task-list {
   list-style: none;
-  padding-left: 4px;
+  padding-left: 0.25rem;
 }
 .message__text .task-item {
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: 0.4375rem;
 }
 .message__text .task-item input {
-  margin-top: 4px;
+  margin-top: 0.25rem;
   accent-color: var(--accent);
 }
 .message__text .md-a2ui {
-  margin: 10px 0;
-  padding: 10px 12px;
-  border-radius: 10px;
+  margin: 0.625rem 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.625rem;
   background: color-mix(in srgb, var(--tone-accent) 5.5%, transparent);
-  box-shadow: 0 3px 12px color-mix(in srgb, var(--tone-accent) 6%, transparent);
+  box-shadow: 0 0.1875rem 0.75rem color-mix(in srgb, var(--tone-accent) 6%, transparent);
 }
 .message__text .md-a2ui__title {
-  margin-bottom: 6px;
+  margin-bottom: 0.375rem;
   color: var(--accent-active);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.04em;
 }
@@ -178,9 +178,9 @@
 }
 .typing-cursor {
   display: inline-block;
-  width: 2px;
+  width: 0.125rem;
   height: 1em;
-  margin-left: 2px;
+  margin-left: 0.125rem;
   border-radius: 1px;
   background: var(--accent, #e0771e);
   vertical-align: -0.12em;
@@ -206,21 +206,21 @@
 .file-workbench__markdown .md-image {
   display: inline-block;
   max-width: 100%;
-  margin: 6px 10px 6px 0;
+  margin: 0.375rem 0.625rem 0.375rem 0;
   text-decoration: none;
 }
 .file-workbench__markdown .md-image img {
   display: block;
   max-width: 100%;
   height: auto;
-  border-radius: 12px;
-  box-shadow: 0 6px 20px color-mix(in srgb, var(--tone-ink) 8%, transparent);
+  border-radius: 0.75rem;
+  box-shadow: 0 0.375rem 1.25rem color-mix(in srgb, var(--tone-ink) 8%, transparent);
 }
 .file-workbench__markdown a:not(.md-image) {
   color: inherit;
   text-decoration: underline;
   text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+  text-underline-offset: 0.1875rem;
   cursor: pointer;
 }
 .file-workbench__markdown a:not(.md-image):hover {
@@ -228,11 +228,11 @@
 }
 .file-workbench__markdown .md-image-fallback {
   display: inline-block;
-  padding: 8px 12px;
-  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
   background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: rgba(80, 60, 40, 0.55);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 /* 本地文件/目录 chip：hover 才显示【打开】，不占布局。 */
@@ -246,15 +246,15 @@
 .md-file-open {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  height: 20px;
-  margin-left: 4px;
-  padding: 0 6px;
+  gap: 0.1875rem;
+  height: 1.25rem;
+  margin-left: 0.25rem;
+  padding: 0 0.375rem;
   vertical-align: middle;
-  border-radius: 6px;
+  border-radius: 0.375rem;
   background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
   color: var(--accent-active);
-  font-size: 10.5px;
+  font-size: 0.6562rem;
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
@@ -269,8 +269,8 @@
   opacity: 0 !important;
 }
 .md-file-open svg {
-  width: 12px;
-  height: 12px;
+  width: 0.75rem;
+  height: 0.75rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -282,12 +282,12 @@
 .md-link-card {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 0.4375rem;
   max-width: 100%;
-  margin: 3px 0;
-  padding: 5px 10px;
+  margin: 0.1875rem 0;
+  padding: 0.3125rem 0.625rem;
   border: 1px solid color-mix(in srgb, var(--tone-accent) 22%, transparent);
-  border-radius: 8px;
+  border-radius: 0.5rem;
   background: color-mix(in srgb, var(--tone-accent) 6%, transparent);
   color: var(--fg);
   text-decoration: none;
@@ -300,19 +300,19 @@
 .md-link-card__icon {
   flex: none;
   color: var(--accent-active);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .md-link-card__label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .md-link-card__host {
   flex: none;
   color: var(--fg-faint);
-  font-size: 10px;
+  font-size: 0.625rem;
 }
 
 /* 可复制内容块：hover 显示复制按钮 */
@@ -321,22 +321,22 @@
 }
 .md-copy-btn {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 0.375rem;
+  right: 0.375rem;
   z-index: 4;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 6px;
+  gap: 0.25rem;
+  height: 1.5rem;
+  padding: 0 0.5rem;
+  border-radius: 0.375rem;
   background: var(--tone-surface);
   color: var(--fg-muted);
-  font-size: 10.5px;
+  font-size: 0.6562rem;
   opacity: 0;
   pointer-events: none;
   transition: opacity 140ms ease;
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--tone-ink) 14%, transparent);
+  box-shadow: 0 0.125rem 0.5rem color-mix(in srgb, var(--tone-ink) 14%, transparent);
 }
 .md-copyable:hover .md-copy-btn,
 .md-copyable:focus-within .md-copy-btn {
@@ -347,8 +347,8 @@
   color: var(--fg);
 }
 .md-copy-btn svg {
-  width: 12px;
-  height: 12px;
+  width: 0.75rem;
+  height: 0.75rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;

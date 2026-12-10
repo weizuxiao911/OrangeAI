@@ -1,6 +1,6 @@
 .command-panel {
-  width: min(640px, calc(100vw - 48px));
-  max-height: min(76vh, 700px);
+  width: min(40rem, calc(100vw - 3rem));
+  max-height: min(76vh, 43.75rem);
 }
 
 .command-panel__head {
@@ -8,5 +8,5 @@
 }
 
 .command-panel__body {
-  padding-top: 4px;
+  padding-top: 0.25rem;
 }

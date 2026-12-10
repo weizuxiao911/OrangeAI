@@ -32,6 +32,7 @@
 - 打包：重新编译打包 dmg，使 822c518 的应用根修复真正进入产物——此前安装的二进制仍是修复前旧代码（`data_dir()` 落在无点 `~/OrangeAI`），重编后落 `~/.OrangeAI`。源码期应用根修复见本条上文。
 - 修复自动重命名后顶栏标题不更新：`session.renamed` SSE 事件原先只刷新左侧会话列表，未回写顶栏读取的单会话快照，导致左侧已变、顶栏仍显示旧标题。现按事件的 `sessionID` / `title` 回写当前会话快照（与手动重命名路径一致），保留 `revert` 等字段。
 - 验证：`bun run typecheck` / `test`（14 pass）/ `contract:check`（200 operations）/ `version:check`（000.003.000）全过；Rust `cargo check` 通过；shell `bash -n` 通过；34100 启动 `/health` 正常、`/api/boot` 返回完整字段、插件 RPC `ui-commands/status` 可用；Playwright 真实浏览器验证 DOM 截图渲染正常。本次顶栏修复另跑 `bun run typecheck`（server + webapp）、`test`（14 pass）、`contract:check`（200 operations）、`webapp:build` 全过；当前环境无浏览器工具，顶栏随自动重命名刷新未做真机 UI 验证。
+- 原地重建（2026-12-10）：用当前 dev 工作区状态重新打包 dmg 并覆盖 `v0.3.0` Release asset（`macos-arm64-v0.3.0` / `OrangeAI_0.3.0_aarch64.dmg`，显示名不变），版本号不改；已无备份替换安装到 `/Applications/橙子AI.app`，桌面端 34096 `/health` 正常。包含两项改动：定时任务/应用中心下顶栏 `topbar__workbench-toggle` 可直接切换工作区，不再要求先选项目（同时移除冗余的「以工作区打开配置」按钮及死代码 `openConfigAsWorkbench`）；全局样式 px→rem 改造，根字号按屏宽分档放大（16/18/20px），大屏布局等比伸缩。门禁 typecheck / test（14 pass）/ contract:check（200 operations）全过。
 
 ## 0.2.3（dev 分支，2026-12-07）
 

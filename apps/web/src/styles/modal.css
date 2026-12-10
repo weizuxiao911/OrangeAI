@@ -5,12 +5,12 @@
   z-index: 50;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: 1.5rem;
   background:
     radial-gradient(80% 70% at 50% 0%, rgba(255, 190, 126, 0.1), transparent 62%),
     rgba(40, 28, 18, 0.2);
-  -webkit-backdrop-filter: blur(7px) saturate(0.92);
-  backdrop-filter: blur(7px) saturate(0.92);
+  -webkit-backdrop-filter: blur(0.4375rem) saturate(0.92);
+  backdrop-filter: blur(0.4375rem) saturate(0.92);
   animation: modal-layer-in 0.18s ease-out;
 }
 .modal-layer.is-closing {
@@ -28,20 +28,20 @@
 }
 .model-modal {
   position: relative;
-  width: min(460px, calc(100vw - 48px));
-  max-height: min(62vh, 520px);
-  min-height: 240px;
+  width: min(28.75rem, calc(100vw - 3rem));
+  max-height: min(62vh, 32.5rem);
+  min-height: 15rem;
   display: flex;
   flex-direction: column;
-  border-radius: 24px;
+  border-radius: 1.5rem;
   background:
     radial-gradient(128% 92% at 6% -26%, rgba(255, 184, 112, 0.62), transparent 62%),
     radial-gradient(80% 50% at 100% 0%, color-mix(in srgb, var(--tone-accent) 50%, transparent), transparent 68%),
     var(--tone-surface);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--tone-white) 92%, transparent),
-    0 2px 8px color-mix(in srgb, var(--tone-ink) 4%, transparent),
-    0 34px 90px rgba(62, 38, 16, 0.24);
+    0 0.125rem 0.5rem color-mix(in srgb, var(--tone-ink) 4%, transparent),
+    0 2.125rem 5.625rem rgba(62, 38, 16, 0.24);
   overflow: hidden;
   animation: modal-pop-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
   transform-origin: center bottom;
@@ -53,7 +53,7 @@
 @keyframes modal-pop-in {
   0% {
     opacity: 0;
-    transform: translateY(10px) scale(0.985);
+    transform: translateY(0.625rem) scale(0.985);
   }
   100% {
     opacity: 1;
@@ -63,7 +63,7 @@
 @keyframes modal-panel-out {
   to {
     opacity: 0;
-    transform: translateY(6px) scale(0.985);
+    transform: translateY(0.375rem) scale(0.985);
   }
 }
 .model-modal__body {
@@ -72,32 +72,32 @@
 @keyframes panel-content-in {
   from {
     opacity: 0;
-    transform: translateY(3px);
+    transform: translateY(0.1875rem);
   }
 }
 .model-modal__head {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 16px 20px 8px;
+  gap: 0.5rem;
+  padding: 1rem 1.25rem 0.5rem;
 }
 .model-modal__head strong {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 650;
 }
 .model-modal__hint {
   min-width: 0;
   color: var(--fg-faint);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .icon-button {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5625rem;
   display: grid;
   place-items: center;
   color: var(--fg-muted);
@@ -106,8 +106,8 @@
   background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
 }
 .icon-button svg {
-  width: 16px;
-  height: 16px;
+  width: 1rem;
+  height: 1rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -117,42 +117,42 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 20px 30px;
+  padding: 0 1.25rem 1.875rem;
   overscroll-behavior: contain;
 }
 .model-modal__toolbar {
   flex: 0 0 auto;
-  padding: 0 20px 10px;
+  padding: 0 1.25rem 0.625rem;
 }
 .model-modal--choices {
-  width: min(420px, 100%);
-  max-height: min(70vh, 560px);
+  width: min(26.25rem, 100%);
+  max-height: min(70vh, 35rem);
   /* 选项类弹窗按内容收紧高度，避免少选项时留大片空白。 */
   min-height: 0;
 }
 .model-modal--choices .model-modal__body {
-  padding: 2px 20px 16px;
+  padding: 0.125rem 1.25rem 1rem;
 }
 .model-modal--choices .choice-item {
-  padding: 9px 10px;
+  padding: 0.5625rem 0.625rem;
 }
 @media (max-width: 900px) {
   .model-modal {
-    width: calc(100vw - 32px);
-    max-height: min(82vh, 620px);
+    width: calc(100vw - 2rem);
+    max-height: min(82vh, 38.75rem);
   }
 }
 @media (max-width: 720px) {
   .model-modal {
-    width: calc(100vw - 24px);
+    width: calc(100vw - 1.5rem);
     max-height: 82vh;
   }
   .model-modal__body {
-    padding-left: 12px;
-    padding-right: 12px;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
   }
   .modal-layer {
-    padding: 12px;
+    padding: 0.75rem;
   }
 }
 
@@ -167,6 +167,6 @@ html[data-theme="dark"] .model-modal {
     var(--tone-surface);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--tone-white) 8%, transparent),
-    0 2px 8px color-mix(in srgb, var(--tone-ink) 6%, transparent),
-    0 34px 90px rgba(0, 0, 0, 0.5);
+    0 0.125rem 0.5rem color-mix(in srgb, var(--tone-ink) 6%, transparent),
+    0 2.125rem 5.625rem rgba(0, 0, 0, 0.5);
 }

@@ -10,15 +10,15 @@
   overflow: hidden;
   background: var(--bg);
   color: var(--fg);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 /* ---------- 头部 ---------- */
 .vstudio__topbar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 14px;
+  gap: 0.625rem;
+  padding: 0.5625rem 0.875rem;
   border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
   background: var(--surface);
   flex: none;
@@ -29,11 +29,11 @@
 .vstudio__title-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   min-width: 0;
 }
 .vstudio__title {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -42,9 +42,9 @@
 }
 .vstudio__status {
   flex: none;
-  font-size: 10px;
-  padding: 1px 7px;
-  border-radius: 999px;
+  font-size: 0.625rem;
+  padding: 1px 0.4375rem;
+  border-radius: 62.4375rem;
   border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
   color: var(--fg-muted);
 }
@@ -61,7 +61,7 @@
   color: #e0695a;
 }
 .vstudio__meta {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--fg-faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -72,7 +72,7 @@
   flex: 1;
 }
 .vstudio__hint {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--fg-faint);
 }
 .vstudio__ghost,
@@ -80,9 +80,9 @@
   border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
   background: var(--surface-strong);
   color: var(--fg);
-  border-radius: 9px;
-  padding: 6px 13px;
-  font-size: 12px;
+  border-radius: 0.5625rem;
+  padding: 0.375rem 0.8125rem;
+  font-size: 0.75rem;
   cursor: pointer;
   text-decoration: none;
   flex: none;
@@ -103,7 +103,7 @@
 }
 .vstudio__empty {
   margin: auto;
-  padding: 36px 20px;
+  padding: 2.25rem 1.25rem;
   text-align: center;
   color: var(--fg-muted);
 }
@@ -111,16 +111,16 @@
 /* 项目列表：封面卡 */
 .vstudio__list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
-  gap: 14px;
-  padding: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(14.25rem, 1fr));
+  gap: 0.875rem;
+  padding: 1.125rem;
   overflow: auto;
   align-content: start;
 }
 .vcard {
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
+  border-radius: 0.875rem;
   border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
   background: var(--surface);
   color: var(--fg);
@@ -152,11 +152,11 @@
 }
 .vcard__duration {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 10px;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  padding: 1px 0.4375rem;
+  border-radius: 62.4375rem;
+  font-size: 0.625rem;
   font-variant-numeric: tabular-nums;
   background: rgba(0, 0, 0, 0.62);
   color: #fff;
@@ -164,18 +164,18 @@
 .vcard__body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 11px 13px 13px;
+  gap: 0.1875rem;
+  padding: 0.6875rem 0.8125rem 0.8125rem;
 }
 .vcard__title {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .vcard__meta {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--fg-faint);
 }
 
@@ -193,20 +193,20 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 999px;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border-radius: 62.4375rem;
   border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
   background: color-mix(in srgb, var(--fg) 6%, transparent);
 }
 .vstudio__seg button {
-  height: 26px;
-  padding: 0 16px;
+  height: 1.625rem;
+  padding: 0 1rem;
   border: none;
-  border-radius: 999px;
+  border-radius: 62.4375rem;
   background: transparent;
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   cursor: pointer;
 }
 .vstudio__seg button.is-active {
@@ -218,7 +218,7 @@
   flex: 1;
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 0.5rem;
 }
 
 
@@ -227,12 +227,12 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: 14.75rem minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   grid-template-areas: "list viewer";
 }
 .vstudio__content.vstudio__content--deliver {
-  grid-template-columns: 236px minmax(0, 1fr) 216px;
+  grid-template-columns: 14.75rem minmax(0, 1fr) 13.5rem;
   grid-template-areas: "list viewer info";
 }
 .vstudio__content > .vside {
@@ -272,19 +272,19 @@
 .vside__body {
   flex: 1;
   overflow: auto;
-  padding: 6px 8px 12px;
+  padding: 0.375rem 0.5rem 0.75rem;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 0.1875rem;
 }
 
 /* 分镜行 */
 .vrow {
   display: flex;
-  gap: 8px;
+  gap: 0.5rem;
   align-items: center;
-  padding: 7px 8px;
-  border-radius: 9px;
+  padding: 0.4375rem 0.5rem;
+  border-radius: 0.5625rem;
   border: 1px solid transparent;
   background: transparent;
   color: var(--fg);
@@ -301,8 +301,8 @@
 }
 .vrow__time {
   flex: none;
-  width: 42px;
-  font-size: 10px;
+  width: 2.625rem;
+  font-size: 0.625rem;
   color: var(--fg-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -313,7 +313,7 @@
   min-width: 0;
 }
 .vrow__meta b {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -321,7 +321,7 @@
 }
 .vrow__meta em {
   font-style: normal;
-  font-size: 10px;
+  font-size: 0.625rem;
   color: var(--fg-faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -332,11 +332,11 @@
 .vfile {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   width: 100%;
-  height: 32px;
-  padding: 0 9px;
-  border-radius: 8px;
+  height: 2rem;
+  padding: 0 0.5625rem;
+  border-radius: 0.5rem;
   border: 1px solid transparent;
   background: transparent;
   color: var(--fg);
@@ -356,33 +356,33 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .vfile__size {
   flex: none;
-  font-size: 10px;
+  font-size: 0.625rem;
   color: var(--fg-faint);
   font-variant-numeric: tabular-nums;
 }
 .vdeliver__meta {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 8px;
+  gap: 0.5rem;
 }
 .vdeliver__meta div {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px 11px;
-  border-radius: 8px;
+  gap: 0.125rem;
+  padding: 0.5rem 0.6875rem;
+  border-radius: 0.5rem;
   background: color-mix(in srgb, var(--fg) 5%, transparent);
 }
 .vdeliver__meta span {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: var(--fg-faint);
 }
 .vdeliver__meta b {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -404,26 +404,26 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 14px;
+  gap: 0.625rem;
+  padding: 0.875rem;
 }
 .vviewer__stage video,
 .vviewer__stage img {
   max-width: 100%;
   max-height: 100%;
-  border-radius: 8px;
+  border-radius: 0.5rem;
   background: #000;
 }
 .vviewer__stage video {
   cursor: pointer;
 }
 .vviewer__stage audio {
-  width: min(520px, 90%);
+  width: min(32.5rem, 90%);
 }
 /* 插入的画面素材实时叠加在预览上 */
 .vstage__overlay {
   position: absolute;
-  inset: 14px;
+  inset: 0.875rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -433,23 +433,23 @@
 .vstage__overlay video {
   max-width: 100%;
   max-height: 100%;
-  border-radius: 8px;
+  border-radius: 0.5rem;
   object-fit: contain;
 }
 .vinfo__compose {
   width: 100%;
 }
 .vviewer__name {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--fg-faint);
 }
 .vviewer__text {
   margin: 0;
-  padding: 16px 18px;
+  padding: 1rem 1.125rem;
   overflow: auto;
   flex: 1;
   font-family: var(--mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.6;
   color: var(--fg);
   white-space: pre-wrap;
@@ -458,16 +458,16 @@
 .vviewer__bar {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 12px;
+  gap: 0.5625rem;
+  padding: 0.375rem 0.75rem;
   flex-wrap: wrap;
   border-top: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
   background: var(--surface);
   flex: none;
 }
 .vstage__play {
-  width: 30px;
-  height: 30px;
+  width: 1.875rem;
+  height: 1.875rem;
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -477,21 +477,21 @@
   cursor: pointer;
 }
 .vstage__play svg {
-  width: 14px;
-  height: 14px;
+  width: 0.875rem;
+  height: 0.875rem;
 }
 .vstage__time {
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--fg-muted);
   white-space: nowrap;
 }
 .vstage__chip {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--fg-muted);
   border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
-  border-radius: 999px;
-  padding: 2px 9px;
+  border-radius: 62.4375rem;
+  padding: 0.125rem 0.5625rem;
   white-space: nowrap;
 }
 
@@ -500,8 +500,8 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  gap: 0.5rem;
+  padding: 0.625rem;
   max-height: 46%;
   overflow: auto;
   border-top: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
@@ -510,33 +510,33 @@
 .vinspector__head {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0.125rem;
 }
 .vinspector__head b {
-  font-size: 12px;
+  font-size: 0.75rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .vinspector__head span {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: var(--fg-faint);
   font-variant-numeric: tabular-nums;
 }
 .vinspector__textarea {
   width: 100%;
   resize: vertical;
-  border-radius: 9px;
+  border-radius: 0.5625rem;
   border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
   background: var(--surface-strong);
   color: var(--fg);
-  padding: 7px;
+  padding: 0.4375rem;
   font: inherit;
   line-height: 1.5;
 }
 .vinspector__actions {
   display: flex;
-  gap: 6px;
+  gap: 0.375rem;
 }
 .vinspector__actions button {
   flex: 1;
@@ -546,23 +546,23 @@
 /* 阶段列表 */
 .vstages {
   list-style: none;
-  margin: 2px 0 0;
-  padding: 2px 2px 0;
+  margin: 0.125rem 0 0;
+  padding: 0.125rem 0.125rem 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0.5rem;
 }
 .vstages li {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 0;
-  font-size: 11px;
+  gap: 0.5rem;
+  padding: 0.125rem 0;
+  font-size: 0.6875rem;
   color: var(--fg-faint);
 }
 .vstages__dot {
-  width: 7px;
-  height: 7px;
+  width: 0.4375rem;
+  height: 0.4375rem;
   border-radius: 50%;
   background: color-mix(in srgb, var(--fg) 22%, transparent);
   flex: none;
@@ -587,12 +587,12 @@
 }
 .vstages__art {
   margin-left: auto;
-  padding-left: 8px;
-  font-size: 10px;
+  padding-left: 0.5rem;
+  font-size: 0.625rem;
   color: var(--fg-faint);
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 96px;
+  max-width: 6rem;
   white-space: nowrap;
 }
 
@@ -601,7 +601,7 @@
   flex: none;
   height: auto;
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr);
+  grid-template-columns: 3.625rem minmax(0, 1fr);
   border-top: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
   background: var(--surface);
 }
@@ -609,34 +609,34 @@
   border-right: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
 }
 .vtimeline__rulerlabel {
-  height: 24px;
+  height: 1.5rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: 0.625rem;
   color: var(--fg-faint);
   font-variant-numeric: tabular-nums;
   border-bottom: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
 }
 .vtl-label {
-  height: 38px;
-  margin-bottom: 6px;
+  height: 2.375rem;
+  margin-bottom: 0.375rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 8px;
-  font-size: 10px;
+  padding: 0 0.5rem;
+  font-size: 0.625rem;
   color: var(--fg-faint);
   letter-spacing: 0.04em;
 }
 .vtl-add {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 0.3125rem;
   border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
   background: transparent;
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1;
   cursor: pointer;
 }
@@ -648,40 +648,40 @@
   position: relative;
   overflow-x: auto;
   overflow-y: hidden;
-  padding-bottom: 8px;
+  padding-bottom: 0.5rem;
 }
 .vtimeline__ruler {
   position: relative;
-  height: 24px;
+  height: 1.5rem;
   border-bottom: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
   cursor: pointer;
 }
 .vtimeline__tick {
   position: absolute;
-  top: 5px;
-  font-size: 10px;
+  top: 0.3125rem;
+  font-size: 0.625rem;
   font-variant-numeric: tabular-nums;
   color: var(--fg-faint);
-  padding-left: 3px;
+  padding-left: 0.1875rem;
   border-left: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
-  height: 14px;
-  line-height: 14px;
+  height: 0.875rem;
+  line-height: 0.875rem;
 }
 .vtrack {
   position: relative;
-  height: 38px;
-  margin-bottom: 6px;
-  border-radius: 8px;
+  height: 2.375rem;
+  margin-bottom: 0.375rem;
+  border-radius: 0.5rem;
   background: color-mix(in srgb, var(--fg) 4%, transparent);
   cursor: pointer;
 }
 .vclip {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
+  top: 0.25rem;
+  bottom: 0.25rem;
   border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 0 6px;
+  border-radius: 0.4375rem;
+  padding: 0 0.375rem;
   overflow: hidden;
   text-align: left;
   cursor: pointer;
@@ -702,27 +702,27 @@
 .vclip--subtitle {
   background: color-mix(in srgb, #7f6ad8 22%, transparent);
   border-color: color-mix(in srgb, #7f6ad8 34%, transparent);
-  font-size: 10px;
+  font-size: 0.625rem;
 }
 .vclip--music {
   background: color-mix(in srgb, #2f9e7a 24%, transparent);
   border-color: color-mix(in srgb, #2f9e7a 38%, transparent);
-  font-size: 10px;
+  font-size: 0.625rem;
 }
 .vclip--inserted {
   background: color-mix(in srgb, #d9a03a 30%, transparent);
   border-color: color-mix(in srgb, #d9a03a 55%, transparent);
   border-style: dashed;
-  font-size: 10px;
+  font-size: 0.625rem;
   cursor: grab;
-  padding: 0 8px;
+  padding: 0 0.5rem;
   touch-action: none;
 }
 .vclip__handle {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 7px;
+  width: 0.4375rem;
   cursor: col-resize;
   background: color-mix(in srgb, #d9a03a 55%, transparent);
   opacity: 0;
@@ -730,11 +730,11 @@
 }
 .vclip__handle--l {
   left: 0;
-  border-radius: 7px 0 0 7px;
+  border-radius: 0.4375rem 0 0 0.4375rem;
 }
 .vclip__handle--r {
   right: 0;
-  border-radius: 0 7px 7px 0;
+  border-radius: 0 0.4375rem 0.4375rem 0;
 }
 .vclip--inserted:hover .vclip__handle,
 .vclip--inserted.is-active .vclip__handle {
@@ -745,7 +745,7 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 .vclip__label {
-  font-size: 10px;
+  font-size: 0.625rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -755,7 +755,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 2px;
+  width: 0.125rem;
   background: #e05a2b;
   pointer-events: none;
 }
@@ -763,23 +763,23 @@
   content: "";
   position: absolute;
   top: -1px;
-  left: -4px;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
+  left: -0.25rem;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 0.125rem;
   background: #e05a2b;
 }
 
 /* ---------- 窄容器适配 ---------- */
-@container (max-width: 1080px) {
+@container (max-width: 67.5rem) {
   .vstudio__content.vstudio__content--deliver {
-    grid-template-columns: 216px minmax(0, 1fr) 196px;
+    grid-template-columns: 13.5rem minmax(0, 1fr) 12.25rem;
   }
 }
-@container (max-width: 900px) {
+@container (max-width: 56.25rem) {
   .vstudio__content,
   .vstudio__content.vstudio__content--deliver {
-    grid-template-columns: 196px minmax(0, 1fr);
+    grid-template-columns: 12.25rem minmax(0, 1fr);
     grid-template-areas: "list viewer";
   }
   /* 窄容器优先保住视频：信息看板收起 */
@@ -790,29 +790,29 @@
 
 /* ---------- 成片信息看板：补全内边距（此前规则在重写时丢失） ---------- */
 .vstudio__content.vstudio__content--deliver {
-  grid-template-columns: 236px minmax(0, 1fr) 244px;
+  grid-template-columns: 14.75rem minmax(0, 1fr) 15.25rem;
 }
 .vinfo {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 0.875rem;
   overflow: auto;
-  padding: 16px 16px 24px;
+  padding: 1rem 1rem 1.5rem;
   border-left: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
   background: var(--surface);
 }
 .vinfo .vdeliver__meta {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 8px;
+  gap: 0.5rem;
   margin: 0;
 }
 .vinfo .vdeliver__meta div {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px 11px;
-  border-radius: 8px;
+  gap: 0.125rem;
+  padding: 0.5rem 0.6875rem;
+  border-radius: 0.5rem;
   background: color-mix(in srgb, var(--fg) 5%, transparent);
 }
 .vinfo .vstages {
@@ -820,26 +820,26 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 0.5625rem;
 }
 .vinfo .vstages li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   padding: 1px 0;
   min-width: 0;
 }
 .vinfo .vstages__name {
   flex: none;
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 .vinfo .vstages__art {
   flex: 1 1 auto;
   min-width: 0;
   margin-left: auto;
-  padding-left: 10px;
+  padding-left: 0.625rem;
   text-align: right;
-  font-size: 10px;
+  font-size: 0.625rem;
   color: var(--fg-faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -851,34 +851,34 @@
 .vviewer__bar {
   display: flex !important;
   align-items: center !important;
-  gap: 14px !important;
-  min-height: 42px !important;
-  padding: 6px 14px !important;
+  gap: 0.875rem !important;
+  min-height: 2.625rem !important;
+  padding: 0.375rem 0.875rem !important;
   flex-wrap: nowrap !important;
   background: var(--bg) !important;
   border-top: 1px solid color-mix(in srgb, var(--fg) 10%, transparent) !important;
 }
-.vbar__group { gap: 10px !important; }
+.vbar__group { gap: 0.625rem !important; }
 .vbar__sep {
   width: 1px;
-  height: 18px;
+  height: 1.125rem;
   background: color-mix(in srgb, var(--fg) 12%, transparent);
 }
 .vstage__play {
-  width: 28px !important;
-  height: 28px !important;
+  width: 1.75rem !important;
+  height: 1.75rem !important;
   background: var(--accent) !important;
   color: #fff !important;
 }
 .vstage__time {
   font-family: var(--mono, ui-monospace, monospace) !important;
-  font-size: 12px !important;
+  font-size: 0.75rem !important;
   font-weight: 600;
   color: var(--fg) !important;
   letter-spacing: 0.02em;
 }
 .vstage__chip {
-  font-size: 11px !important;
+  font-size: 0.6875rem !important;
   color: var(--fg-muted) !important;
   background: transparent !important;
   border: none !important;
@@ -887,44 +887,44 @@
 .vstage__chip::before {
   content: "";
   display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 6px;
+  width: 0.375rem;
+  height: 0.375rem;
+  margin-right: 0.375rem;
   border-radius: 50%;
   background: var(--accent);
   vertical-align: middle;
 }
 .vstage__meta {
-  font-size: 10px !important;
+  font-size: 0.625rem !important;
   color: var(--fg-faint) !important;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .vbar__actions button {
-  height: 26px !important;
-  padding: 0 10px !important;
-  font-size: 11px !important;
-  border-radius: 8px !important;
+  height: 1.625rem !important;
+  padding: 0 0.625rem !important;
+  font-size: 0.6875rem !important;
+  border-radius: 0.5rem !important;
 }
 
 /* 预览右上角浮动工具（替代原来挤在底栏的两个按钮） */
 .vstage__tools {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 0.625rem;
+  right: 0.625rem;
   display: flex;
-  gap: 6px;
+  gap: 0.375rem;
   z-index: 2;
 }
 .vstage__tools button {
-  padding: 4px 9px;
-  border-radius: 999px;
+  padding: 0.25rem 0.5625rem;
+  border-radius: 62.4375rem;
   border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
   background: color-mix(in srgb, var(--surface-strong) 88%, transparent);
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 0.625rem;
   cursor: pointer;
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(0.375rem);
 }
 .vstage__tools button:hover {
   color: var(--fg);
@@ -936,19 +936,19 @@
   height: 100%;
 }
 .vtimeline__rulerpad {
-  height: 24px;
+  height: 1.5rem;
   border-bottom: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
 }
 .vtl-chip {
   width: 100%;
-  height: 38px;
-  margin-bottom: 6px;
+  height: 2.375rem;
+  margin-bottom: 0.375rem;
   box-sizing: border-box;
   border: none;
   border-bottom: 1px solid color-mix(in srgb, var(--fg) 6%, transparent);
   background: transparent;
   color: var(--fg-faint);
-  font-size: 10px;
+  font-size: 0.625rem;
   cursor: pointer;
 }
 .vtl-chip:hover {
@@ -968,12 +968,12 @@
 .vclip--subtitle {
   background: color-mix(in srgb, #7f6ad8 22%, transparent);
   border-color: color-mix(in srgb, #7f6ad8 34%, transparent);
-  font-size: 10px;
+  font-size: 0.625rem;
 }
 .vclip--music {
   background: color-mix(in srgb, #2f9e7a 24%, transparent);
   border-color: color-mix(in srgb, #2f9e7a 38%, transparent);
-  font-size: 10px;
+  font-size: 0.625rem;
 }
 .vbar__scene {
   min-width: 0;
@@ -982,20 +982,20 @@
 
 /* 空间利用：收紧列表/控制条/预览留白，把宽度让给画面 */
 .vstudio__content {
-  grid-template-columns: 200px minmax(0, 1fr) !important;
+  grid-template-columns: 12.5rem minmax(0, 1fr) !important;
 }
 .vstudio__content.vstudio__content--deliver {
-  grid-template-columns: 200px minmax(0, 1fr) 216px !important;
+  grid-template-columns: 12.5rem minmax(0, 1fr) 13.5rem !important;
 }
 .vside__body {
-  padding: 4px 6px 8px !important;
+  padding: 0.25rem 0.375rem 0.5rem !important;
 }
 .vviewer__stage {
-  padding: 8px !important;
+  padding: 0.5rem !important;
 }
 .vviewer__bar {
-  min-height: 34px !important;
-  padding: 4px 12px !important;
+  min-height: 2.125rem !important;
+  padding: 0.25rem 0.75rem !important;
 }
 .vtimeline .vtrack:last-child {
   margin-bottom: 0 !important;
@@ -1003,24 +1003,24 @@
 
 /* 控制条固定紧凑高度，避免被子项撑高 */
 .vviewer__bar {
-  height: 36px !important;
-  min-height: 36px !important;
-  padding: 0 12px !important;
+  height: 2.25rem !important;
+  min-height: 2.25rem !important;
+  padding: 0 0.75rem !important;
   overflow: hidden;
 }
 .vviewer__bar > * {
-  height: 28px !important;
+  height: 1.75rem !important;
   flex: none;
 }
 .vstage__play {
-  width: 26px !important;
-  height: 26px !important;
+  width: 1.625rem !important;
+  height: 1.625rem !important;
 }
 .vstage__time {
-  line-height: 26px !important;
+  line-height: 1.625rem !important;
 }
 .vbar__group {
-  height: 28px !important;
+  height: 1.75rem !important;
 }
 
 /* 控制条高度保持紧凑，但不要裁掉时间码 */
@@ -1048,9 +1048,9 @@
   max-width: 100% !important;
   max-height: 100% !important;
   object-fit: contain;
-  border-radius: 8px;
+  border-radius: 0.5rem;
   background: #111;
 }
 .vviewer__stage audio {
-  width: min(520px, 100%);
+  width: min(32.5rem, 100%);
 }

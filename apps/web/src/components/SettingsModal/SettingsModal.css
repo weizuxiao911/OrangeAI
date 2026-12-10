@@ -1,5 +1,5 @@
 .model-modal.settings-panel {
-  width: min(580px, 100%);
+  width: min(36.25rem, 100%);
   max-height: 80vh;
   min-height: 0;
   background:
@@ -8,8 +8,8 @@
     var(--tone-surface);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--tone-white) 92%, transparent),
-    0 2px 8px color-mix(in srgb, var(--tone-ink) 4%, transparent),
-    0 32px 86px rgba(62, 38, 16, 0.22);
+    0 0.125rem 0.5rem color-mix(in srgb, var(--tone-ink) 4%, transparent),
+    0 2rem 5.375rem rgba(62, 38, 16, 0.22);
 }
 
 .model-modal.settings-panel:focus {
@@ -20,8 +20,8 @@
   flex: 0 0 auto;
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 18px 20px 12px;
+  gap: 0.75rem;
+  padding: 1.125rem 1.25rem 0.75rem;
 }
 
 .settings-head__text {
@@ -29,27 +29,27 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0.125rem;
 }
 
 .settings-head__text strong {
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 
 .settings-head__text span {
   color: var(--fg-faint);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .settings-close {
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  width: 2rem;
+  height: 2rem;
   display: grid;
   place-items: center;
-  border-radius: 9px;
+  border-radius: 0.5625rem;
   color: var(--fg-muted);
   transition:
     background 0.15s ease,
@@ -67,13 +67,13 @@
 .settings-action:focus-visible,
 .settings-retry:focus-visible,
 .settings-toggle:focus-within {
-  outline: 2px solid color-mix(in srgb, var(--tone-accent) 50%, transparent);
-  outline-offset: 2px;
+  outline: 0.125rem solid color-mix(in srgb, var(--tone-accent) 50%, transparent);
+  outline-offset: 0.125rem;
 }
 
 .settings-close svg {
-  width: 17px;
-  height: 17px;
+  width: 1.0625rem;
+  height: 1.0625rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -83,18 +83,18 @@
 .settings-tabs {
   flex: 0 0 auto;
   display: flex;
-  gap: 5px;
-  padding: 0 18px 12px;
+  gap: 0.3125rem;
+  padding: 0 1.125rem 0.75rem;
 }
 
 .settings-tab {
   flex: 1;
   min-width: 0;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 999px;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border-radius: 62.4375rem;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: 0.7812rem;
   white-space: nowrap;
   transition:
     background 0.15s ease,
@@ -117,13 +117,13 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 14px 18px 20px;
+  padding: 0.875rem 1.125rem 1.25rem;
 }
 
 .settings-pane {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0.625rem;
   min-width: 0;
 }
 
@@ -131,40 +131,40 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
+  gap: 0.5rem 0.75rem;
   flex-wrap: wrap;
   min-width: 0;
-  padding: 1px 1px 3px;
+  padding: 1px 1px 0.1875rem;
 }
 
 .settings-count {
   min-width: 0;
   color: var(--fg-faint);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
 }
 
 .settings-toolbar__right {
   display: flex;
   align-items: center;
-  gap: 8px 12px;
+  gap: 0.5rem 0.75rem;
   flex-wrap: wrap;
 }
 
 .settings-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 26px;
+  gap: 0.375rem;
+  min-height: 1.625rem;
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
   cursor: pointer;
   user-select: none;
-  border-radius: 6px;
+  border-radius: 0.375rem;
 }
 
 .settings-toggle input {
-  width: 14px;
-  height: 14px;
+  width: 0.875rem;
+  height: 0.875rem;
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
@@ -172,14 +172,14 @@
 
 .settings-refresh,
 .settings-retry {
-  min-height: 26px;
-  padding: 0 10px;
-  border-radius: 8px;
+  min-height: 1.625rem;
+  padding: 0 0.625rem;
+  border-radius: 0.5rem;
   background: color-mix(in srgb, var(--tone-surface) 90%, transparent);
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
   white-space: nowrap;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--tone-ink) 5%, transparent);
+  box-shadow: 0 1px 0.125rem color-mix(in srgb, var(--tone-ink) 5%, transparent);
   transition:
     background 0.15s ease,
     box-shadow 0.15s ease,
@@ -189,7 +189,7 @@
 .settings-refresh:hover,
 .settings-retry:hover {
   background: color-mix(in srgb, var(--tone-accent) 8%, transparent);
-  box-shadow: 0 3px 10px color-mix(in srgb, var(--tone-ink) 7%, transparent);
+  box-shadow: 0 0.1875rem 0.625rem color-mix(in srgb, var(--tone-ink) 7%, transparent);
   color: var(--accent-active);
 }
 
@@ -202,27 +202,27 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-  border-radius: 14px;
+  gap: 0.375rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.875rem;
   background: color-mix(in srgb, var(--tone-surface) 74%, transparent);
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--tone-ink) 6%, transparent);
+  box-shadow: 0 0.375rem 1.125rem color-mix(in srgb, var(--tone-ink) 6%, transparent);
 }
 
 .settings-card__head {
   display: flex;
   align-items: flex-start;
-  gap: 8px 10px;
+  gap: 0.5rem 0.625rem;
   flex-wrap: wrap;
   min-width: 0;
 }
 
 .settings-card__title {
-  flex: 1 1 160px;
+  flex: 1 1 10rem;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 0.4375rem;
   flex-wrap: wrap;
 }
 
@@ -232,15 +232,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13.5px;
+  font-size: 0.8438rem;
   font-weight: 600;
 }
 
 .settings-pill {
   flex: 0 0 auto;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 10.5px;
+  padding: 1px 0.4375rem;
+  border-radius: 62.4375rem;
+  font-size: 0.6562rem;
   font-weight: 550;
   line-height: 1.6;
   white-space: nowrap;
@@ -275,11 +275,11 @@
 .settings-meta {
   display: flex;
   align-items: center;
-  gap: 5px 10px;
+  gap: 0.3125rem 0.625rem;
   flex-wrap: wrap;
   min-width: 0;
   color: var(--fg-faint);
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 
 .settings-meta > span {
@@ -295,26 +295,26 @@
 .settings-mono {
   display: inline-block;
   max-width: 100%;
-  padding: 1px 6px;
-  border-radius: 5px;
+  padding: 1px 0.375rem;
+  border-radius: 0.3125rem;
   background: color-mix(in srgb, var(--tone-accent) 7%, transparent);
   color: var(--fg-muted);
-  font: 10.5px/1.7 var(--mono);
+  font: 0.6562rem/1.7 var(--mono);
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
 .settings-mono--action {
-  padding: 2px 8px;
+  padding: 0.125rem 0.5rem;
   color: var(--accent-active);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
 }
 
 .settings-desc {
   margin: 0;
   min-width: 0;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: 0.7812rem;
   line-height: 1.55;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -324,22 +324,22 @@
   margin: 0;
   min-width: 0;
   color: var(--tone-danger);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .settings-action {
   flex: 0 0 auto;
-  min-height: 28px;
-  padding: 0 12px;
-  border-radius: 8px;
+  min-height: 1.75rem;
+  padding: 0 0.75rem;
+  border-radius: 0.5rem;
   background: var(--accent-soft);
   color: var(--accent-active);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
   font-weight: 550;
   white-space: nowrap;
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--tone-accent) 6%, transparent);
+  box-shadow: 0 0.125rem 0.375rem color-mix(in srgb, var(--tone-accent) 6%, transparent);
   transition:
     background 0.15s ease,
     box-shadow 0.15s ease,
@@ -348,7 +348,7 @@
 
 .settings-action:hover {
   background: color-mix(in srgb, var(--tone-accent) 16%, transparent);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--tone-accent) 10%, transparent);
+  box-shadow: 0 0.25rem 0.75rem color-mix(in srgb, var(--tone-accent) 10%, transparent);
 }
 
 .settings-action:disabled {
@@ -359,18 +359,18 @@
 .settings-action.is-danger {
   background: color-mix(in srgb, var(--tone-danger) 7%, transparent);
   color: var(--tone-danger);
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--tone-danger) 5%, transparent);
+  box-shadow: 0 0.125rem 0.375rem color-mix(in srgb, var(--tone-danger) 5%, transparent);
 }
 
 .settings-action.is-danger:hover {
   background: color-mix(in srgb, var(--tone-danger) 12%, transparent);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--tone-danger) 9%, transparent);
+  box-shadow: 0 0.25rem 0.75rem color-mix(in srgb, var(--tone-danger) 9%, transparent);
 }
 
 .settings-action.is-confirming {
   background: color-mix(in srgb, var(--tone-danger) 15%, transparent);
   color: #8f3325;
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--tone-danger) 10%, transparent);
+  box-shadow: 0 0.25rem 0.75rem color-mix(in srgb, var(--tone-danger) 10%, transparent);
 }
 
 .settings-state {
@@ -378,9 +378,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 170px;
-  padding: 28px 14px;
+  gap: 0.5rem;
+  min-height: 10.625rem;
+  padding: 1.75rem 0.875rem;
   text-align: center;
   color: var(--fg-faint);
 }
@@ -388,7 +388,7 @@
 .settings-state__message {
   margin: 0;
   max-width: 36ch;
-  font-size: 12.5px;
+  font-size: 0.7812rem;
   font-weight: 550;
   overflow-wrap: anywhere;
 }
@@ -396,7 +396,7 @@
 .settings-state__detail {
   margin: 0;
   max-width: 38ch;
-  font-size: 11.5px;
+  font-size: 0.7188rem;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -406,9 +406,9 @@
 }
 
 .settings-spinner {
-  width: 16px;
-  height: 16px;
-  border: 2px solid color-mix(in srgb, var(--tone-accent) 18%, transparent);
+  width: 1rem;
+  height: 1rem;
+  border: 0.125rem solid color-mix(in srgb, var(--tone-accent) 18%, transparent);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: settings-spin 0.7s linear infinite;
@@ -422,30 +422,30 @@
 
 @media (max-width: 480px) {
   .settings-head {
-    padding: 15px 14px 10px;
+    padding: 0.9375rem 0.875rem 0.625rem;
   }
 
   .settings-tabs {
-    gap: 3px;
-    padding: 0 11px 10px;
+    gap: 0.1875rem;
+    padding: 0 0.6875rem 0.625rem;
   }
 
   .settings-tab {
-    height: 30px;
-    padding: 0 4px;
-    font-size: 12px;
+    height: 1.875rem;
+    padding: 0 0.25rem;
+    font-size: 0.75rem;
   }
 
   .settings-body {
-    padding: 12px 12px 16px;
+    padding: 0.75rem 0.75rem 1rem;
   }
 
   .settings-card {
-    padding: 11px 12px;
+    padding: 0.6875rem 0.75rem;
   }
 
   .settings-card__title {
-    flex-basis: 140px;
+    flex-basis: 8.75rem;
   }
 }
 
@@ -453,10 +453,10 @@
 .appearance-option {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 11px 13px;
-  margin-bottom: 8px;
-  border-radius: 10px;
+  gap: 0.625rem;
+  padding: 0.6875rem 0.8125rem;
+  margin-bottom: 0.5rem;
+  border-radius: 0.625rem;
   border: 1px solid color-mix(in srgb, var(--tone-brown) 10%, transparent);
   background: color-mix(in srgb, var(--tone-surface) 60%, transparent);
   cursor: pointer;
@@ -471,8 +471,8 @@
   background: var(--accent-soft);
 }
 .appearance-option input {
-  width: 15px;
-  height: 15px;
+  width: 0.9375rem;
+  height: 0.9375rem;
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
@@ -481,14 +481,14 @@
 .appearance-option__text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0.125rem;
 }
 .appearance-option__text strong {
-  font-size: 12.5px;
+  font-size: 0.7812rem;
   font-weight: 600;
   color: var(--fg);
 }
 .appearance-option__text small {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--fg-faint);
 }

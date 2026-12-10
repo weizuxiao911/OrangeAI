@@ -1,36 +1,36 @@
 .info-modal {
-  width: min(440px, calc(100vw - 48px));
-  max-height: min(78vh, 720px);
+  width: min(27.5rem, calc(100vw - 3rem));
+  max-height: min(78vh, 45rem);
 }
 
 /* 用量需要并排展示统计与会话明细，比状态/单会话统计更宽 */
 .info-modal--wide {
-  width: min(600px, calc(100vw - 48px));
+  width: min(37.5rem, calc(100vw - 3rem));
 }
 
 .info-usage-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin: 2px 0 12px;
+  gap: 0.75rem;
+  margin: 0.125rem 0 0.75rem;
 }
 
 .info-tabs {
   display: inline-flex;
   flex: none;
-  gap: 3px;
-  padding: 3px;
-  border-radius: 9px;
+  gap: 0.1875rem;
+  padding: 0.1875rem;
+  border-radius: 0.5625rem;
   background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
 }
 
 .info-tabs button {
-  height: 26px;
-  padding: 0 12px;
-  border-radius: 7px;
+  height: 1.625rem;
+  padding: 0 0.75rem;
+  border-radius: 0.4375rem;
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   transition: background 0.14s ease, color 0.14s ease;
 }
 
@@ -43,14 +43,14 @@
   color: var(--fg);
   font-weight: 600;
   box-shadow:
-    0 1px 2px color-mix(in srgb, var(--tone-ink) 8%, transparent),
+    0 1px 0.125rem color-mix(in srgb, var(--tone-ink) 8%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--tone-white) 60%, transparent);
 }
 
 .info-scope {
   overflow: hidden;
   color: var(--fg-faint);
-  font-size: 10.5px;
+  font-size: 0.6562rem;
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -58,33 +58,33 @@
 
 /* Token 主指标：一张卡承载总量、占比条与拆分图例 */
 .info-hero {
-  padding: 13px 15px 11px;
-  border-radius: 14px;
+  padding: 0.8125rem 0.9375rem 0.6875rem;
+  border-radius: 0.875rem;
   background:
     radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--tone-accent) 9%, transparent), transparent 58%),
     color-mix(in srgb, var(--tone-white) 46%, transparent);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--tone-white) 62%, transparent),
-    0 1px 2px color-mix(in srgb, var(--tone-ink) 4%, transparent);
+    0 1px 0.125rem color-mix(in srgb, var(--tone-ink) 4%, transparent);
 }
 
 .info-hero__head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 0.75rem;
 }
 
 .info-hero__label {
   color: var(--fg-faint);
-  font-size: 10.5px;
+  font-size: 0.6562rem;
   font-weight: 650;
   letter-spacing: 0.08em;
 }
 
 .info-hero__value {
   color: var(--fg);
-  font-size: 23px;
+  font-size: 1.4375rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
@@ -93,33 +93,33 @@
 
 .info-hero__bar {
   display: flex;
-  gap: 2px;
-  height: 6px;
-  margin: 11px 0 9px;
-  border-radius: 999px;
+  gap: 0.125rem;
+  height: 0.375rem;
+  margin: 0.6875rem 0 0.5625rem;
+  border-radius: 62.4375rem;
   overflow: hidden;
   background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
 }
 
 .info-hero__bar i {
   height: 100%;
-  border-radius: 999px;
+  border-radius: 62.4375rem;
   transition: width 0.3s ease;
 }
 
 .info-hero__legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px 14px;
+  gap: 0.1875rem 0.875rem;
   color: var(--fg-faint);
-  font-size: 10.5px;
+  font-size: 0.6562rem;
   line-height: 1.6;
 }
 
 .info-hero__legend span {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 0.3125rem;
   white-space: nowrap;
 }
 
@@ -131,9 +131,9 @@
 
 .info-hero i[data-kind] {
   flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 0.125rem;
 }
 
 .info-hero [data-kind="input"] {
@@ -153,11 +153,11 @@
 }
 
 .info-hero__cache {
-  margin-top: 5px;
-  padding-top: 6px;
+  margin-top: 0.3125rem;
+  padding-top: 0.375rem;
   border-top: 1px dashed color-mix(in srgb, var(--tone-brown) 10%, transparent);
   color: var(--fg-faint);
-  font-size: 10.5px;
+  font-size: 0.6562rem;
 }
 
 .info-hero__cache b {
@@ -167,36 +167,36 @@
 }
 
 .info-hero__cache span {
-  margin-left: 4px;
+  margin-left: 0.25rem;
   color: color-mix(in srgb, var(--fg-faint) 72%, transparent);
 }
 
 .info-stats.info-stats--compact {
-  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(auto-fit, minmax(7.25rem, 1fr));
+  gap: 0.4375rem;
 }
 
 .info-stats--compact .info-stat {
-  padding: 8px 11px;
-  border-radius: 11px;
+  padding: 0.5rem 0.6875rem;
+  border-radius: 0.6875rem;
   background: color-mix(in srgb, var(--tone-white) 66%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-brown) 9%, transparent);
 }
 
 .info-stats--compact .info-stat__value {
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .info-stats--compact .info-stat__hint {
-  font-size: 10px;
+  font-size: 0.625rem;
 }
 
 .info-section__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: 0.5rem;
+  margin-bottom: 0.375rem;
 }
 
 .info-section__head .info-section__title {
@@ -204,31 +204,31 @@
 }
 
 .info-section__count {
-  padding: 0 6px;
-  border-radius: 999px;
+  padding: 0 0.375rem;
+  border-radius: 62.4375rem;
   background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
   color: var(--fg-faint);
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 1rem;
 }
 
 .info-sessions {
   display: flex;
   flex-direction: column;
-  max-height: min(30vh, 260px);
+  max-height: min(30vh, 16.25rem);
   overflow-y: auto;
   overscroll-behavior: contain;
-  margin: 0 -6px;
-  padding: 0 6px;
+  margin: 0 -0.375rem;
+  padding: 0 0.375rem;
 }
 
 .info-session {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 7px 6px;
-  border-radius: 8px;
+  gap: 0.75rem;
+  padding: 0.4375rem 0.375rem;
+  border-radius: 0.5rem;
   border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
 }
 
@@ -254,7 +254,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--fg);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 550;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -262,20 +262,20 @@
 
 .info-session__tag {
   flex: none;
-  margin-left: 6px;
-  padding: 0 4px;
-  border-radius: 4px;
+  margin-left: 0.375rem;
+  padding: 0 0.25rem;
+  border-radius: 0.25rem;
   background: color-mix(in srgb, var(--tone-brown) 9%, transparent);
   color: var(--fg-faint);
-  font-size: 9.5px;
+  font-size: 0.5938rem;
   font-weight: 500;
-  line-height: 14px;
+  line-height: 0.875rem;
 }
 
 .info-session__meta {
   overflow: hidden;
   color: var(--fg-faint);
-  font-size: 10.5px;
+  font-size: 0.6562rem;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -291,30 +291,30 @@
 
 .info-session__sum strong {
   color: var(--fg);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .info-session__sum span {
   color: var(--fg-faint);
-  font-size: 10px;
+  font-size: 0.625rem;
   font-variant-numeric: tabular-nums;
 }
 
 .info-modal__body {
-  padding-top: 4px;
+  padding-top: 0.25rem;
 }
 
 .info-section {
-  margin-top: 14px;
+  margin-top: 0.875rem;
   /* 不要额外的一层边框/底色块，内容直接平铺在弹窗上 */
 }
 
 .info-section__title {
-  margin-bottom: 8px;
+  margin-bottom: 0.5rem;
   color: var(--fg-faint);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 650;
   letter-spacing: 0.04em;
 }
@@ -322,13 +322,13 @@
 .info-kv {
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  padding: 4px 0;
-  font-size: 12.5px;
+  gap: 0.75rem;
+  padding: 0.25rem 0;
+  font-size: 0.7812rem;
 }
 
 .info-kv > span {
-  flex: 0 0 56px;
+  flex: 0 0 3.5rem;
   color: var(--fg-faint);
 }
 
@@ -346,7 +346,7 @@
 }
 
 .info-kv--id {
-  gap: 8px;
+  gap: 0.5rem;
 }
 
 .info-kv--id > code {
@@ -354,18 +354,18 @@
   min-width: 0;
   overflow: hidden;
   color: var(--fg-muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .info-copy {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 1.375rem;
+  height: 1.375rem;
   display: grid;
   place-items: center;
-  border-radius: 6px;
+  border-radius: 0.375rem;
   color: var(--fg-faint);
 }
 .info-copy:hover {
@@ -373,8 +373,8 @@
   color: var(--accent-active);
 }
 .info-copy svg {
-  width: 14px;
-  height: 14px;
+  width: 0.875rem;
+  height: 0.875rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
@@ -390,36 +390,36 @@
 .info-stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 12px;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
 }
 
 .info-stat {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0.125rem;
   min-width: 0;
-  padding: 10px 12px;
-  border-radius: 12px;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.75rem;
   background: color-mix(in srgb, var(--tone-white) 52%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 70%, transparent);
 }
 
 .info-stat__label {
   color: var(--fg-faint);
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 
 .info-stat__value {
   color: var(--fg);
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 650;
   line-height: 1.2;
 }
 
 .info-stat__hint {
   color: var(--fg-faint);
-  font-size: 10.5px;
+  font-size: 0.6562rem;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -428,10 +428,10 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
-  padding: 5px 0;
+  gap: 0.625rem;
+  padding: 0.3125rem 0;
   border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .info-row:last-child {
@@ -450,25 +450,25 @@
 .info-row__meta {
   flex: none;
   color: var(--fg-faint);
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 
 .info-placeholder {
-  padding: 28px 12px;
+  padding: 1.75rem 0.75rem;
   color: var(--fg-faint);
-  font-size: 12.5px;
+  font-size: 0.7812rem;
   text-align: center;
 }
 
 .info-refresh {
   display: block;
-  margin: 16px auto 0;
-  height: 30px;
-  padding: 0 16px;
-  border-radius: 9px;
+  margin: 1rem auto 0;
+  height: 1.875rem;
+  padding: 0 1rem;
+  border-radius: 0.5625rem;
   background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
   color: var(--accent-active);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 
@@ -484,9 +484,9 @@
 .info-refresh--head {
   display: inline-flex;
   align-items: center;
-  height: 26px;
-  margin: 0 8px 0 0;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 11.5px;
+  height: 1.625rem;
+  margin: 0 0.5rem 0 0;
+  padding: 0 0.625rem;
+  border-radius: 0.4375rem;
+  font-size: 0.7188rem;
 }

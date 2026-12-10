@@ -802,8 +802,12 @@ export const Chatbot = (props: ChatbotProps) => {
       setSidebarOpen(sidebarBeforeWorkbench)
       return
     }
-    // 没有显式项目或会话目录时没有工作区根，提示选择项目。
-    if (currentWorkDirectory() === undefined) {
+    // 定时任务与应用中心的工作区内容不依赖项目目录，无需选项目即可切换。
+    if (
+      activePanel() !== "task" &&
+      !isConfigSection(activePanel()) &&
+      currentWorkDirectory() === undefined
+    ) {
       toast("请选择项目")
       return
     }
@@ -867,18 +871,6 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   /** 把应用配置目录当作工作目录打开：可查看并编辑 agents/skills/plugins/opencode.json。 */
-  const openConfigAsWorkbench = (): void => {
-    void (async () => {
-      const { configRoot } = await loadRuntimeInfo()
-      if (!configRoot) {
-        toast("没有拿到应用配置根目录，请重启应用")
-        return
-      }
-      setWorkbenchDirectory(configRoot)
-      showWorkbench()
-    })()
-  }
-
   const openConfigPlugin = (pluginID: string): void => {
     void (async () => {
       const { configRoot } = await loadRuntimeInfo()
@@ -4450,22 +4442,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 </button>
               </Show>
             </Show>
-            <Show when={isConfigSection(activePanel())}>
-              <button
-                type="button"
-                class="topbar__workbench-toggle"
-                aria-label="以工作区打开配置"
-                title="以工作区打开配置目录，查看和编辑配置文件"
-                onClick={openConfigAsWorkbench}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="3" y="4" width="18" height="16" rx="3" />
-                  <path d="M15 4v16" />
-                  <path d="M7.5 9h4.5M7.5 12h4.5M7.5 15h3" />
-                </svg>
-              </button>
-            </Show>
-            <Show when={activePanel() === "chat" || activePanel() === "task"}>
+            <Show when={activePanel() === "chat" || activePanel() === "task" || isConfigSection(activePanel())}>
             <button
               type="button"
               class="topbar__workbench-toggle"

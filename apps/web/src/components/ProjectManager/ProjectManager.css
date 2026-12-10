@@ -1,15 +1,15 @@
 .project-manager {
-  width: min(640px, calc(100vw - 48px));
-  max-height: min(74vh, 640px);
-  min-height: 320px;
+  width: min(40rem, calc(100vw - 3rem));
+  max-height: min(74vh, 40rem);
+  min-height: 20rem;
 }
 
 .project-manager__head {
   flex: 0 0 auto;
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 18px 20px 10px;
+  gap: 0.75rem;
+  padding: 1.125rem 1.25rem 0.625rem;
 }
 
 .project-manager__title {
@@ -17,26 +17,26 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 0.1875rem;
 }
 
 .project-manager__title strong {
-  font-size: 13.5px;
+  font-size: 0.8438rem;
   font-weight: 650;
 }
 
 .project-manager__title span {
   color: var(--fg-faint);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
 }
 
 .project-manager__close {
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 1.875rem;
+  height: 1.875rem;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: 0.5rem;
   color: var(--fg-muted);
 }
 
@@ -45,8 +45,8 @@
 }
 
 .project-manager__close svg {
-  width: 16px;
-  height: 16px;
+  width: 1rem;
+  height: 1rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -55,53 +55,53 @@
 
 .project-manager__search {
   flex: 0 0 auto;
-  padding: 0 20px 8px;
+  padding: 0 1.25rem 0.5rem;
 }
 
 .project-manager__search input {
   width: 100%;
-  height: 34px;
-  padding: 0 11px;
+  height: 2.125rem;
+  padding: 0 0.6875rem;
   border: 1px solid color-mix(in srgb, var(--tone-brown) 12%, transparent);
-  border-radius: 9px;
+  border-radius: 0.5625rem;
   background: color-mix(in srgb, var(--tone-white) 62%, transparent);
   color: var(--fg);
-  font-size: 12.5px;
+  font-size: 0.7812rem;
   outline: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .project-manager__search input:focus {
   border-color: color-mix(in srgb, var(--tone-accent) 42%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 10%, transparent);
+  box-shadow: 0 0 0 0.1875rem color-mix(in srgb, var(--tone-accent) 10%, transparent);
 }
 
 .project-manager__error {
   flex: 0 0 auto;
-  margin: 0 20px 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
+  margin: 0 1.25rem 0.5rem;
+  padding: 0.4375rem 0.625rem;
+  border-radius: 0.5rem;
   background: color-mix(in srgb, var(--tone-danger) 8%, transparent);
   color: var(--tone-danger);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
 }
 
 .project-manager__list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 12px 10px;
+  padding: 0 0.75rem 0.625rem;
   overscroll-behavior: contain;
 }
 
 .project-manager__row {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto auto;
+  grid-template-columns: 1.125rem minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 5px 8px;
-  border-radius: 10px;
+  gap: 0.625rem;
+  min-height: 3.25rem;
+  padding: 0.3125rem 0.5rem;
+  border-radius: 0.625rem;
   transition: background 150ms ease;
 }
 
@@ -114,16 +114,16 @@
 }
 
 .project-manager__icon {
-  width: 18px;
-  height: 18px;
+  width: 1.125rem;
+  height: 1.125rem;
   display: grid;
   place-items: center;
   color: var(--fg-faint);
 }
 
 .project-manager__icon svg {
-  width: 16px;
-  height: 16px;
+  width: 1rem;
+  height: 1rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -142,7 +142,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: 0.7812rem;
   font-weight: 600;
 }
 
@@ -151,29 +151,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--fg-faint);
-  font-size: 10.5px;
+  font-size: 0.6562rem;
 }
 
 .project-manager__rename {
   width: 100%;
-  height: 28px;
-  padding: 0 8px;
+  height: 1.75rem;
+  padding: 0 0.5rem;
   border: 1px solid color-mix(in srgb, var(--tone-accent) 42%, transparent);
-  border-radius: 7px;
+  border-radius: 0.4375rem;
   background: var(--tone-surface);
   color: var(--fg);
-  font-size: 12.5px;
+  font-size: 0.7812rem;
   outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 10%, transparent);
+  box-shadow: 0 0 0 0.1875rem color-mix(in srgb, var(--tone-accent) 10%, transparent);
 }
 
 .project-manager__badge {
   flex: none;
-  padding: 2px 7px;
-  border-radius: 999px;
+  padding: 0.125rem 0.4375rem;
+  border-radius: 62.4375rem;
   background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg-faint);
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -186,15 +186,15 @@
 .project-manager__actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 0.25rem;
 }
 
 .project-manager__action {
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 7px;
+  height: 1.625rem;
+  padding: 0 0.5625rem;
+  border-radius: 0.4375rem;
   color: var(--fg-muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   white-space: nowrap;
   transition: background 140ms ease, color 140ms ease;
@@ -219,9 +219,9 @@
 }
 
 .project-manager__empty {
-  padding: 26px 10px;
+  padding: 1.625rem 0.625rem;
   color: var(--fg-faint);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
   text-align: center;
 }
 
@@ -229,8 +229,8 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 22px 18px;
+  gap: 0.75rem;
+  padding: 0.75rem 1.375rem 1.125rem;
   border-top: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
 }
 
@@ -241,26 +241,26 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--fg-faint);
-  font-size: 10.5px;
+  font-size: 0.6562rem;
 }
 
 .project-manager__toolbar {
   flex: 0 0 auto;
-  padding: 0 20px 8px;
+  padding: 0 1.25rem 0.5rem;
 }
 
 .project-manager__new {
   width: 100%;
-  height: 36px;
+  height: 2.25rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 0.4375rem;
   border: 1px dashed color-mix(in srgb, var(--tone-brown) 24%, transparent);
-  border-radius: 9px;
+  border-radius: 0.5625rem;
   background: color-mix(in srgb, var(--tone-white) 42%, transparent);
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
 }
@@ -272,8 +272,8 @@
 }
 
 .project-manager__new svg {
-  width: 14px;
-  height: 14px;
+  width: 0.875rem;
+  height: 0.875rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -281,12 +281,12 @@
 }
 
 .project-manager__done {
-  height: 30px;
-  padding: 0 14px;
-  border-radius: 8px;
+  height: 1.875rem;
+  padding: 0 0.875rem;
+  border-radius: 0.5rem;
   background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
   color: var(--accent-active);
-  font-size: 11.5px;
+  font-size: 0.7188rem;
   font-weight: 650;
 }
 
@@ -298,8 +298,8 @@
 .project-manager__head .project-manager__new {
   width: auto;
   flex: 0 0 auto;
-  height: 28px;
-  padding: 0 10px;
-  margin-top: -2px;
-  font-size: 11.5px;
+  height: 1.75rem;
+  padding: 0 0.625rem;
+  margin-top: -0.125rem;
+  font-size: 0.7188rem;
 }
