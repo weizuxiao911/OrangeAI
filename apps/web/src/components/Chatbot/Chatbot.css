@@ -19,29 +19,15 @@
     transform: translateY(0.25rem) scale(0.985);
   }
 }
+/* 输入框正常占位，不悬浮覆盖内容区；内容区独立滚动，永不被遮挡 */
 .composer-wrap {
   position: relative;
   flex: 0 0 auto;
   width: 100%;
-  max-width: calc(var(--content) + 3.5rem);
-  margin: -1.75rem auto 0;
-  padding: 1.75rem 1.75rem 1rem;
+  max-width: var(--dialog-width);
+  margin: 0 auto;
+  padding: 1rem 1.75rem 1.5rem;
   pointer-events: none;
-}
-.composer-wrap::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 2.125rem;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--tone-surface) 0%, transparent) 0%,
-    color-mix(in srgb, var(--tone-surface) 70%, transparent) 52%,
-    color-mix(in srgb, var(--tone-surface) 98%, transparent) 100%
-  );
 }
 .composer-wrap > .composer,
 .composer-wrap > .command-menu,
@@ -268,10 +254,12 @@
     0 0 0 0.25rem color-mix(in srgb, var(--tone-accent) 8%, transparent);
 }
 .composer__input {
-  flex: 1;
+  flex: 0 0 auto;
   min-height: 0;
   width: 100%;
+  max-height: 12rem;
   resize: none;
+  overflow-y: auto;
   border: 0;
   outline: 0;
   background: transparent;
@@ -577,11 +565,12 @@
   font-size: 0.6562rem;
   color: var(--fg-faint);
 }
-/* 空消息面板的 URL 预设：水平垂直居中，左右与输入框对齐。 */
+/* 空消息面板的 URL 预设：只水平居中、左右与输入框对齐。
+   内容超高时从顶部排列并正常滚动，不因垂直居中被撑出容器 */
 .empty-state__content.preset-doc {
   width: 100%;
-  max-width: var(--content);
-  margin: auto;
+  max-width: 100%;
+  margin: 0 auto;
   text-align: left;
 }
 
@@ -647,7 +636,7 @@
 }
 .app--workbench .composer-wrap {
   max-width: 100%;
-  padding: 1.25rem 0.75rem 0.75rem;
+  padding: 1.25rem 0.75rem 2.25rem;
 }
 .app--workbench .composer {
   padding: 0.75rem 0.75rem 0.5625rem;
@@ -669,12 +658,12 @@
 
 @media (max-width: 900px) {
   .composer-wrap {
-    padding: 1.5rem 1.125rem 0.875rem;
+    padding: 1.5rem 1.125rem 2.375rem;
   }
 }
 @media (max-width: 720px) {
   .composer-wrap {
-    padding: 1.25rem 0.75rem 0.75rem;
+    padding: 1.25rem 0.75rem 2.25rem;
   }
   .composer {
     min-height: 8.25rem;
@@ -701,7 +690,7 @@
     display: none;
   }
   .composer-wrap {
-    padding: 1.125rem 0.5rem 0.625rem;
+    padding: 1.125rem 0.5rem 2.125rem;
   }
 }
 

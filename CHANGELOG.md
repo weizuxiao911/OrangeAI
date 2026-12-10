@@ -34,6 +34,20 @@
 - 验证：`bun run typecheck` / `test`（14 pass）/ `contract:check`（200 operations）/ `version:check`（000.003.000）全过；Rust `cargo check` 通过；shell `bash -n` 通过；34100 启动 `/health` 正常、`/api/boot` 返回完整字段、插件 RPC `ui-commands/status` 可用；Playwright 真实浏览器验证 DOM 截图渲染正常。本次顶栏修复另跑 `bun run typecheck`（server + webapp）、`test`（14 pass）、`contract:check`（200 operations）、`webapp:build` 全过；当前环境无浏览器工具，顶栏随自动重命名刷新未做真机 UI 验证。
 - 原地重建（2026-12-10）：用当前 dev 工作区状态重新打包 dmg 并覆盖 `v0.3.0` Release asset（`macos-arm64-v0.3.0` / `OrangeAI_0.3.0_aarch64.dmg`，显示名不变），版本号不改；已无备份替换安装到 `/Applications/橙子AI.app`，桌面端 34096 `/health` 正常。包含两项改动：定时任务/应用中心下顶栏 `topbar__workbench-toggle` 可直接切换工作区，不再要求先选项目（同时移除冗余的「以工作区打开配置」按钮及死代码 `openConfigAsWorkbench`）；全局样式 px→rem 改造，根字号按屏宽分档放大（16/18/20px），大屏布局等比伸缩。门禁 typecheck / test（14 pass）/ contract:check（200 operations）全过。
 
+## 0.3.1（2026-12-11）
+
+交互打磨与侧栏重构，版本升至 0.3.1，发布 macOS arm64 安装包（tag `macos-arm64-v0.3.1`）。门禁 typecheck / test（14 pass）/ contract:check（200 operations）/ version:check（000.003.001）全过。
+
+- 侧栏「最近」改为「最近工作」：按会话物理工作目录聚合成一行一个项目，按更新时间排序；点击取该项目最新会话并按 `metadata.scene` 还原场景（session / task / video / app）；支持行内重命名、移除（写 `metadata.workLabel` / `workHidden`，不删磁盘文件）与搜索；回收站入口移到历史会话面板。
+- 「最近工作」项目名左侧加运行状态呼吸徽标：项目下有会话运行/待确认时显示，待确认优先；状态派生自会话运行时、不写入 metadata。
+- 侧栏功能区入口选中态由 URL 派生的 `scene` 决定，刷新/前进后退/粘贴 URL 自动同步；顺序调整为开始对话 → 视频创作 → 定时任务 → 应用中心。
+- 对话面板布局：内容区不再垂直居中、超高时从顶部正常滚动；输入框从悬浮覆盖改为正常占位、按内容自适应高度（4 行基线、12rem 封顶内部滚动）；宽度改用 `--dialog-width`（常规 75%、工作区 90%）。
+- ESC 中断对齐 OpenCode TUI：计数 ≥2 触发中断当前会话、5 秒窗口每次按键重 arm、run 结束清零、焦点只在输入框；去掉全局 ESC 监听，不再与 modal 取消叠加。停止按钮改用会话运行状态判断，后台会话也显示中断入口。
+- 修复子会话切换器点不开：菜单关闭只在 session id 真正变化时触发，避免流式更新时 `setSession` 反复重置菜单。
+- question 多选：选项标记改为方框勾选、与单选圆形 radio 区分；多选支持自定义答案输入。
+- 出厂 agent 补回「任务执行」（定时任务触发时在子会话执行并提醒），从 backup 恢复到出厂模板。
+- 文档：拷入并整理设计文档，新增 `docs/设计文档撰写规范.md`。
+
 ## 0.2.3（dev 分支，2026-12-07）
 
 修复上一版发布后用户反馈的三个交互/兼容问题：

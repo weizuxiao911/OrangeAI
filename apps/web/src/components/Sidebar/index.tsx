@@ -1,12 +1,6 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
-import type { SessionInfo } from "@opencode/client"
 import { SessionStatusMark } from "../SessionHistory/SessionStatusMark"
-import {
-  sessionStatusOf,
-  subscribeSessionStatus,
-  type SessionStatus,
-} from "../../services/sessionStatus"
-import { isSessionUnread, subscribeSessionUnread } from "../../services/sessionUnread"
+import type { SessionStatus } from "../../services/sessionStatus"
 import { isDark, setThemeMode, type ThemeMode } from "../../services/theme"
 import { loadRuntimeInfo } from "../../services/runtimeInfo"
 import "./Sidebar.css"
@@ -45,12 +39,26 @@ export interface SidebarProject {
   readonly updated: number
 }
 
+/** 最近工作的一行：按工作目录聚合，点击后加载该项目最新会话并按场景还原。 */
+export interface RecentWorkProject {
+  readonly id: string
+  readonly canonical: string
+  readonly label: string
+  /** 该项目下有会话在运行/待确认时非空，用于标题前的呼吸徽标。 */
+  readonly status: SessionStatus | null
+  readonly created: number
+  readonly updated: number
+}
+
+export type SidebarScene = "session" | "task" | "video" | "app"
+
 interface SidebarProps {
+  readonly scene: SidebarScene
   readonly projects: readonly SidebarProject[]
   readonly selectedProjectID?: string | undefined
-  readonly sessions: readonly SessionInfo[]
-  readonly activeSessionID?: string | undefined
   readonly activePanel: SidebarPanel
+  readonly recentProjects: readonly RecentWorkProject[]
+  readonly currentWorkDirectory?: string | undefined
   readonly onNewChat: () => void
   /** 视频创作是独立路由页（/video），不走 panel 状态。 */
   readonly onOpenVideo?: () => void
@@ -60,11 +68,11 @@ interface SidebarProps {
   readonly onRenameProject: (project: SidebarProject, name: string) => Promise<void>
   readonly onUnpinProject: (project: SidebarProject) => Promise<void>
   readonly onManageProjects: () => void
-  readonly onOpenRecycleBin: () => void
-  readonly onOpenSession: (session: SessionInfo) => void
-  readonly onRenameSession: (session: SessionInfo, title: string) => Promise<void>
-  readonly onDeleteSession: (session: SessionInfo) => Promise<void>
-  readonly onForkSession: (session: SessionInfo) => void
+  readonly onOpenRecentProject: (project: RecentWorkProject) => void
+  /** 最近工作行内重命名：把显示名写到该目录会话的 metadata。 */
+  readonly onRenameRecentProject: (project: RecentWorkProject, name: string) => Promise<void>
+  /** 最近工作行内移除：隐藏该目录会话，不删物理目录。 */
+  readonly onDeleteRecentProject: (project: RecentWorkProject) => Promise<void>
 }
 
 const listTime = (value: number): string => {
@@ -155,15 +163,6 @@ const RenameIcon = () => (
 const TrashIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M5 7h14M10 7V5h4v2M8 7l.8 12h6.4L16 7" />
-  </svg>
-)
-
-const ForkIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="6" cy="5" r="2" />
-    <circle cx="18" cy="5" r="2" />
-    <circle cx="12" cy="19" r="2" />
-    <path d="M6 7v3a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7M12 13v4" />
   </svg>
 )
 
@@ -382,58 +381,52 @@ const SidebarProjectRow = (props: {
   )
 }
 
-const SidebarSessionRow = (props: {
-  readonly session: SessionInfo
+const SidebarRecentProjectRow = (props: {
+  readonly project: RecentWorkProject
   readonly active: boolean
-  readonly statusOf: (sessionID: string) => SessionStatus | null
-  readonly unreadOf: (sessionID: string) => boolean
+  readonly editing: boolean
   readonly onOpen: () => void
-  readonly onRename: (title: string) => Promise<void>
-  readonly onDelete: () => Promise<void>
-  readonly onFork: () => void
+  readonly onStartRename: () => void
+  readonly onCancelRename: () => void
+  readonly onRename: (name: string) => Promise<void>
+  readonly onUnpin: () => Promise<void>
 }) => {
-  const [editing, setEditing] = createSignal(false)
-  const [draft, setDraft] = createSignal(props.session.title ?? "")
-  const [deleting, setDeleting] = createSignal(false)
+  const [draft, setDraft] = createSignal(props.project.label)
   const [saving, setSaving] = createSignal(false)
+  const [unpinning, setUnpinning] = createSignal(false)
   let rowEl: HTMLDivElement | undefined
 
   const commit = async (): Promise<void> => {
-    const title = draft().trim()
+    const name = draft().trim()
     if (saving()) return
-    if (title.length === 0 || title === (props.session.title ?? "")) {
-      setEditing(false)
-      return
-    }
     setSaving(true)
     try {
-      await props.onRename(title)
-      setEditing(false)
+      if (name.length > 0 && name !== props.project.label) await props.onRename(name)
+      else props.onCancelRename()
     } catch {
-      // Parent already surfaced the error; keep the editor open.
+      // Keep the editor open; the parent already surfaced the error.
     } finally {
       setSaving(false)
     }
   }
 
-  const confirmDelete = async (): Promise<void> => {
+  const unpin = async (): Promise<void> => {
     if (saving()) return
     setSaving(true)
     try {
-      await props.onDelete()
-    } catch {
-      setDeleting(false)
+      await props.onUnpin()
+      setUnpinning(false)
     } finally {
       setSaving(false)
     }
   }
 
   useDismiss(
-    () => editing() || deleting(),
+    () => props.editing || unpinning(),
     () => rowEl,
     () => {
-      if (deleting()) {
-        setDeleting(false)
+      if (unpinning()) {
+        setUnpinning(false)
         return
       }
       void commit()
@@ -443,79 +436,81 @@ const SidebarSessionRow = (props: {
   return (
     <div
       ref={rowEl}
-      class="side-session-row"
-      classList={{ "is-active": props.active, "is-deleting": deleting() }}
+      class="side-recent-project"
+      classList={{ "is-active": props.active, "is-removing": unpinning() }}
     >
       <Show
-        when={!editing()}
+        when={props.editing}
         fallback={
-          <input
-            class="side-session__rename"
-            value={draft()}
-            autofocus
-            onInput={(event) => setDraft(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) {
-                event.preventDefault()
-                void commit()
+          <button
+            type="button"
+            class="side-recent-project__main"
+            title={unpinning() ? "再次点击取消移除" : props.project.canonical}
+            onClick={() => {
+              if (unpinning()) {
+                setUnpinning(false)
+                return
               }
-              if (event.key === "Escape") {
-                event.preventDefault()
-                setEditing(false)
-              }
+              props.onOpen()
             }}
-            onBlur={() => void commit()}
-          />
+          >
+            <span class="side-recent-project__head">
+              <Show when={props.project.status}>
+                {(state) => (
+                  <span class="side-recent-project__mark">
+                    <SessionStatusMark state={state()} />
+                  </span>
+                )}
+              </Show>
+              <span
+                class="side-recent-project__title hover-marquee-label"
+                onPointerEnter={(event) => startHoverMarquee(event.currentTarget)}
+                onPointerLeave={(event) => stopHoverMarquee(event.currentTarget)}
+              >
+                <span class="hover-marquee-text">{props.project.label}</span>
+              </span>
+            </span>
+            <span
+              class="side-recent-project__time"
+              title={`更新于 ${new Date(props.project.updated).toLocaleString("zh-CN")}`}
+            >
+              {listTime(props.project.updated)}
+            </span>
+          </button>
         }
       >
-        <button
-          type="button"
-          class="side-session"
-          title={props.session.title ?? "未命名会话"}
-          onClick={() => {
-            if (deleting()) {
-              setDeleting(false)
-              return
+        <input
+          class="side-recent-project__rename"
+          value={draft()}
+          autofocus
+          onInput={(event) => setDraft(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.isComposing) {
+              event.preventDefault()
+              void commit()
             }
-            props.onOpen()
+            if (event.key === "Escape") {
+              event.preventDefault()
+              props.onCancelRename()
+            }
           }}
-        >
-          <span
-            class="side-session__title hover-marquee-label"
-            onPointerEnter={(event) => startHoverMarquee(event.currentTarget)}
-            onPointerLeave={(event) => stopHoverMarquee(event.currentTarget)}
-          >
-            <span class="hover-marquee-text">{props.session.title || "未命名会话"}</span>
-          </span>
-          <span class="side-session__trail">
-            <Show when={props.statusOf(props.session.id) || props.unreadOf(props.session.id)}>
-              <span class="side-session__mark">
-                <Show
-                  when={props.statusOf(props.session.id)}
-                  fallback={<span class="side-session__unread" title="未读" aria-label="未读" />}
-                >
-                  {(state) => <SessionStatusMark state={state()} />}
-                </Show>
-              </span>
-            </Show>
-            <span class="side-session__time">
-              {listTime(props.session.time.updated ?? props.session.time.created)}
-            </span>
-          </span>
-        </button>
-        <div class="side-session__actions">
+          onBlur={() => void commit()}
+        />
+      </Show>
+      <Show when={!props.editing}>
+        <div class="side-recent-project__actions">
           <Show
-            when={deleting()}
+            when={unpinning()}
             fallback={
               <>
                 <button
                   type="button"
                   class="side-icon"
-                  aria-label="重命名会话"
-                  title="重命名会话"
-                  onClick={() => {
-                    setDraft(props.session.title ?? "")
-                    setEditing(true)
+                  aria-label="重命名项目"
+                  title="重命名项目"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    props.onStartRename()
                   }}
                 >
                   <RenameIcon />
@@ -523,18 +518,12 @@ const SidebarSessionRow = (props: {
                 <button
                   type="button"
                   class="side-icon"
-                  aria-label="分支会话"
-                  title="分支会话"
-                  onClick={props.onFork}
-                >
-                  <ForkIcon />
-                </button>
-                <button
-                  type="button"
-                  class="side-icon"
-                  aria-label="移入回收站"
-                  title="移入回收站"
-                  onClick={() => setDeleting(true)}
+                  aria-label="移除最近工作"
+                  title="从最近工作移除，不会删除磁盘文件"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setUnpinning(true)
+                  }}
                 >
                   <TrashIcon />
                 </button>
@@ -543,18 +532,25 @@ const SidebarSessionRow = (props: {
           >
             <button
               type="button"
-              class="side-session__confirm"
+              class="side-recent-project__confirm"
               disabled={saving()}
-              onClick={() => void confirmDelete()}
+              title="仅从最近工作移除，不会删除磁盘文件"
+              onClick={(event) => {
+                event.stopPropagation()
+                void unpin()
+              }}
             >
-              移入回收站
+              移除
             </button>
             <button
               type="button"
               class="side-icon"
-              aria-label="取消删除"
-              title="取消删除"
-              onClick={() => setDeleting(false)}
+              aria-label="保留"
+              title="保留"
+              onClick={(event) => {
+                event.stopPropagation()
+                setUnpinning(false)
+              }}
             >
               <CloseIcon />
             </button>
@@ -609,26 +605,10 @@ export const Sidebar = (props: SidebarProps) => {
   const [query, setQuery] = createSignal("")
   const [recentQuery, setRecentQuery] = createSignal("")
   const [editingID, setEditingID] = createSignal<string | null>(null)
-  const [metaTick, setMetaTick] = createSignal(0)
+  const [editingRecentID, setEditingRecentID] = createSignal<string | null>(null)
 
-  onMount(() => {
-    const stopStatus = subscribeSessionStatus(() => setMetaTick((value) => value + 1))
-    const stopUnread = subscribeSessionUnread(() => setMetaTick((value) => value + 1))
-    onCleanup(() => {
-      stopStatus()
-      stopUnread()
-    })
-  })
-
-  const statusOf = (sessionID: string): SessionStatus | null => {
-    metaTick()
-    return sessionStatusOf(sessionID)
-  }
-
-  const unreadOf = (sessionID: string): boolean => {
-    metaTick()
-    return isSessionUnread(sessionID)
-  }
+  /** 入口选中态由工作台场景决定，与顶栏标题同源。 */
+  const sceneActive = (scene: SidebarScene): boolean => props.scene === scene
 
   const projects = createMemo(() => {
     const needle = query().trim().toLowerCase()
@@ -640,45 +620,34 @@ export const Sidebar = (props: SidebarProps) => {
       .sort((left, right) => right.updated - left.updated)
   })
 
-  const sessions = createMemo(() => {
+  /** 最近工作：搜索维度为项目名与目录路径；顺序由 Chatbot 按最近更新时间排好。 */
+  const recentProjects = createMemo(() => {
     const needle = recentQuery().trim().toLowerCase()
-    metaTick()
-    return [...props.sessions]
-      .filter((session) => session.parentID === undefined)
-      .filter((session) => {
-        if (needle.length === 0) return true
-        return `${session.title ?? ""} ${session.agent ?? ""}`.toLowerCase().includes(needle)
-      })
-      .sort((left, right) => {
-        // 进行中 / 待确认的会话始终置顶，避免被 30 条上限截掉后徽标与列表对不上。
-        const a = sessionStatusOf(left.id) === null ? 0 : 1
-        const b = sessionStatusOf(right.id) === null ? 0 : 1
-        if (a !== b) return b - a
-        return (right.time.updated ?? 0) - (left.time.updated ?? 0)
-      })
-      .slice(0, 30)
+    return [...props.recentProjects].filter((project) => {
+      if (needle.length === 0) return true
+      return `${project.label} ${project.canonical}`.toLowerCase().includes(needle)
+    })
   })
-
-  const panelActive = (panel: SidebarPanel) => props.activePanel === panel
 
   return (
     <div class="sidebar__body sidebar-body">
       <nav class="side-nav" aria-label="功能">
-        <button type="button" class="side-nav__item" onClick={props.onNewChat}>
-          <NewChatIcon />
-          <span>开始对话</span>
-        </button>
         <button
           type="button"
           class="side-nav__item"
-          classList={{ "is-active": panelActive("task") }}
-          onClick={() => props.onSelectPanel("task")}
+          classList={{ "is-active": sceneActive("session") }}
+          onClick={props.onNewChat}
         >
-          <TasksIcon />
-          <span>定时任务</span>
+          <NewChatIcon />
+          <span>开始对话</span>
         </button>
         <Show when={props.onOpenVideo}>
-          <button type="button" class="side-nav__item" onClick={() => props.onOpenVideo?.()}>
+          <button
+            type="button"
+            class="side-nav__item"
+            classList={{ "is-active": sceneActive("video") }}
+            onClick={() => props.onOpenVideo?.()}
+          >
             <VideoIcon />
             <span>视频创作</span>
           </button>
@@ -686,13 +655,16 @@ export const Sidebar = (props: SidebarProps) => {
         <button
           type="button"
           class="side-nav__item"
-          classList={{
-            "is-active":
-              panelActive("agents") ||
-              panelActive("skills") ||
-              panelActive("plugins") ||
-              panelActive("mcps"),
-          }}
+          classList={{ "is-active": sceneActive("task") }}
+          onClick={() => props.onSelectPanel("task")}
+        >
+          <TasksIcon />
+          <span>定时任务</span>
+        </button>
+        <button
+          type="button"
+          class="side-nav__item"
+          classList={{ "is-active": sceneActive("app") }}
           onClick={() => props.onSelectPanel("agents")}
         >
           <CapabilityIcon />
@@ -764,46 +736,39 @@ export const Sidebar = (props: SidebarProps) => {
 
       <section class="side-section side-section--recent">
         <header class="side-section__head">
-          <span>最近</span>
-          <button
-            type="button"
-            class="side-section__refresh side-section__recycle"
-            aria-label="打开回收站"
-            title="回收站"
-            onClick={props.onOpenRecycleBin}
-          >
-            回收站
-          </button>
+          <span>最近工作</span>
         </header>
         <SideSearch
           value={recentQuery()}
-          placeholder="搜索会话"
-          label="搜索会话"
+          placeholder="搜索项目"
+          label="搜索项目"
           onInput={setRecentQuery}
         />
         <div class="side-section__list">
           <Show
-            when={sessions().length > 0}
+            when={recentProjects().length > 0}
             fallback={
-              <Show
-                when={props.sessions.length === 0 && recentQuery().trim().length === 0}
-                fallback={<div class="side-empty">没有匹配的会话</div>}
-              >
-                <div class="side-empty side-empty--centered">快来找我聊聊吧~</div>
-              </Show>
+              <div class="side-empty">
+                {recentQuery().trim().length > 0 ? "没有匹配的项目" : "还没有最近工作"}
+              </div>
             }
           >
-            <For each={sessions()}>
-              {(session) => (
-                <SidebarSessionRow
-                  session={session}
-                  active={props.activeSessionID === session.id}
-                  statusOf={statusOf}
-                  unreadOf={unreadOf}
-                  onOpen={() => props.onOpenSession(session)}
-                  onRename={(title) => props.onRenameSession(session, title)}
-                  onDelete={() => props.onDeleteSession(session)}
-                  onFork={() => props.onForkSession(session)}
+            <For each={recentProjects()}>
+              {(project) => (
+                <SidebarRecentProjectRow
+                  project={project}
+                  active={project.canonical === props.currentWorkDirectory}
+                  editing={editingRecentID() === project.canonical}
+                  onOpen={() => props.onOpenRecentProject(project)}
+                  onStartRename={() => setEditingRecentID(project.canonical)}
+                  onCancelRename={() =>
+                    setEditingRecentID((current) => (current === project.canonical ? null : current))
+                  }
+                  onRename={async (name) => {
+                    await props.onRenameRecentProject(project, name)
+                    setEditingRecentID((current) => (current === project.canonical ? null : current))
+                  }}
+                  onUnpin={() => props.onDeleteRecentProject(project)}
                 />
               )}
             </For>

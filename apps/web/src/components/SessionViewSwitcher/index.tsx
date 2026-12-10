@@ -79,10 +79,14 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
     onCleanup(() => document.removeEventListener("keydown", onKeyDown))
   })
 
-  // Switching session invalidates the child list context.
+  // Switching session invalidates the child list context. Only a real id change
+  // closes the menu — session() is re-set often during streaming (title/revert
+  // updates), and closing on every re-set makes the menu appear unclickable.
+  let lastSessionID: string | undefined
   createEffect(() => {
-    props.session?.id
-    setMenuOpen(false)
+    const id = props.session?.id
+    if (lastSessionID !== undefined && id !== lastSessionID) setMenuOpen(false)
+    lastSessionID = id
   })
 
   /** One trigger carries the whole child state; no separate running chips. */

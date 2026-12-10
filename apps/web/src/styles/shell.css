@@ -18,6 +18,10 @@
     url("/assets/app-aurora.svg") no-repeat right top / 52% auto,
     #fefbfa;
 }
+.app--workbench {
+  /* 工作区模式下对话面板占满主区可用宽度 */
+  --dialog-width: 90%;
+}
 .app--workbench .app__main {
   flex: 0 1 var(--split-main, 35%);
   min-width: 21.875rem;
@@ -521,11 +525,11 @@
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 1.875rem 1.75rem 4rem;
+  padding: 1.875rem 1.75rem 2rem;
 }
 
 .chat-scroll > * {
-  max-width: var(--content);
+  max-width: var(--dialog-width);
   margin: 0 auto;
 }
 

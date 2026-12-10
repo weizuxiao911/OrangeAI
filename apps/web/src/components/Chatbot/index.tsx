@@ -25,7 +25,7 @@ import { ModelPicker, ProviderLogo } from "./ModelPicker"
 import { SessionHistory } from "../SessionHistory"
 import { RecycleBin } from "../RecycleBin"
 import { SettingsModal } from "../SettingsModal"
-import { Sidebar, type SidebarPanel, type SidebarProject } from "../Sidebar"
+import { Sidebar, type RecentWorkProject, type SidebarPanel, type SidebarProject, type SidebarScene } from "../Sidebar"
 import { SessionViewSwitcher } from "../SessionViewSwitcher"
 import { Workbench } from "../Workbench"
 import { ConfigWelcome } from "../ConfigCenter/ConfigWelcome"
@@ -587,12 +587,15 @@ export const Chatbot = (props: ChatbotProps) => {
   })
   onCleanup(() => window.clearTimeout(errorDismissTimer))
   const [sending, setSending] = createSignal(false)
-  const [interruptArmed, setInterruptArmed] = createSignal(false)
-  let interruptTimer: number | undefined
-  const disarmInterrupt = () => {
-    window.clearTimeout(interruptTimer)
-    interruptTimer = undefined
-    setInterruptArmed(false)
+  // 对齐 OpenCode TUI：Esc 计数 ≥2 触发中断当前会话；每次按键重新 arm 5 秒，
+  // run 结束/会话切换时清零。后台会话 sending 为 false 但状态仍 working，同样可中断。
+  const ESC_INTERRUPT_MS = 5000
+  const [escCount, setEscCount] = createSignal(0)
+  let escTimer: number | undefined
+  const resetEsc = () => {
+    window.clearTimeout(escTimer)
+    escTimer = undefined
+    setEscCount(0)
   }
   const [draft, setDraft] = createSignal("")
   const [promptHistory, setPromptHistory] = createSignal<string[]>(readPromptHistory())
@@ -1022,13 +1025,28 @@ export const Chatbot = (props: ChatbotProps) => {
   let jumpingToLatest = false
   let jumpTimer: number | undefined
 
-  // The composer textarea has a fixed max height and scrolls internally. A
-  // controlled value update can reset scrollTop, so explicitly follow the
-  // caret when the user is typing at the end (or when a draft is restored).
+  // Keep the default four-row height until the draft outgrows it: clear the
+  // inline height to measure the rows=4 baseline, then expand to scrollHeight
+  // only when the content exceeds that baseline. CSS max-height (12rem) caps
+  // the box and switches to internal scrolling for very long drafts.
+  const resizeComposerInput = () => {
+    const input = composerInput
+    if (!input) return
+    input.style.height = ""
+    const baseline = input.clientHeight
+    input.style.height = "auto"
+    const contentHeight = input.scrollHeight
+    input.style.height = contentHeight > baseline ? `${contentHeight}px` : ""
+  }
+
+  // Every draft change (typing, send/clear, session switch, history restore)
+  // recalculates the height. A controlled value update can reset scrollTop,
+  // so explicitly follow the caret when typing at the end or restoring a draft.
   createEffect(() => {
     draft()
     const input = composerInput
     if (!input) return
+    resizeComposerInput()
     requestAnimationFrame(() => {
       const atEnd = input.selectionStart === input.value.length
       if (atEnd || document.activeElement !== input) {
@@ -1624,6 +1642,58 @@ export const Chatbot = (props: ChatbotProps) => {
       return root !== null && sessionDirectory(info) === root
     }),
   )
+
+  const SCENE_KEYS: readonly Scene[] = ["session", "task", "video", "app"]
+  /** 会话的场景标记落在 metadata.scene，缺失或非法时回退到普通对话。 */
+  const sceneOfSession = (info: SessionInfo): Scene => {
+    const raw = (info.metadata as Record<string, unknown> | undefined)?.scene
+    return SCENE_KEYS.find((item) => item === raw) ?? "session"
+  }
+
+  /** 目录规范化：去掉末尾斜杠并统一分隔符，避免服务端与项目接口的路径表示差异。 */
+  const normalizeDir = (value: string): string =>
+    value.replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase()
+
+  /** 每个物理工作目录一条；显示名与隐藏标记存该目录最新会话的 metadata。 */
+  const recentWorkProjects = createMemo<readonly RecentWorkProject[]>(() => {
+    // 项目下有会话在运行/待确认时显示呼吸徽标；读 statusTick 让状态变化驱动重算。
+    statusTick()
+    const byDirectory = new Map<string, SessionInfo>()
+    const statusByDirectory = new Map<string, SessionStatus>()
+    for (const info of sessions()) {
+      const directory = sessionDirectory(info)
+      if (directory === undefined) continue
+      const current = byDirectory.get(directory)
+      if (current === undefined || (info.time.updated ?? 0) > (current.time.updated ?? 0)) {
+        byDirectory.set(directory, info)
+      }
+      // asking 优先于 working：项目任一条会话有状态即显示，取最紧急的。
+      const status = sessionStatusOf(info.id)
+      if (status !== null) {
+        const key = normalizeDir(directory)
+        const prev = statusByDirectory.get(key)
+        if (prev !== "asking") statusByDirectory.set(key, status)
+      }
+    }
+    return [...byDirectory.entries()]
+      .filter(([, info]) => (info.metadata as Record<string, unknown> | undefined)?.workHidden !== true)
+      .map(([directory, info]) => {
+        const meta = info.metadata as Record<string, unknown> | undefined
+        const label = typeof meta?.workLabel === "string" && meta.workLabel.trim().length > 0
+          ? meta.workLabel
+          : projectLabelFor(directory)
+        return {
+          id: info.projectID,
+          canonical: directory,
+          label,
+          status: statusByDirectory.get(normalizeDir(directory)) ?? null,
+          created: info.time.created,
+          updated: info.time.updated ?? info.time.created,
+        }
+      })
+      .sort((left, right) => right.updated - left.updated)
+  })
+
   /**
    * 后台 shell 跑在会话回合之外，`session.status` 早已是 idle。
    * 页面刷新或 SSE 断线后，用服务端 shell 快照补齐“运行中”状态。
@@ -1700,7 +1770,7 @@ export const Chatbot = (props: ChatbotProps) => {
       if (workbenchOpen()) writeWorkbenchState({ open: true })
     }
     setSession(info)
-    disarmInterrupt()
+    resetEsc()
     setMessages([])
     void restoreAttachments(info.id)
     setPermissions([])
@@ -1913,17 +1983,6 @@ export const Chatbot = (props: ChatbotProps) => {
     void openSession(info)
   }
 
-  /** 从「最近」会话列表分支：复制整个会话为一个新会话并打开。 */
-  const forkSessionFromSidebar = async (info: SessionInfo) => {
-    try {
-      const forked = await api.forkSession(info.id)
-      await refreshSessions()
-      await openSession(forked)
-    } catch (error) {
-      toast(friendlyError(error, "分支失败"))
-    }
-  }
-
   /**
    * 对齐 TUI 的 rewind：只 stage 不 commit（消息从界面隐藏但没真删），下次发送
    * prompt 时服务端自动 commit。这样 /redo 用 clear 能真正恢复被回退的消息。
@@ -2105,7 +2164,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const finishRun = () => {
-    disarmInterrupt()
+    resetEsc()
     setSending(false)
   }
 
@@ -2241,13 +2300,9 @@ export const Chatbot = (props: ChatbotProps) => {
     const controller = new AbortController()
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return
+      // ESC 中断只在对话输入框内处理（见 textarea 的 onKeyDown），
+      // 避免与 modal / 菜单的 ESC 取消叠加。
       const meta = event.metaKey || event.ctrlKey
-      if (event.key === "Escape" && sending()) {
-        if (document.querySelector(".modal-layer, .command-menu, .mention-menu")) return
-        event.preventDefault()
-        requestInterrupt()
-        return
-      }
       if (!meta || event.altKey || event.shiftKey) return
       const key = event.key.toLowerCase()
       if (key === "k") {
@@ -2272,7 +2327,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     window.addEventListener("keydown", onShortcut)
     onCleanup(() => {
-      window.clearTimeout(interruptTimer)
+      window.clearTimeout(escTimer)
       window.removeEventListener("keydown", onShortcut)
     })
     void subscribeEvents(
@@ -2496,6 +2551,7 @@ export const Chatbot = (props: ChatbotProps) => {
         model: modelRef(model, selectedVariant()),
         ...(selectedAgent() ? { agent: selectedAgent()!.id } : {}),
         location: { directory: workspaceChoice.canonical },
+        metadata: { scene: scene() },
       })
       if (
         created.projectID &&
@@ -2956,7 +3012,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setFileRequest(undefined)
     if (workbenchOpen()) writeWorkbenchState({ open: true })
     setSession(null)
-    disarmInterrupt()
+    resetEsc()
     setMessages([])
     setInbox([])
     setPermissions([])
@@ -3257,20 +3313,49 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
-  const openRecentSession = (info: SessionInfo) => {
-    setScene("session")
-    setActivePanel("chat")
-    void openSession(info)
+  /** 最近工作：加载该项目最新的一条会话并按其场景还原；无会话时退回该项目的新对话。 */
+  const openRecentProject = (project: RecentWorkProject): void => {
+    const latest = sessions()
+      .filter((info) => {
+        const directory = sessionDirectory(info)
+        return directory !== undefined && normalizeDir(directory) === normalizeDir(project.canonical)
+      })
+      .sort((left, right) =>
+        (right.time.updated ?? right.time.created ?? 0) - (left.time.updated ?? left.time.created ?? 0),
+      )[0]
+    if (latest === undefined) {
+      selectProject(project)
+      return
+    }
+    const target = sceneOfSession(latest)
+    setScene(target)
+    setActivePanel(target === "app" ? "agents" : "chat")
+    if (target === "video") setVideoSessionID(latest.id)
+    void openSession(latest)
   }
 
-  const renameRecentSession = async (info: SessionInfo, title: string) => {
-    setApiDirectory(info.location?.directory)
+  /** 最近工作的重命名：把显示名写到该目录所有会话的 metadata。 */
+  const renameRecentProject = async (project: RecentWorkProject, name: string): Promise<void> => {
+    const targets = sessions().filter((info) => {
+      const directory = sessionDirectory(info)
+      return directory !== undefined && normalizeDir(directory) === normalizeDir(project.canonical)
+    })
     try {
-      await api.renameSession(info.id, title)
-      setAllSessions((list) =>
-        list.map((item) => (item.id === info.id ? { ...item, title } : item)),
+      await Promise.all(
+        targets.map((info) =>
+          api.updateSessionMetadata(info.id, {
+            ...(info.metadata ?? {}),
+            workLabel: name,
+          }),
+        ),
       )
-      setSession((current) => (current?.id === info.id ? { ...current, title } : current))
+      setAllSessions((list) =>
+        list.map((info) =>
+          targets.some((item) => item.id === info.id)
+            ? { ...info, metadata: { ...(info.metadata ?? {}), workLabel: name } }
+            : info,
+        ),
+      )
     } catch (error) {
       toast(friendlyError(error, "重命名失败"))
       throw error
@@ -3296,6 +3381,34 @@ export const Chatbot = (props: ChatbotProps) => {
       if (session()?.id === info.id) startNewChat()
     } catch (error) {
       toast(friendlyError(error, "移入回收站失败"))
+      throw error
+    }
+  }
+
+  /** 最近工作的移除：给该目录所有会话打隐藏标记；不删物理目录，会话仍可从历史访问。 */
+  const deleteRecentProject = async (project: RecentWorkProject): Promise<void> => {
+    const targets = sessions().filter((info) => {
+      const directory = sessionDirectory(info)
+      return directory !== undefined && normalizeDir(directory) === normalizeDir(project.canonical)
+    })
+    try {
+      await Promise.all(
+        targets.map((info) =>
+          api.updateSessionMetadata(info.id, {
+            ...(info.metadata ?? {}),
+            workHidden: true,
+          }),
+        ),
+      )
+      setAllSessions((list) =>
+        list.map((info) =>
+          targets.some((item) => item.id === info.id)
+            ? { ...info, metadata: { ...(info.metadata ?? {}), workHidden: true } }
+            : info,
+        ),
+      )
+    } catch (error) {
+      toast(friendlyError(error, "移除失败"))
       throw error
     }
   }
@@ -4136,7 +4249,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const stop = async () => {
-    disarmInterrupt()
+    resetEsc()
     const current = session()
     window.clearTimeout(sendTimer)
     if (!current) {
@@ -4154,23 +4267,25 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   /**
-   * 参考 OpenCode TUI：第一次 Esc 只提示，5 秒内再按一次才真正中断。
-   * 避免用户误触直接打断正在输出的回复。
+   * 对齐 OpenCode TUI：第一次 Esc 只 arm 并提示，5 秒内第二次 Esc 才真正中断；
+   * 每次按键都重新 arm 5 秒窗口（不是固定起点），计数 ≥2 触发后归零。
+   * 用 currentStatus 判断让后台运行的会话（sending=false 但仍 working）也能中断。
    */
   const requestInterrupt = (): void => {
-    if (!sending()) return
-    if (interruptArmed()) {
-      disarmInterrupt()
+    if (currentStatus() !== "working") return
+    const next = escCount() + 1
+    setEscCount(next)
+    window.clearTimeout(escTimer)
+    escTimer = window.setTimeout(() => {
+      escTimer = undefined
+      setEscCount(0)
+    }, ESC_INTERRUPT_MS)
+    if (next >= 2) {
+      resetEsc()
       void stop()
       return
     }
-    setInterruptArmed(true)
-    window.clearTimeout(interruptTimer)
-    interruptTimer = window.setTimeout(() => {
-      interruptTimer = undefined
-      setInterruptArmed(false)
-    }, 5000)
-    toast("再按一次 Esc 中断当前回复")
+    toast("再按一次 Esc 中断当前会话")
   }
 
   /**
@@ -4268,11 +4383,12 @@ export const Chatbot = (props: ChatbotProps) => {
               </button>
             </header>
             <Sidebar
+              scene={scene() as SidebarScene}
               projects={sidebarProjects()}
               selectedProjectID={selectedProject()?.id}
-              sessions={sessions()}
-              activeSessionID={session()?.id}
               activePanel={activePanel()}
+              recentProjects={recentWorkProjects()}
+              currentWorkDirectory={currentWorkDirectory()}
               onNewChat={startNewChat}
               onOpenVideo={() => openVideoCenter()}
               onSelectPanel={(panel) => {
@@ -4306,11 +4422,9 @@ export const Chatbot = (props: ChatbotProps) => {
                 setProjectsManagerOpen(true)
                 void refreshProjects()
               }}
-              onOpenRecycleBin={openRecycleBin}
-              onOpenSession={openRecentSession}
-              onRenameSession={renameRecentSession}
-              onDeleteSession={deleteRecentSession}
-              onForkSession={(info) => void forkSessionFromSidebar(info)}
+              onOpenRecentProject={openRecentProject}
+              onRenameRecentProject={renameRecentProject}
+              onDeleteRecentProject={deleteRecentProject}
             />
           </div>
         </aside>
@@ -4701,9 +4815,12 @@ export const Chatbot = (props: ChatbotProps) => {
               </div>
             </Show>
             <textarea
-              ref={composerInput}
+              ref={(el) => {
+                composerInput = el
+                resizeComposerInput()
+              }}
               class="composer__input"
-              rows={3}
+              rows={4}
               value={draft()}
               placeholder={
                 sending()
@@ -4740,7 +4857,10 @@ export const Chatbot = (props: ChatbotProps) => {
               }}
               onKeyDown={(event) => {
                 if (!commandOpen() && !mentionOpen()) {
-                  if (event.key === "Escape" && sending()) {
+                  // 后台运行的会话 sending 为 false，但状态仍是 working；
+                  // 按 working 判断让后台任务也能两次 Esc 中断。asking 时交给
+                  // modal 自己的 Esc 取消处理，避免与权限/表单弹窗叠加。
+                  if (event.key === "Escape" && currentStatus() === "working") {
                     event.preventDefault()
                     event.stopPropagation()
                     requestInterrupt()
@@ -4893,14 +5013,20 @@ export const Chatbot = (props: ChatbotProps) => {
               <span class="grow" />
               <button
                 class="send-button"
-                classList={{ "is-stop": sending() }}
-                disabled={!sending() && draft().trim().length === 0 && attachments().length === 0}
-                onClick={() => (sending() ? void stop() : void sendFromComposer())}
-                aria-label={sending() ? "停止生成" : "发送"}
-                title={sending() ? "停止生成（Esc）" : "发送（Enter）"}
+                classList={{ "is-stop": currentStatus() === "working" }}
+                disabled={
+                  currentStatus() !== "working" &&
+                  draft().trim().length === 0 &&
+                  attachments().length === 0
+                }
+                onClick={() =>
+                  currentStatus() === "working" ? void stop() : void sendFromComposer()
+                }
+                aria-label={currentStatus() === "working" ? "停止生成" : "发送"}
+                title={currentStatus() === "working" ? "停止生成（Esc）" : "发送（Enter）"}
               >
                 <Show
-                  when={!sending()}
+                  when={currentStatus() !== "working"}
                   fallback={<span class="stop-icon" aria-hidden="true" />}
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true">

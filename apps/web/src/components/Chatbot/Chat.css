@@ -1,15 +1,17 @@
 /* chat layer */
 .empty-state {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 0 0 auto;
+  min-height: 100%;
   width: 100%;
   display: flex;
   flex-direction: column;
 }
 .empty-state__content {
   width: 100%;
-  max-width: var(--content);
-  margin: auto;
+  max-width: 100%;
+  /* 只水平居中，不垂直居中：内容超高时从顶部排列并正常滚动，
+     不会被 margin:auto 撑出容器导致底部被输入框遮住 */
+  margin: 0 auto;
 }
 
 .messages {

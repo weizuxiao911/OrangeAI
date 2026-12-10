@@ -461,6 +461,140 @@
   font-size: 0.7812rem;
 }
 
+/* 最近工作：一行一个项目，点击加载该项目最新会话；hover 出重命名/移除操作 */
+.side-recent-project {
+  position: relative;
+  width: 100%;
+  min-height: 2.25rem;
+  border-radius: 0.5rem;
+  color: var(--fg);
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
+}
+
+.side-recent-project:hover,
+.side-recent-project.is-removing {
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
+  color: var(--fg);
+}
+
+.side-recent-project.is-active {
+  background: linear-gradient(145deg, rgba(255, 244, 233, 0.84), rgba(255, 228, 205, 0.5));
+  color: var(--accent-active);
+}
+
+.side-recent-project__main {
+  width: 100%;
+  min-height: 2.25rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.4375rem;
+  padding: 0 0.5rem 0 0.875rem;
+  border-radius: 0.5rem;
+  color: inherit;
+  text-align: left;
+}
+
+.side-recent-project__head {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3125rem;
+}
+.side-recent-project__mark {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.side-recent-project__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.7812rem;
+}
+
+.side-recent-project__time {
+  color: var(--fg-faint);
+  font-size: 0.6562rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  transition: opacity 0.12s ease;
+}
+
+.side-recent-project:hover .side-recent-project__time,
+.side-recent-project.is-removing .side-recent-project__time {
+  opacity: 0;
+}
+
+.side-recent-project__actions {
+  position: absolute;
+  top: 0;
+  right: 0.1875rem;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-left: 1rem;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tone-surface) 0%, transparent) 0,
+    color-mix(in srgb, var(--tone-surface) 50%, transparent) 0.875rem,
+    color-mix(in srgb, var(--tone-surface) 80%, transparent) 100%
+  );
+  -webkit-backdrop-filter: blur(0.625rem) saturate(1.25);
+  backdrop-filter: blur(0.625rem) saturate(1.25);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 1rem);
+  mask-image: linear-gradient(90deg, transparent 0, #000 1rem);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.14s ease, visibility 0.14s ease;
+}
+
+.side-recent-project:hover .side-recent-project__actions,
+.side-recent-project.is-removing .side-recent-project__actions {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.side-recent-project__confirm {
+  height: 1.5rem;
+  padding: 0 0.4375rem;
+  border-radius: 0.375rem;
+  color: var(--tone-danger);
+  background: color-mix(in srgb, var(--tone-danger) 8%, transparent);
+  font-size: 0.6875rem;
+}
+.side-recent-project__confirm:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tone-danger) 14%, transparent);
+}
+.side-recent-project__confirm:disabled {
+  opacity: 0.55;
+}
+
+.side-recent-project__rename {
+  width: calc(100% - 0.5rem);
+  height: 2rem;
+  margin: 0.125rem 0.25rem;
+  padding: 0 0.5rem;
+  border: 0;
+  outline: 0;
+  border-radius: 0.4375rem;
+  background: var(--tone-white);
+  box-shadow: 0 0 0 0.1875rem color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  color: var(--fg);
+  font-size: 0.7812rem;
+}
+
 .side-session-row {
   position: relative;
   margin: 0 0.125rem;
@@ -696,6 +830,7 @@
 
 /* 暗色主题：选中态用深色暖棕渐变，避免浅色高亮在深色背景上突兀 */
 html[data-theme="dark"] .side-project.is-active,
-html[data-theme="dark"] .side-session-row.is-active {
+html[data-theme="dark"] .side-session-row.is-active,
+html[data-theme="dark"] .side-recent-project.is-active {
   background: linear-gradient(145deg, rgba(86, 64, 40, 0.72), rgba(120, 80, 40, 0.42));
 }

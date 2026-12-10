@@ -327,6 +327,11 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ title }),
     }),
+  updateSessionMetadata: (sessionID: string, metadata: Record<string, unknown>) =>
+    request<null>(`/api/session/${encodeURIComponent(sessionID)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ metadata }),
+    }),
   deleteSession: (sessionID: string) =>
     request<null>(`/api/session/${encodeURIComponent(sessionID)}`, { method: "DELETE" }),
   archiveSession: (sessionID: string, archived: boolean) =>

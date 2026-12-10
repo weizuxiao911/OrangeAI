@@ -32,6 +32,8 @@ html {
   --radius-md: 0.75rem;
   --radius-lg: 1.125rem;
   --content: 51.25rem;
+  /* 对话面板（内容区 + 输入框）占可用宽度的比例：常规 75%，工作区模式 90% */
+  --dialog-width: 75%;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "HarmonyOS Sans SC",
     "Noto Sans SC", "Microsoft YaHei", sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;

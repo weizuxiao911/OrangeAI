@@ -195,6 +195,24 @@
   border-color: var(--accent);
   background: radial-gradient(circle, var(--accent) 0 0.225rem, transparent 0.25rem);
 }
+/* 多选：方形勾选框 + ✅，与单选的圆形 radio 区分 */
+.form-option--multi .form-option__mark {
+  border-radius: 0.25rem;
+}
+.form-option--multi.is-selected .form-option__mark {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.form-option--multi.is-selected .form-option__mark::after {
+  content: "";
+  display: block;
+  width: 0.25rem;
+  height: 0.45rem;
+  margin: 0.04rem auto 0;
+  border: solid var(--tone-white);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
 .form-option__body {
   display: flex;
   flex-direction: column;

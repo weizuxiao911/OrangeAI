@@ -176,6 +176,25 @@ const FormRequest = (props: {
     return optionValue(field, value) === "" ? value : ""
   }
 
+  /** 多选里不属于任何预设选项的值，视为用户自定义项。 */
+  const customMultiValue = (field: FormField): string => {
+    if (field.type !== "multiselect") return ""
+    const values = (valueOf(field) as string[] | undefined) ?? []
+    const optionSet = new Set((field.options ?? []).map((option) => option.value))
+    return values.find((value) => !optionSet.has(value)) ?? ""
+  }
+
+  /** 改写自定义项：先剔除所有非预设值，再写入新值（空则只剔除）。 */
+  const setCustomMultiValue = (field: FormField, text: string): void => {
+    if (field.type !== "multiselect") return
+    const optionSet = new Set(field.options.map((option) => option.value))
+    const preset = ((valueOf(field) as string[] | undefined) ?? []).filter((value) =>
+      optionSet.has(value),
+    )
+    if (text.trim().length > 0) preset.push(text)
+    setAnswers(field.key, preset)
+  }
+
   const cancel = async () => {
     setSubmitting(true)
     try {
@@ -342,7 +361,7 @@ const FormRequest = (props: {
                       return (
                         <button
                           type="button"
-                          class="form-option"
+                          class="form-option form-option--multi"
                           classList={{ "is-selected": selected() }}
                           onClick={() => {
                             const current = new Set((valueOf(field) as string[] | undefined) ?? [])
@@ -362,6 +381,16 @@ const FormRequest = (props: {
                       )
                     }}
                   </For>
+                  <Show when={field.type === "multiselect"}>
+                    <textarea
+                      class="text-input text-input--multiline form-option__custom form-option--multi-input"
+                      rows={2}
+                      placeholder="其他答案…"
+                      value={customMultiValue(field)}
+                      onInput={(event) => setCustomMultiValue(field, event.currentTarget.value)}
+                      onKeyDown={(event) => handleFieldKeyDown(event, field)}
+                    />
+                  </Show>
                 </div>
               </Show>
 

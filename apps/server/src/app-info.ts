@@ -22,13 +22,13 @@ const readAppVersion = (): string => {
       // 该布局没有版本文件，试下一个位置。
     }
   }
-  return "000.003.000"
+  return "000.003.001"
 }
 
-/** 规范版本（000.003.000）。 */
+/** 规范版本（000.003.001）。 */
 export const APP_VERSION = readAppVersion()
 
-/** npm 风格显示版本（0.3.0）。 */
+/** npm 风格显示版本（0.3.1）。 */
 export const SERVICE_VERSION = APP_VERSION.split(".")
   .map((part) => String(Number.parseInt(part, 10)))
   .join(".")
@@ -37,7 +37,7 @@ export const SERVICE_VERSION = APP_VERSION.split(".")
  * SDK 包版本，从实际安装的 @opencode/sdk/package.json 动态读取（不写死）。
  * SDK 的 app.version 有两个用途：/api/info 展示，以及推理请求的 User-Agent
  * （`opencode/<channel>/<version>/<name>`）。opencode.ai 免费层校验该 UA 的版本
- * 必须 ≥ 1.18.0，用产品版本 0.3.0 会被 426 拒绝。因此这里用 SDK 版本（2.4.3）。
+ * 必须 ≥ 1.18.0，用产品版本 0.3.1 会被 426 拒绝。因此这里用 SDK 版本（2.4.3）。
  * 路径相对本文件：开发期 src -> server/node_modules；打包期同构。
  */
 const readSdkVersion = (): string => {
