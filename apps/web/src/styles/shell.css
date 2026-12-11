@@ -630,7 +630,7 @@
 }
 
 .toast {
-  position: absolute;
+  position: fixed;
   top: 4.25rem;
   left: 50%;
   z-index: 80;
@@ -638,8 +638,8 @@
   display: flex;
   align-items: center;
   gap: 0.625rem;
-  min-width: min(18.75rem, calc(100% - 3rem));
-  max-width: min(28.75rem, calc(100% - 3rem));
+  min-width: min(18.75rem, 50vw);
+  max-width: 50vw;
   min-height: 2.75rem;
   padding: 0.625rem 0.625rem 0.625rem 1.125rem;
   border-radius: 1rem;
@@ -679,13 +679,21 @@
 .toast__text {
   flex: 1;
   min-width: 0;
-  max-height: min(40vh, 15rem);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  white-space: nowrap;
   line-height: 1.5;
   user-select: text;
+}
+
+.toast__text.is-marquee {
+  display: inline-block;
+  padding-right: 1.5rem;
+  animation: toast-marquee var(--toast-marquee-duration, 6s) ease-in-out infinite alternate;
+}
+
+@keyframes toast-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--toast-marquee-distance, 0)); }
 }
 .toast__copy {
   flex: none;
@@ -775,8 +783,8 @@
   }
   .toast {
     top: 3.875rem;
-    min-width: calc(100% - 1.5rem);
-    max-width: calc(100% - 1.5rem);
+    min-width: min(18.75rem, 50vw);
+    max-width: 50vw;
   }
 }
 

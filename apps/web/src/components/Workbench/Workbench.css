@@ -192,6 +192,34 @@ html[data-theme="dark"] .workbench-panel {
   stroke-linecap: round;
 }
 
+.workbench-panel__theme {
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 0.5rem;
+  color: var(--fg-faint);
+  transition:
+    color 0.14s ease,
+    background 0.14s ease;
+}
+
+.workbench-panel__theme:hover {
+  background: color-mix(in srgb, var(--tone-accent) 10%, transparent);
+  color: var(--accent-active);
+}
+
+.workbench-panel__theme svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .workbench-panel__close:hover {
   background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);

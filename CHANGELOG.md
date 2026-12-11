@@ -3,6 +3,24 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## Unreleased
+
+## 0.3.3（2026-12-11）
+
+本地打包 macOS arm64 安装包（`dist/橙子AI.dmg`）并重装验证通过：磁盘 .app 与运行 server 均为 0.3.3，首页产物 `index-1MIpCn5c.js`，`/health` 200、`/api/vcs/status` 200。未发布到 GitHub Releases（版本单调递增，基于未发布的 0.3.2）。
+
+- 工作区 Markdown/MDX 预览按软换行渲染：真实换行与字面 `\n`（反斜杠 + n）都转成 `<br>`，修复试卷里选项挤在一行；代码块、行内代码里的 `\n` 保持字面显示。此前工作区预览误设 softBreaks=false 吞掉了真实换行。
+- 工作区 HTML 预览改为全量执行 JS：iframe sandbox 放开为 allow-scripts allow-same-origin，CSP 允许内联与外部脚本/样式（Tailwind CDN）、外链字体与 fetch，原型完整渲染并响应交互；兜底垫片在 Storage 原生不可用时提供内存实现，并包住 history.replaceState/pushState——srcdoc 文档无法改 URL，原型每次 render 抛 SecurityError 中断渲染白屏，兜底退写 location.hash。代价：同源后页面可访问宿主 localStorage 与本地 API，仅用于工作区受信任的原型文件。
+- 工作区文件行 hover 操作区常驻下载、复制完整路径、发送给 AI 三个快捷按钮，原有「更多」右键菜单保留。
+- 工作区文件树用 flex space-between 左右布局：文件名靠左、VS Code 风格 git 装饰字母徽章靠右（A 新增绿 / M 修改黄 / D 删除红），复用官方 `vcs.status`，非 git 目录不显示；目录自动聚合其下所有变更文件的状态（优先级 M > A > D），悬停标题标注「目录内变更聚合」。
+- 工作区文件树操作改为系统风格右键菜单：文件行右键在光标处、更多按钮点击在按钮处弹出同一菜单（Portal 渲染到 body，避免被容器裁剪），功能含下载、复制完整路径、复制相对路径、在终端打开、发送给 AI、删除；修复菜单项先关闭导致取不到目标的问题，补齐菜单图标描边样式。
+- 顶栏新建目录/文件/上传按钮统一为圆胖风格、去外框底板，上传图标改为云朵 + 上传箭头；工作区顶栏放大按钮旁新增明暗主题切换按钮（补齐此前缺失的按钮样式，太阳/月亮图标现正常显示）。
+- 上传支持顶栏按钮与整目录拖拽，单文件上限 50MB，上传中显示不可点击的占位行。
+- 预览上限统一为单文件 100MB；文本/代码/Markdown 分块渲染（默认 10 万字符 + 「显示更多」逐块展开），全部显示后才开放编辑，HTML 走沙箱 iframe 全文预览。
+- toast 改为 Portal 渲染到 body、相对视口水平居中，最大宽度 50vw，超宽文本跑马灯显示。
+- 全局禁用图片原生拖拽（`-webkit-user-drag: none`），消除 Windows Chrome/Edge 按住 Ctrl 拖拽图片弹出的系统下载预览浮层。
+- 新增出厂技能 `prototype-design`（原型设计）：产出单文件可交互 HTML 原型（设备外框、页面跳转/状态切换、多版本对比、设计规范、逐页需求文档），自带 template.html 运行时与 proto.py（build / check）。已同时装入出厂模板 `apps/server/resources/.config/opencode/skills/prototype-design/` 与当前运行配置 `~/.OrangeAI/.config/opencode/skills/prototype-design/`；系统已热加载识别，无需重启。实测 `proto.py check` 模板示例通过（2 页面 · 3 状态 · 2 版本 · mp+h5）。
+
 ## 0.3.0（2026-12-09）
 
 目录与运行时结构重构，版本升至 0.3.0，已发布 macOS arm64 安装包（tag `macos-arm64-v0.3.0`）。门禁与启动验收见文末。
@@ -33,6 +51,12 @@
 - 修复自动重命名后顶栏标题不更新：`session.renamed` SSE 事件原先只刷新左侧会话列表，未回写顶栏读取的单会话快照，导致左侧已变、顶栏仍显示旧标题。现按事件的 `sessionID` / `title` 回写当前会话快照（与手动重命名路径一致），保留 `revert` 等字段。
 - 验证：`bun run typecheck` / `test`（14 pass）/ `contract:check`（200 operations）/ `version:check`（000.003.000）全过；Rust `cargo check` 通过；shell `bash -n` 通过；34100 启动 `/health` 正常、`/api/boot` 返回完整字段、插件 RPC `ui-commands/status` 可用；Playwright 真实浏览器验证 DOM 截图渲染正常。本次顶栏修复另跑 `bun run typecheck`（server + webapp）、`test`（14 pass）、`contract:check`（200 operations）、`webapp:build` 全过；当前环境无浏览器工具，顶栏随自动重命名刷新未做真机 UI 验证。
 - 原地重建（2026-12-10）：用当前 dev 工作区状态重新打包 dmg 并覆盖 `v0.3.0` Release asset（`macos-arm64-v0.3.0` / `OrangeAI_0.3.0_aarch64.dmg`，显示名不变），版本号不改；已无备份替换安装到 `/Applications/橙子AI.app`，桌面端 34096 `/health` 正常。包含两项改动：定时任务/应用中心下顶栏 `topbar__workbench-toggle` 可直接切换工作区，不再要求先选项目（同时移除冗余的「以工作区打开配置」按钮及死代码 `openConfigAsWorkbench`）；全局样式 px→rem 改造，根字号按屏宽分档放大（16/18/20px），大屏布局等比伸缩。门禁 typecheck / test（14 pass）/ contract:check（200 operations）全过。
+
+## 0.3.2（2026-12-11）
+
+文档链接交互修复，版本升至 0.3.2，发布 macOS arm64 安装包（tag `macos-arm64-v0.3.2`）。
+
+- Markdown 里的本地文件/目录路径改为点击直接在工作区打开：去掉 hover 浮层按钮及其占位，路径以可点击态呈现，避免撑开文字造成换行错位。
 
 ## 0.3.1（2026-12-11）
 

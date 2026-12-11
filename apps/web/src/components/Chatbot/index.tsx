@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js"
+import { Portal } from "solid-js/web"
 import type {
   CommandInfo,
   FormInfo,
@@ -66,6 +67,9 @@ import {
   writeVideoURL,
   type ConfigSection,
   workbenchFromLocation,
+  workbenchLocationFromURL,
+  workbenchPositionOf,
+  saveWorkbenchPosition,
   writeConfigURL,
   writeSessionURL,
   taskSessionFromLocation,
@@ -604,6 +608,9 @@ export const Chatbot = (props: ChatbotProps) => {
   const [toastText, setToastText] = createSignal("")
   const [toastClosing, setToastClosing] = createSignal(false)
   const [toastCopied, setToastCopied] = createSignal(false)
+  // 文本超宽时启用跑马灯，避免撑破 50vw 的 toast。
+  const [toastMarquee, setToastMarquee] = createSignal(false)
+  let toastTextEl: HTMLSpanElement | undefined
   const [commands, setCommands] = createSignal<readonly CommandInfo[]>([])
   const [allSessions, setAllSessions] = createSignal<readonly SessionInfo[]>([])
   // 归属规则：config / tasks 目录下的会话只在各自入口可见，不进「最近」。
@@ -785,6 +792,30 @@ export const Chatbot = (props: ChatbotProps) => {
 
   // 打开工作区前的侧栏状态；URL 直接带 #workbench 时默认收起侧栏。
   let sidebarBeforeWorkbench = !sidebarMedia.matches
+  // 工作区位置（文件树目录 + 预览文件）按项目与会话持久化。
+  // 组合键 = 项目 id + 会话 id；无会话的新对话用项目下的固定占位键。
+  // Workbench 在 <Show> 卸载后重建，位置只能从 URL hash 恢复，故切换/开合前后
+  // 要把位置写入/读回 localStorage，否则回到同一项目与会话时文件树会停在根目录。
+  const workbenchKeyOf = (projectID: string | undefined, sessionID: string | undefined): string | undefined => {
+    if (!projectID && !sessionID) return undefined
+    return `${projectID ?? "__none__"}::${sessionID ?? "__new__"}`
+  }
+  const currentWorkbenchKey = (): string | undefined =>
+    workbenchKeyOf(selectedProject()?.id, session()?.id)
+  const saveWorkbenchFor = (key: string | undefined): void => {
+    if (!key) return
+    const loc = workbenchLocationFromURL()
+    saveWorkbenchPosition(key, { dir: loc.dir ?? "", file: loc.file ?? "" })
+  }
+  const restoreWorkbenchFor = (key: string | undefined): void => {
+    if (!key) return
+    const position = workbenchPositionOf(key)
+    writeWorkbenchState({
+      open: true,
+      ...(position?.dir ? { dir: position.dir } : {}),
+      ...(position?.file ? { file: position.file } : {}),
+    })
+  }
   /** 依据 URL hash 同步工作区与左侧栏：打开工作区时收起侧栏，关闭时恢复。 */
   const syncWorkbenchFromLocation = (): void => {
     const open = workbenchFromLocation()
@@ -799,6 +830,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
   const toggleWorkbench = (): void => {
     if (workbenchOpen()) {
+      saveWorkbenchFor(currentWorkbenchKey())
       setWorkbenchFullscreen(false)
       setWorkbenchOpen(false)
       writeWorkbenchHash(false)
@@ -817,7 +849,7 @@ export const Chatbot = (props: ChatbotProps) => {
     sidebarBeforeWorkbench = sidebarOpen()
     setSidebarOpen(false)
     setWorkbenchOpen(true)
-    writeWorkbenchHash(true)
+    restoreWorkbenchFor(currentWorkbenchKey())
   }
   const VIDEO_AGENT: AgentChoice = { id: "视频创作", name: "视频创作", mode: "primary" }
 
@@ -847,12 +879,13 @@ export const Chatbot = (props: ChatbotProps) => {
     sidebarBeforeWorkbench = sidebarOpen()
     setSidebarOpen(false)
     setWorkbenchOpen(true)
-    writeWorkbenchHash(true)
+    restoreWorkbenchFor(currentWorkbenchKey())
   }
 
   /** 定时任务用独立页面，不收右侧重复面板。 */
   const closeWorkbench = (): void => {
     if (!workbenchOpen()) return
+    saveWorkbenchFor(currentWorkbenchKey())
     setWorkbenchOpen(false)
     writeWorkbenchHash(false)
     setSidebarOpen(sidebarBeforeWorkbench)
@@ -1064,6 +1097,7 @@ export const Chatbot = (props: ChatbotProps) => {
         setToastText("")
         setToastClosing(false)
         setToastCopied(false)
+        setToastMarquee(false)
       }, 180)
     }, 2400)
   }
@@ -1077,7 +1111,21 @@ export const Chatbot = (props: ChatbotProps) => {
     window.clearTimeout(toastExitTimer)
     setToastClosing(false)
     setToastCopied(false)
+    setToastMarquee(false)
     setToastText(message)
+    // 文本超出 toast 宽度时启用跑马灯；下一帧 DOM 已更新，测量才准确。
+    requestAnimationFrame(() => {
+      const el = toastTextEl
+      if (!el) return
+      const overflow = el.scrollWidth - el.clientWidth
+      if (overflow > 1) {
+        el.style.setProperty("--toast-marquee-distance", `-${overflow + 24}px`)
+        el.style.setProperty("--toast-marquee-duration", `${Math.min(18, Math.max(6, overflow / 40))}s`)
+        setToastMarquee(true)
+      } else {
+        setToastMarquee(false)
+      }
+    })
     scheduleToastDismiss()
   }
 
@@ -1728,6 +1776,9 @@ export const Chatbot = (props: ChatbotProps) => {
 
   const openSession = async (info: SessionInfo, options?: { readonly writeURL?: boolean }) => {
     const previousSessionID = session()?.id
+    const previousWorkbenchKey = currentWorkbenchKey()
+    const switching = previousSessionID !== info.id
+    if (switching) saveWorkbenchFor(previousWorkbenchKey)
     setConfigPanelOpen(false)
     // URL/session switch must not carry a previously open picker into the next chat.
     setMentionOpen(false)
@@ -1761,15 +1812,17 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     stickToBottom = true
     setJumpVisible(false)
-    if (previousSessionID !== info.id) {
+    if (switching) {
       // Workbench state is scoped to the session. An agent-opened directory
-      // must never leak into the next session, otherwise the header shows the
-      // new session while the file list still belongs to the old one.
+      // must never leak into the next session. Clear it, then restore the new
+      // session's persisted position below.
       setWorkbenchDirectory(undefined)
       setFileRequest(undefined)
-      if (workbenchOpen()) writeWorkbenchState({ open: true })
     }
     setSession(info)
+    if (switching && workbenchOpen()) {
+      restoreWorkbenchFor(workbenchKeyOf(selectedProject()?.id, info.id))
+    }
     resetEsc()
     setMessages([])
     void restoreAttachments(info.id)
@@ -5040,7 +5093,8 @@ export const Chatbot = (props: ChatbotProps) => {
         </div>
       </main>
 
-      <Show when={toastText()}>
+      <Portal>
+        <Show when={toastText()}>
         <div
           class="toast"
           classList={{ "is-closing": toastClosing() }}
@@ -5053,7 +5107,11 @@ export const Chatbot = (props: ChatbotProps) => {
           }}
           onPointerLeave={scheduleToastDismiss}
         >
-          <span class="toast__text">{toastText()}</span>
+          <span
+            ref={toastTextEl}
+            class="toast__text"
+            classList={{ "is-marquee": toastMarquee() }}
+          >{toastText()}</span>
           <button
             type="button"
             class="toast__copy"
@@ -5076,7 +5134,8 @@ export const Chatbot = (props: ChatbotProps) => {
             </Show>
           </button>
         </div>
-      </Show>
+        </Show>
+      </Portal>
       </div>
 
       <Show when={workbenchOpen()}>

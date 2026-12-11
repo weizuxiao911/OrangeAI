@@ -1,6 +1,6 @@
 [package]
 name = "OrangeAI-tray"
-version = "0.3.1"
+version = "0.3.3"
 description = "橙子AI桌面托盘壳：菜单栏常驻、拉起并守护本机 bun server、打开工作台"
 edition = "2021"
 rust-version = "1.77"

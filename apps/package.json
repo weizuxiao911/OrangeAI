@@ -1,6 +1,6 @@
 {
   "name": "OrangeAI",
-  "version": "0.3.1",
+  "version": "0.3.3",
   "private": true,
   "type": "module",
   "description": "Embedded OpenCode host and web workbench, organized as Bun workspaces.",

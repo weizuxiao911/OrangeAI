@@ -71,6 +71,53 @@ export const writeWorkbenchHash = (open: boolean): void => {
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${hash}`)
 }
 
+/** Persisted workbench position (file tree directory + previewed file) per working directory. */
+const WORKBENCH_PREF_KEY = "OrangeAI.workbench.v1"
+
+export interface WorkbenchPosition {
+  readonly dir: string
+  readonly file: string
+}
+
+const readWorkbenchPrefs = (): Record<string, WorkbenchPosition> => {
+  try {
+    const raw = localStorage.getItem(WORKBENCH_PREF_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (typeof parsed !== "object" || parsed === null) return {}
+    const out: Record<string, WorkbenchPosition> = {}
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value !== "object" || value === null) continue
+      const record = value as { dir?: unknown; file?: unknown }
+      out[key] = {
+        dir: typeof record.dir === "string" ? record.dir : "",
+        file: typeof record.file === "string" ? record.file : "",
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+/** Read the last persisted workbench position for one working directory. */
+export const workbenchPositionOf = (key: string | undefined): WorkbenchPosition | undefined => {
+  if (!key) return undefined
+  return readWorkbenchPrefs()[key]
+}
+
+/** Persist the workbench position for one working directory. Best-effort. */
+export const saveWorkbenchPosition = (key: string | undefined, position: WorkbenchPosition): void => {
+  if (!key) return
+  try {
+    const prefs = readWorkbenchPrefs()
+    prefs[key] = position
+    localStorage.setItem(WORKBENCH_PREF_KEY, JSON.stringify(prefs))
+  } catch {
+    // Preferences are best-effort.
+  }
+}
+
 export type ConfigSection = "agents" | "skills" | "plugins" | "mcps"
 
 /** App center section encoded in the URL; `/agents` is the default. */

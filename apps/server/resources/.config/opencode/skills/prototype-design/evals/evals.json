@@ -1,0 +1,26 @@
+{
+  "skill_name": "prototype-design",
+  "evals": [
+    {
+      "id": 1,
+      "name": "mp-h5-batch-renew",
+      "prompt": "帮我做一个物联网卡批量续费的原型，端是微信小程序和 H5。流程：首页 → 批量续费（输入终端 SN 或 ICCID，单次最多 500 个，仅支持同省同运营商）→ 校验结果（部分失败要能看到原因）→ 确认订单 → 支付结果。出两个 UI 方案。",
+      "expected_output": "单文件 HTML，devices=[mp,h5]，2 个差异明显的版本，主流程可点通，含校验失败等异常状态，每页需求文档含字段规则与接口建议，check 通过",
+      "files": []
+    },
+    {
+      "id": 2,
+      "name": "web-order-admin",
+      "prompt": "做一个 Web 后台订单管理的原型，只要 Web 端：订单列表（多条件筛选、分页、批量导出）、订单详情、退款审核（通过 / 驳回需填原因）。",
+      "expected_output": "单文件 HTML，devices=[web]，桌面后台布局，列表/详情/审核流程可点通，驳回原因校验以状态表达，文档含接口与分页约定，check 通过",
+      "files": []
+    },
+    {
+      "id": 3,
+      "name": "iterate-add-version",
+      "prompt": "在这个原型上：1) 新增第三个 UI 方案「深空蓝 Bento」（深色科技风、Bento 卡片布局）；2) 新增一个「续费记录」页面（列表 + 空态），从支付成功页和首页都能进入。",
+      "expected_output": "只修改 PROTO-DATA 标记内内容，运行时与模板一致；新版本标记 dark 且全流程有对应模板；新页面有文档和入口；check 通过",
+      "files": ["iteration-1/eval-1-mp-h5-batch-renew/outputs/batch-renew-prototype.html"]
+    }
+  ]
+}

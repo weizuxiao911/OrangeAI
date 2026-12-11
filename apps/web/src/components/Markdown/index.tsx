@@ -71,18 +71,23 @@ const pushText = (nodes: JSX.Element[], text: string, ctx?: LinkContext): void =
   const parts = text.split(CURSOR)
   parts.forEach((part, index) => {
     if (part.length > 0) {
-      // 把纯文本里的本地路径切成可打开的片段。
-      const PATH_TOKEN = /(\/[^\s，。；：、（）"'<>|]+\.(?:md|markdown|txt|json|ya?ml|tsx?|jsx?|py|go|rs|java|sh|css|scss|html?|xml|csv|tsv|pdf|docx?|pptx?|xlsx?|png|jpe?g|gif|svg|webp|mp[34]|wav|zip)\b)|([A-Za-z]:[\\/][^\s，。；：、（）"'<>|]+\.(?:md|markdown|txt|json|tsx?|jsx?|py|pdf|docx?|pptx?|xlsx?|png|jpe?g))=?/gi
-      let last = 0
-      PATH_TOKEN.lastIndex = 0
-      for (const match of part.matchAll(PATH_TOKEN)) {
-        const at = match.index ?? 0
-        if (at > last) nodes.push(part.slice(last, at))
-        const path = match[1] ?? match[2] ?? ""
-        nodes.push(<FileChip path={path} label={path} onOpenFile={ctx?.onOpenFile} />)
-        last = at + match[0].length
-      }
-      if (last < part.length) nodes.push(part.slice(last))
+      // 字面 \n（反斜杠 + n）按换行渲染为 <br>，再对每段做路径 token 化。
+      const lines = part.split(/\\n/)
+      lines.forEach((line, lineIndex) => {
+        if (lineIndex > 0) nodes.push(<br />)
+        if (line.length === 0) return
+        const PATH_TOKEN = /(\/[^\s，。；：、（）"'<>|]+\.(?:md|markdown|txt|json|ya?ml|tsx?|jsx?|py|go|rs|java|sh|css|scss|html?|xml|csv|tsv|pdf|docx?|pptx?|xlsx?|png|jpe?g|gif|svg|webp|mp[34]|wav|zip)\b)|([A-Za-z]:[\\/][^\s，。；：、（）"'<>|]+\.(?:md|markdown|txt|json|tsx?|jsx?|py|pdf|docx?|pptx?|xlsx?|png|jpe?g))=?/gi
+        let last = 0
+        PATH_TOKEN.lastIndex = 0
+        for (const match of line.matchAll(PATH_TOKEN)) {
+          const at = match.index ?? 0
+          if (at > last) nodes.push(line.slice(last, at))
+          const path = match[1] ?? match[2] ?? ""
+          nodes.push(<FileChip path={path} label={path} onOpenFile={ctx?.onOpenFile} />)
+          last = at + match[0].length
+        }
+        if (last < line.length) nodes.push(line.slice(last))
+      })
     }
     if (index < parts.length - 1) {
       nodes.push(<span class="typing-cursor" aria-hidden="true" />)
@@ -287,37 +292,26 @@ const localPathOf = (value: string, ctx?: LinkContext): string | undefined => {
   return undefined
 }
 
-const OpenIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M14 4h6v6M20 4l-9 9" />
-    <path d="M18 14v6H4V6h6" />
-  </svg>
-)
-
-/** 本地文件/目录地址：hover 显示【打开】按钮，点击在工作区打开。 */
+/** 本地文件/目录地址：点击直接在工作中区打开，无 hover 浮层。 */
 const FileChip = (props: {
   readonly path: string
   readonly label: string
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
-}) => (
-  <span class="md-file-chip">
-    <code>{props.label}</code>
-    <button
-      type="button"
-      class="md-file-open"
-      title="在工作区打开"
-      aria-label="在工作区打开"
-      disabled={!props.onOpenFile}
+}) => {
+  const openable = (): boolean => typeof props.onOpenFile === "function"
+  return (
+    <code
+      class="md-file-chip"
+      classList={{ "is-openable": openable() }}
+      title={openable() ? "点击在工作区打开" : undefined}
       onClick={(event) => {
+        if (!openable()) return
         event.stopPropagation()
         props.onOpenFile?.(props.path)
       }}
-    >
-      <OpenIcon />
-      <span>打开</span>
-    </button>
-  </span>
-)
+    >{props.label}</code>
+  )
+}
 
 const linkNode = (label: string, rawTarget: string, ctx?: LinkContext): JSX.Element | null => {
   const target = stripTitle(rawTarget)

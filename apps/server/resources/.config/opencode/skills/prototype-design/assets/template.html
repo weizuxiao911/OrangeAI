@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-runtime="prototype-design@1" class="[color-scheme:dark]">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype</title>
+<script src="https://cdn.tailwindcss.com?plugins=typography"></script>
+<script>
+  tailwind.config = { theme: { extend: { colors: {
+    bg: '#09090b', card: '#101013', pop: '#17171b', acc: '#1c1c21', line: 'rgba(255,255,255,.08)',
+    fg: '#fafafa', mute: '#a1a1aa', brand: { DEFAULT: '#38e062', fg: '#09090b', soft: 'rgba(56,224,98,.12)' },
+  }, letterSpacing: { tight: '-0.03em' } } } };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/motion@11/dist/motion.js"></script>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({ startOnLoad: false, theme: 'base', themeVariables: {
+    darkMode: true, background: '#09090b', fontSize: '13px', primaryColor: '#17171b', primaryTextColor: '#fafafa',
+    primaryBorderColor: '#3f3f46', secondaryColor: '#1c1c21', tertiaryColor: '#101013', lineColor: '#71717a', edgeLabelBackground: '#1c1c21',
+  } });
+  window.mermaid = mermaid;
+  dispatchEvent(new Event('mermaid-ready'));
+</script>
+<style type="text/tailwindcss">
+  .btn-icon { @apply size-9 grid place-items-center rounded-xl text-mute hover:text-fg hover:bg-acc disabled:opacity-30 disabled:hover:bg-transparent transition-colors; }
+  .btn-icon svg { @apply size-[18px]; }
+  .btn { @apply flex items-center gap-1.5 h-9 px-3 rounded-xl text-[13px] text-mute ring-1 ring-line bg-card hover:text-fg hover:bg-acc whitespace-nowrap transition-colors; }
+  .btn svg { @apply size-4; }
+  .btn[aria-pressed="true"] { @apply bg-brand text-brand-fg ring-brand font-medium; }
+  .badge { @apply inline-flex items-center px-1.5 h-5 rounded-md text-[11px] leading-none bg-white/[.05] ring-1 ring-line text-mute whitespace-nowrap; }
+  .seg { @apply relative inline-flex gap-1 p-1 rounded-xl bg-card ring-1 ring-line; }
+  .seg-pill { @apply absolute left-0 rounded-lg bg-brand shadow-[0_4px_14px_-4px_rgba(56,224,98,.55)] pointer-events-none; }
+  .seg button { @apply relative z-10 flex items-center gap-1.5 h-8 px-3 rounded-lg text-[13px] text-mute hover:text-fg whitespace-nowrap transition-colors duration-200; }
+  .seg button svg { @apply size-4; }
+  .seg button[aria-pressed="true"] { @apply text-brand-fg font-medium; }
+  .navitem { @apply w-full flex items-center gap-2 h-9 px-3 rounded-xl text-[13px] text-mute hover:bg-acc hover:text-fg transition-colors; }
+  .navitem .idx { @apply font-mono text-[11px] text-zinc-600 w-5; }
+  .navitem.on { @apply bg-brand text-brand-fg font-medium shadow-[0_4px_14px_-4px_rgba(56,224,98,.5)]; }
+  .navitem.on .idx { @apply text-brand-fg/60; }
+  .navitem.on .badge { @apply bg-black/10 ring-black/10 text-brand-fg/80; }
+  .vchip { @apply flex items-center gap-2 h-8 pl-1.5 pr-1.5 rounded-xl text-[13px] text-mute ring-1 ring-line bg-card hover:text-fg hover:bg-acc whitespace-nowrap transition-colors; }
+  .vchip.on { @apply ring-brand/60 bg-brand-soft text-fg; }
+  .vchip.on .badge { @apply text-brand ring-brand/30 bg-brand/10; }
+  .md { @apply prose prose-invert prose-sm max-w-none prose-headings:text-fg prose-headings:tracking-tight prose-p:text-zinc-300 prose-li:text-zinc-300 prose-strong:text-fg prose-a:text-brand prose-a:no-underline hover:prose-a:underline prose-code:text-brand prose-code:before:content-none prose-code:after:content-none prose-code:bg-brand/10 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:font-normal prose-table:text-[13px] prose-th:text-zinc-200 prose-hr:border-line prose-td:border-line prose-tr:border-line prose-thead:border-zinc-700; }
+  .md table { @apply block overflow-x-auto; }
+  .md th, .md td { @apply min-w-[5.5em] align-top; }
+  aside.side { @apply shrink-0 overflow-hidden border-line bg-card transition-[width] duration-300 ease-out; }
+  aside.side.collapsed { @apply !w-0 !border-0; }
+  #main { --mx: 50%; --my: 38%; background-color: theme(colors.bg); background-image: radial-gradient(rgba(255,255,255,.075) 1px, transparent 1.5px); background-size: 20px 20px; }
+  #main::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+    background-image: radial-gradient(rgba(56,224,98,.55) 1.2px, transparent 1.7px); background-size: 20px 20px;
+    -webkit-mask-image: radial-gradient(260px circle at var(--mx) var(--my), #000 0%, transparent 72%); mask-image: radial-gradient(260px circle at var(--mx) var(--my), #000 0%, transparent 72%); }
+  #main > * { position: relative; z-index: 1; }
+</style>
+<style>
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.1) padding-box; border: 3px solid transparent; border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background-color: rgba(56,224,98,.55); }
+  @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.12) transparent; } }
+  /* 设备外壳：尺寸为逻辑像素 */
+  .shell { position: relative; padding: 4px; background: linear-gradient(145deg,#62666f 0%,#2b2e35 16%,#17191d 48%,#2a2d33 84%,#666a73 100%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 0 3px 1px rgba(0,0,0,.7), 0 0 0 1px rgba(0,0,0,.55), 0 60px 120px -30px rgba(0,0,0,.9), 0 30px 90px -40px rgba(56,224,98,.12); }
+  .bezel { position: relative; background: #000; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+  .screen { position: relative; overflow: hidden; isolation: isolate; background: #fff; color: #0b0b0c; }
+  .key { position: absolute; width: 4px; border-radius: 2px; background: linear-gradient(90deg,#1b1d22,#555a63 50%,#1b1d22); }
+  .key.l { left: -3px; } .key.r { right: -3px; }
+  .key.h { height: 4px; background: linear-gradient(180deg,#1b1d22,#555a63 50%,#1b1d22); }
+  .phone { border-radius: 70px; } .phone .bezel { padding: 11px; border-radius: 66px; } .phone .screen { border-radius: 55px; }
+  .pad { border-radius: 44px; } .pad .bezel { padding: 20px; border-radius: 40px; } .pad .screen { border-radius: 20px; }
+  .cam { position: absolute; top: 7px; left: 50%; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: radial-gradient(circle at 35% 35%,#3a4a72 0 1px,#0d1220 2px,#050608 70%); }
+  .view { position: absolute; left: 0; width: 100%; border: 0; display: block; background: #fff; }
+  .static-frame iframe { pointer-events: none; }
+  .sb { position: absolute; top: 0; left: 0; right: 0; height: 54px; display: flex; justify-content: space-between; z-index: 10; pointer-events: none; color: #0b0b0c; font-family: -apple-system,"PingFang SC",sans-serif; }
+  .sb > span { width: 133.5px; display: flex; align-items: center; justify-content: center; gap: 6px; padding-top: 4px; }
+  .sb-l { font-size: 17px; font-weight: 600; padding-left: 6px; }
+  .sb .g5 { font-size: 14.5px; font-weight: 600; }
+  .sb-pad { height: 24px; padding: 0 22px; font-size: 13px; font-weight: 500; align-items: center; }
+  .sb-pad > span { width: auto; padding: 0; }
+  .island { position: absolute; top: 11px; left: 50%; width: 126px; height: 37px; margin-left: -63px; border-radius: 20px; background: #000; z-index: 12; }
+  .capsule { position: absolute; top: 60px; right: 7px; width: 87px; height: 32px; z-index: 10; display: flex; align-items: center; border-radius: 16px; background: rgba(255,255,255,.62); border: .5px solid rgba(0,0,0,.1); color: #000; }
+  .capsule > span { flex: 1; display: grid; place-items: center; }
+  .capsule i { width: .5px; height: 19px; background: rgba(0,0,0,.14); }
+  .sb-light .sb { color: #fff; } .sb-light .home { background: #fff; }
+  .sb-light .capsule { background: rgba(0,0,0,.3); border-color: rgba(255,255,255,.2); color: #fff; } .sb-light .capsule i { background: rgba(255,255,255,.25); }
+  .home { position: absolute; bottom: 8px; left: 50%; height: 5px; border-radius: 3px; background: #111; z-index: 10; transform: translateX(-50%); pointer-events: none; }
+  .browser { position: absolute; top: 0; left: 0; right: 0; height: 98px; z-index: 9; padding-top: 54px; display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; justify-items: center; background: #f7f7f8; border-bottom: .5px solid rgba(0,0,0,.12); color: #000; font-family: -apple-system,"PingFang SC",sans-serif; }
+  .browser b { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .mac { overflow: hidden; background: #fff; isolation: isolate; }
+  .titlebar { height: 52px; padding: 0 18px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; background: linear-gradient(180deg,#f8f9fb,#eceef3); border-bottom: 1px solid rgba(0,0,0,.09); color: #6b6f78; }
+  .lights { display: flex; gap: 8px; } .lights span { width: 12px; height: 12px; border-radius: 50%; }
+  .lights span:nth-child(1) { background: #ff5f57; } .lights span:nth-child(2) { background: #febc2e; } .lights span:nth-child(3) { background: #28c840; }
+  .addr { width: 560px; height: 32px; border-radius: 9px; background: rgba(0,0,0,.055); display: flex; align-items: center; justify-content: center; gap: 6px; font: 13px -apple-system,sans-serif; color: #3c4049; }
+  .mac-body { position: relative; }
+  .macbook { filter: drop-shadow(0 60px 60px rgba(0,0,0,.55)); }
+  .lid { padding: 2.5px; border-radius: 22px 22px 14px 14px; background: linear-gradient(160deg,#4a4d54 0%,#232429 14%,#121316 50%,#232429 86%,#4a4d54 100%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), 0 0 0 1px rgba(0,0,0,.6), 0 0 140px -30px rgba(56,224,98,.12); }
+  .lid-bezel { position: relative; padding: 16px 13px 18px; border-radius: 19.5px 19.5px 11.5px 11.5px; background: #050506; }
+  .lid-bezel .cam { top: 5px; }
+  .mac-screen { border-radius: 10px 10px 4px 4px; }
+</style>
+</head>
+<body class="h-screen overflow-hidden bg-bg text-zinc-300 antialiased [font-family:-apple-system,BlinkMacSystemFont,'PingFang_SC',sans-serif]">
+<div class="h-full grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)]">
+  <header class="flex items-center gap-3 px-3 h-16 border-b border-line bg-card">
+    <button id="tgl-left" class="btn-icon" title="展开 / 收起导航"><i data-lucide="panel-left"></i></button>
+    <div class="min-w-0 pl-1">
+      <div class="flex items-center gap-2"><h1 id="title" class="text-fg font-semibold tracking-tight truncate"></h1><span id="count" class="badge font-mono"></span></div>
+      <p id="subtitle" class="text-xs text-zinc-500 truncate"></p>
+    </div>
+    <label class="ml-auto relative hidden lg:block">
+      <i data-lucide="search" class="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"></i>
+      <input id="search" placeholder="搜索页面名称 / ID" class="w-72 h-9 pl-9 pr-3 rounded-xl bg-bg ring-1 ring-line text-sm text-fg placeholder:text-zinc-600 outline-none focus:ring-brand/70 transition-shadow">
+    </label>
+    <nav id="modes" class="seg ml-auto lg:ml-0" data-seg="modes"></nav>
+    <button id="global" data-doc="global" class="btn" aria-pressed="false" title="全局说明"><i data-lucide="book-open"></i><span class="hidden xl:inline">全局说明</span></button>
+    <button id="tgl-right" class="btn-icon" title="展开 / 收起需求面板"><i data-lucide="panel-right"></i></button>
+  </header>
+  <div class="flex items-center gap-2 px-3 h-12 border-b border-line bg-card overflow-x-auto">
+    <span class="flex items-center gap-1.5 text-xs text-zinc-500 shrink-0 px-1"><i data-lucide="palette" class="size-4"></i>UI 版本</span>
+    <div id="versions" class="flex gap-2"></div>
+  </div>
+  <div class="min-h-0 flex">
+    <aside id="left" class="side w-64 border-r"><div id="nav" class="w-64 h-full overflow-y-auto p-3 space-y-1"></div></aside>
+    <main id="main" class="flex-1 min-w-0 relative overflow-hidden"></main>
+    <aside id="right" class="side w-[400px] border-l"><div id="doc" class="w-[400px] h-full overflow-y-auto"></div></aside>
+  </div>
+</div>
+
+<!-- PROTO-DATA:BEGIN -->
+<script type="application/json" id="proto-config">
+{
+  "title": "示例 · 会员积分",
+  "subtitle": "小程序 + H5 · 运行时自带示例，请整体替换此数据块",
+  "devices": ["mp", "h5"],
+  "entry": "home",
+  "versions": [
+    { "id": "v1", "name": "清爽轻量", "tag": "方案一", "colors": { "primary": "#2563eb", "primary-soft": "#dbeafe", "surface": "#f5f7fb", "ink": "#0f172a" } },
+    { "id": "v2", "name": "暖橙活力", "tag": "方案二", "colors": { "primary": "#f97316", "primary-soft": "#ffedd5", "surface": "#fff7ed", "ink": "#1c1917" } }
+  ],
+  "groups": [
+    { "id": "main", "name": "积分", "pages": [
+      { "id": "home", "name": "积分首页" },
+      { "id": "redeem", "name": "兑换确认", "states": [ { "id": "confirm", "name": "待确认" }, { "id": "success", "name": "兑换成功" } ] }
+    ] }
+  ]
+}
+</script>
+
+<template data-screen="home">
+  <div class="min-h-screen bg-surface text-ink">
+    <div class="h-11 flex items-center px-4 pr-[calc(var(--cap)+8px)] font-semibold text-[17px] [.device-h5_&]:hidden">我的积分</div>
+    <div class="mx-4 mt-2 rounded-2xl bg-primary text-white p-5">
+      <p class="text-sm opacity-80">可用积分</p>
+      <p class="text-4xl font-bold mt-1">2,680</p>
+    </div>
+    <div class="mx-4 mt-4 rounded-2xl bg-white p-4 flex items-center gap-3">
+      <div class="size-12 rounded-xl bg-primary-soft grid place-items-center text-primary"><i data-lucide="gift"></i></div>
+      <div class="flex-1"><p class="font-medium">10 元话费券</p><p class="text-xs text-slate-500">1,000 积分</p></div>
+      <button data-goto="redeem" class="h-8 px-4 rounded-full bg-primary text-white text-sm">兑换</button>
+    </div>
+  </div>
+</template>
+
+<template data-screen="home" data-version="v2">
+  <div class="min-h-screen bg-surface text-ink">
+    <div class="h-11 flex items-center px-4 pr-[calc(var(--cap)+8px)] font-semibold text-[17px] [.device-h5_&]:hidden">我的积分</div>
+    <div class="mx-4 mt-2 rounded-3xl bg-gradient-to-br from-primary to-amber-400 text-white p-6 text-center">
+      <p class="text-sm opacity-90">可用积分</p>
+      <p class="text-5xl font-black mt-1">2,680</p>
+    </div>
+    <div class="grid grid-cols-2 gap-3 mx-4 mt-4">
+      <button data-goto="redeem" class="rounded-2xl bg-white p-4 text-left"><i data-lucide="gift" class="text-primary"></i><p class="font-medium mt-2">10 元话费券</p><p class="text-xs text-slate-500">1,000 积分</p></button>
+      <button data-toast="该商品已售罄" class="rounded-2xl bg-white p-4 text-left opacity-50"><i data-lucide="coffee"></i><p class="font-medium mt-2">咖啡券</p><p class="text-xs text-slate-500">已售罄</p></button>
+    </div>
+  </div>
+</template>
+
+<template data-screen="redeem" data-state="confirm">
+  <div class="min-h-screen bg-surface text-ink">
+    <div class="h-11 flex items-center gap-2 px-4"><button data-back><i data-lucide="chevron-left"></i></button><span class="font-semibold">兑换确认</span></div>
+    <div class="m-4 rounded-2xl bg-white p-5 space-y-2 text-sm">
+      <div class="flex justify-between"><span class="text-slate-500">商品</span><span>10 元话费券</span></div>
+      <div class="flex justify-between"><span class="text-slate-500">消耗积分</span><span class="text-primary font-semibold">1,000</span></div>
+    </div>
+    <div class="fixed inset-x-0 bottom-0 p-4 pb-[calc(var(--sab)+16px)] bg-white">
+      <button data-state="success" class="w-full h-12 rounded-full bg-primary text-white font-medium">确认兑换</button>
+    </div>
+  </div>
+</template>
+
+<template data-screen="redeem" data-state="success">
+  <div class="min-h-screen bg-surface text-ink flex flex-col items-center pt-24 px-6 text-center">
+    <div class="size-16 rounded-full bg-primary-soft text-primary grid place-items-center"><i data-lucide="check" class="size-8"></i></div>
+    <p class="text-xl font-semibold mt-4">兑换成功</p>
+    <p class="text-sm text-slate-500 mt-1">券已放入「我的卡券」，有效期 30 天</p>
+    <button data-goto="home" class="mt-8 h-11 px-8 rounded-full ring-1 ring-primary text-primary">返回首页</button>
+  </div>
+</template>
+
+<script type="text/markdown" data-doc="global">
+  ## 业务规则总览
+  - 积分 1:1 抵扣，兑换后不可退回。
+
+  ## 主流程
+  ```mermaid
+  flowchart LR
+    A[积分首页] -->|点击兑换| B[兑换确认]
+    B -->|确认| C[兑换成功]
+    C -->|返回| A
+  ```
+
+  ## 全局交互约定
+  | 场景 | 表现 |
+  | --- | --- |
+  | 操作反馈 | 居中 toast，1.5s 消失 |
+</script>
+
+<script type="text/markdown" data-doc="spec:v1">
+  ## 风格关键词
+  清爽、留白、蓝色主色。圆角 16px，卡片白底无描边。
+</script>
+
+<script type="text/markdown" data-doc="spec:v2">
+  ## 风格关键词
+  活力、暖色渐变、大字号数字。圆角 24px。
+</script>
+
+<script type="text/markdown" data-doc="page:home">
+  ## 页面目标
+  展示可用积分，引导兑换。
+
+  ## 入口与跳转
+  - 点击「兑换」→ [兑换确认](#goto:redeem)
+</script>
+
+<script type="text/markdown" data-doc="page:redeem">
+  ## 页面目标
+  二次确认兑换信息。
+
+  ## 状态与交互
+  | 状态 | 触发 | 表现 |
+  | --- | --- | --- |
+  | 待确认 | 进入页面 | 展示商品与消耗积分 |
+  | 兑换成功 | 点击「确认兑换」且接口成功 | 成功页，可[返回首页](#goto:home) |
+
+  ## 接口与数据
+  `POST /api/points/redeem` `{ goodsId }` → `{ couponId, expireAt }`
+</script>
+<!-- PROTO-DATA:END -->
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const CFG = JSON.parse($('#proto-config').textContent);
+const PAGES = CFG.groups.flatMap(g => g.pages.map(p => ({ ...p, group: g })));
+const page = id => PAGES.find(p => p.id === id);
+const ver = id => CFG.versions.find(v => v.id === id) || CFG.versions[0];
+const states = p => p?.states?.length ? p.states : [{ id: 'default', name: '默认' }];
+
+/* ---------- 设备：safe = [顶部留白, 底部留白, 小程序胶囊右侧留白] ---------- */
+const ICON = {
+  signal: `<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect y="7.5" width="3" height="4.5" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" width="3" height="12" rx="1"/></svg>`,
+  wifi: `<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.1-1.2A10.3 10.3 0 0 0 8 .6 10.3 10.3 0 0 0 .9 3.4L2 4.6a8.6 8.6 0 0 1 6-2.4Zm0 3.3c1.4 0 2.7.5 3.7 1.4l1.1-1.2A7 7 0 0 0 8 3.9a7 7 0 0 0-4.8 1.8l1.1 1.2c1-.9 2.3-1.4 3.7-1.4Zm0 3.3c.6 0 1.1.2 1.5.5L8 11 6.5 9.3c.4-.3.9-.5 1.5-.5Z"/></svg>`,
+  battery: (l = .8) => `<svg width="27" height="13" viewBox="0 0 27 13" fill="currentColor"><rect x=".5" y=".5" width="23" height="12" rx="3.8" fill="none" stroke="currentColor" stroke-opacity=".38"/><rect x="2" y="2" width="${(20 * l).toFixed(1)}" height="9" rx="2.4"/><path d="M25 4.4v4.2c.8-.3 1.4-1.1 1.4-2.1s-.6-1.8-1.4-2.1Z" fill-opacity=".45"/></svg>`,
+  chevL: `<svg width="11" height="18" viewBox="0 0 11 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2 2 9l7 7"/></svg>`,
+  close: `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l10 10M14 4 4 14"/></svg>`,
+  more: `<svg width="22" height="6" viewBox="0 0 22 6" fill="currentColor"><circle cx="3" cy="3" r="2.2"/><circle cx="11" cy="3" r="2.8"/><circle cx="19" cy="3" r="2.2"/></svg>`,
+  target: `<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="10" r="3.4" fill="currentColor"/></svg>`,
+  lock: `<svg width="10" height="12" viewBox="0 0 10 12" fill="currentColor"><path d="M2.5 5V3.6a2.5 2.5 0 0 1 5 0V5h.6c.5 0 .9.4.9.9v5.2c0 .5-.4.9-.9.9H1.9a.9.9 0 0 1-.9-.9V5.9c0-.5.4-.9.9-.9h.6Zm1.2 0h2.6V3.6a1.3 1.3 0 0 0-2.6 0V5Z"/></svg>`,
+};
+const StatusBar = wide => wide
+  ? `<div class="sb sb-pad"><span><b>9:41</b>&nbsp;12月11日 周五</span><span>${ICON.wifi}<span>100%</span>${ICON.battery(1)}</span></div>`
+  : `<div class="sb"><span class="sb-l">9:41</span><span>${ICON.signal}<span class="g5">5G</span>${ICON.battery()}</span></div>`;
+const Frame = (top, height) => `<iframe class="view" title="预览" style="top:${top}px;height:${height}px"></iframe>`;
+const Home = w => `<div class="home" style="width:${w}px"></div>`;
+const Phone = (d, inner) => `<div class="shell phone"><i class="key l" style="top:128px;height:30px"></i><i class="key l" style="top:190px;height:62px"></i><i class="key l" style="top:266px;height:62px"></i><i class="key r" style="top:220px;height:98px"></i>
+  <div class="bezel"><div class="screen" style="width:${d.w}px;height:${d.h}px">${inner}</div></div></div>`;
+const DEV = {
+  web: { tab: 'Web', label: 'MacBook Pro 14″ · Safari', w: 1512, h: 930, top: 0, safe: [0, 0, 0],
+    shell: (d, t) => `<div class="macbook"><div class="lid"><div class="lid-bezel"><i class="cam"></i><div class="screen mac-screen" style="width:${d.w}px">
+      <div class="mac"><div class="titlebar"><div class="lights"><span></span><span></span><span></span></div><div class="addr">${ICON.lock}<span>${esc(t)}</span></div><div></div></div>
+      <div class="mac-body" style="height:${d.h}px">${Frame(0, d.h)}</div></div></div></div></div></div>` },
+  mp: { tab: '小程序', label: 'iPhone 15 Pro · 微信小程序', w: 393, h: 852, top: 0, safe: [54, 34, 100],
+    shell: d => Phone(d, Frame(0, d.h) + StatusBar() + `<div class="island"></div><div class="capsule"><span>${ICON.more}</span><i></i><span>${ICON.target}</span></div>` + Home(134)) },
+  h5: { tab: 'H5', label: 'iPhone 15 Pro · 微信内 H5', w: 393, h: 852, top: 98, safe: [0, 34, 0],
+    shell: (d, t) => Phone(d, Frame(d.top, d.h - d.top) + `<div class="browser">${d.back ? `<button data-action="back" style="display:flex;gap:16px;align-items:center" title="返回">${ICON.chevL}${ICON.close}</button>` : `<span>${ICON.close}</span>`}<b>${esc(t)}</b><span>${ICON.more}</span></div>` + StatusBar() + `<div class="island"></div>` + Home(134)) },
+  pad: { tab: '平板', label: 'iPad Air 11″', w: 820, h: 1180, top: 0, safe: [24, 20, 0],
+    shell: d => `<div class="shell pad"><i class="key h" style="top:-3px;right:80px;width:64px"></i><i class="key r" style="top:110px;height:54px"></i>
+      <div class="bezel"><i class="cam"></i><div class="screen" style="width:${d.w}px;height:${d.h}px">${Frame(0, d.h) + StatusBar(true) + Home(300)}</div></div></div>` },
+};
+const DEVKEYS = (CFG.devices || []).filter(k => DEV[k]);
+if (!DEVKEYS.length) DEVKEYS.push('mp');
+
+/* ---------- 页面文档（iframe srcdoc） ---------- */
+const BRIDGE = `(() => {
+  const post = m => parent.postMessage(Object.assign({ proto: 1 }, m), '*');
+  const toast = t => { const el = document.createElement('div'); el.textContent = t;
+    el.style.cssText = 'position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);max-width:72%;padding:10px 16px;border-radius:10px;background:rgba(0,0,0,.78);color:#fff;font-size:14px;line-height:1.5;text-align:center;z-index:9999;transition:opacity .3s';
+    document.body.appendChild(el); setTimeout(() => el.style.opacity = 0, 1200); setTimeout(() => el.remove(), 1500); };
+  window.proto = { toast, go: (page, state) => post({ goto: page, state }), state: s => post({ state: s }), back: () => post({ back: 1 }) };
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-goto],[data-state],[data-back],[data-toast]'); if (!el) return;
+    e.preventDefault(); const d = el.dataset, back = 'back' in d;
+    if (d.toast) toast(d.toast);
+    if (d.goto || d.state || back) setTimeout(() => post({ goto: d.goto, state: d.state, back }), d.toast ? 700 : 0);
+  });
+  window.lucide && lucide.createIcons();
+  const fillSafeArea = () => {
+    const clear = c => !c || c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
+    const el = document.body.firstElementChild, bg = el && getComputedStyle(el).backgroundColor;
+    if (clear(getComputedStyle(document.body).backgroundColor) && !clear(bg)) document.documentElement.style.background = bg;
+  };
+  addEventListener('load', () => { fillSafeArea(); setTimeout(fillSafeArea, 300); });
+})();`;
+
+function findScreen(p, s, v, d) {
+  const T = $$('template[data-screen]').filter(t => t.dataset.screen === p && (t.dataset.state || states(page(p))[0].id) === s);
+  const base = CFG.versions[0].id;
+  for (const vv of [v, '', base]) for (const dd of [d, '']) {
+    const t = T.find(t => (t.dataset.version || '') === vv && (t.dataset.device || '') === dd);
+    if (t) return { t, fallback: vv && vv !== v ? ver(vv) : null };
+  }
+  return null;
+}
+
+function screenDoc(p, s, v, d) {
+  const f = findScreen(p, s, v, d), [sat, sab, cap] = DEV[d].safe;
+  const heads = $$('template[data-head]').filter(t => !t.dataset.version || t.dataset.version === v).map(t => t.innerHTML).join('\n');
+  const body = f ? f.t.innerHTML
+    : `<div style="height:100vh;display:grid;place-items:center;color:#94a3b8;font:14px sans-serif;text-align:center">未绘制<br>${esc(p)} / ${esc(s)} / ${esc(v)}</div>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(page(p)?.name)}</title>
+<script src="https://cdn.tailwindcss.com"><\/script>
+<script>tailwind.config = { theme: { extend: { colors: ${JSON.stringify(ver(v).colors || {})} } } }<\/script>
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"><\/script>
+<style>:root{--sat:${sat}px;--sab:${sab}px;--cap:${cap}px}*{-webkit-tap-highlight-color:transparent}html,body{margin:0;min-height:100%;scrollbar-width:none}::-webkit-scrollbar{display:none}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;${f && 'bleed' in f.t.dataset ? '' : 'padding-top:var(--sat);padding-bottom:var(--sab);'}box-sizing:border-box}
+[data-goto],[data-state],[data-back],[data-toast]{cursor:pointer}</style>
+${heads}</head><body class="device-${d}">${body}<script>${BRIDGE}<\/script></body></html>`;
+}
+
+/* ---------- 挂载设备 ---------- */
+function mount(box, d, p, srcdoc, scale, lazy, v = S.v) {
+  box.innerHTML = `<div class="relative"><div class="absolute left-0 top-0 origin-top-left ${ver(v).dark ? 'sb-light' : ''}">${DEV[d].shell({ ...DEV[d], back: !lazy && box.id === 'stage' && hist.length > 0 }, page(p)?.name || '')}</div></div>`;
+  const fit = box.firstElementChild, dv = fit.firstElementChild, frame = $('iframe', dv);
+  const W = dv.offsetWidth, H = dv.offsetHeight;
+  const apply = () => { const s = Math.max(.05, scale(W, H)); dv.style.transform = `scale(${s})`; fit.style.width = `${W * s}px`; fit.style.height = `${H * s}px`; return s; };
+  const load = () => { frame.style.visibility = 'hidden'; frame.addEventListener('load', () => afterPaint(() => frame.style.visibility = ''), { once: true }); frame.srcdoc = srcdoc(); };
+  fits.push(apply);
+  if (!lazy) load();
+  else new IntersectionObserver((es, io) => es.some(e => e.isIntersecting) && (io.disconnect(), load()), { rootMargin: '400px' }).observe(box);
+  return { frame, apply, s: apply() };
+}
+
+const afterPaint = fn => requestAnimationFrame(() => requestAnimationFrame(fn));
+/* 新内容在隐藏的 iframe 里加载并完成样式后再替换，避免切换时闪白和无样式抖动 */
+function swapFrame(m, html) {
+  const nf = m.frame.cloneNode();
+  nf.style.visibility = 'hidden';
+  m.frame.parentElement.lastElementChild.after(nf);
+  m.frame = nf;
+  nf.addEventListener('load', () => afterPaint(() => {
+    if (m.frame !== nf) return;
+    nf.style.visibility = '';
+    $$('iframe', nf.parentElement).forEach(f => f !== nf && f.remove());
+  }), { once: true });
+  nf.srcdoc = html;
+}
+
+/* ---------- 状态 ---------- */
+const S = { m: 'live', v: CFG.versions[0].id, p: CFG.entry || PAGES[0].id, s: '', d: DEVKEYS[0], doc: '', q: '' };
+const hp = new URLSearchParams(location.hash.slice(1));
+for (const k of ['m', 'v', 'p', 's', 'd', 'doc']) if (hp.get(k)) S[k] = hp.get(k);
+if (!page(S.p)) S.p = PAGES[0].id;
+if (!states(page(S.p)).some(x => x.id === S.s)) S.s = states(page(S.p))[0].id;
+if (!DEVKEYS.includes(S.d)) S.d = DEVKEYS[0];
+S.v = ver(S.v).id;
+const hist = [];
+const collapsedGroups = new Set();
+let live = null, fits = [];
+
+function go(p, s, push = true) {
+  if (!page(p)) return console.warn('[proto] 不存在的页面', p);
+  if (push && (p !== S.p || s !== S.s)) hist.push([S.p, S.s]);
+  S.p = p; S.s = states(page(p)).some(x => x.id === s) ? s : states(page(p))[0].id; S.doc = '';
+  if (S.m !== 'compare') S.m = 'live';
+  render();
+}
+const back = () => hist.length && go(...hist.pop(), false);
+
+/* ---------- Markdown ---------- */
+const dedent = s => { const L = s.replace(/^\s*\n/, '').replace(/\s+$/, '').split('\n'); const n = Math.min(...L.filter(l => l.trim()).map(l => l.match(/^\s*/)[0].length)); return L.map(l => l.slice(n)).join('\n'); };
+const docText = key => $(`script[type="text/markdown"][data-doc="${key}"]`)?.textContent;
+function renderMd(root = document) {
+  $$('[data-md]', root).forEach(el => {
+    const t = docText(el.dataset.md);
+    if (el.dataset.done) return;
+    el.dataset.done = 1;
+    el.innerHTML = t ? marked.parse(dedent(t)) : `<p class="text-zinc-500">暂无文档：<code>data-doc="${esc(el.dataset.md)}"</code></p>`;
+    $$('code.language-mermaid', el).forEach(c => { const div = document.createElement('div'); div.className = 'mermaid not-prose my-4'; div.textContent = c.textContent; c.parentElement.replaceWith(div); });
+  });
+  runMermaid();
+}
+const runMermaid = () => window.mermaid?.run({ nodes: $$('.mermaid:not([data-processed])') }).catch(console.warn);
+addEventListener('mermaid-ready', runMermaid);
+
+/* ---------- 渲染 ---------- */
+const MODES = [['live', '真机交互', 'smartphone'], ['board', '全量画板', 'layout-grid'], ['compare', '多版对比', 'columns-3'], ['spec', '设计规范', 'palette']];
+const main = $('#main');
+const swatch = c => typeof c === 'string' ? c : c?.DEFAULT || c?.[500] || '#888';
+const flatColors = (o, pre = '') => Object.entries(o || {}).flatMap(([k, c]) => typeof c === 'object' ? flatColors(c, `${pre}${k}-`) : [[`${pre}${k}`.replace(/-DEFAULT$/, ''), c]]);
+
+function render() {
+  history.replaceState(null, '', '#' + new URLSearchParams(Object.fromEntries(['m', 'v', 'p', 's', 'd', 'doc'].filter(k => S[k]).map(k => [k, S[k]]))));
+  document.title = CFG.title || 'Prototype';
+  $('#title').textContent = CFG.title || 'Prototype';
+  $('#subtitle').textContent = CFG.subtitle || '';
+  $('#count').textContent = `${PAGES.length} Screens × ${CFG.versions.length}`;
+  $('#modes').innerHTML = MODES.map(([k, n, i]) => `<button data-mode="${k}" aria-pressed="${!S.doc && S.m === k}"><i data-lucide="${i}"></i><span class="hidden xl:inline">${n}</span></button>`).join('');
+  $('#versions').innerHTML = CFG.versions.map((v, i) => `<button data-ver="${v.id}" class="vchip ${v.id === S.v ? 'on' : ''}">
+    <span class="size-5 rounded-lg ring-1 ring-white/15" style="background:${swatch(v.colors?.primary)}"></span>${esc(v.name)}
+    ${v.tag ? `<span class="badge">${esc(v.tag)}</span>` : ''}<span class="text-[11px] text-zinc-500 w-4 text-center">${i + 1}</span></button>`).join('');
+  renderNav();
+  const mode = S.doc === 'global' ? 'global' : S.m;
+  const sig = { global: 'global', live: `live|${S.d}|${S.p}|${S.d === 'h5' && hist.length > 0}`, board: `board|${S.d}|${S.v}`, compare: `compare|${S.d}|${S.p}|${S.s}`, spec: `spec|${S.v}` }[mode] || '';
+  if (sig !== main.dataset.sig) {
+    main.dataset.sig = sig; live = null; fits = [];
+    ({ global: renderGlobal, live: renderLive, board: renderBoard, compare: renderCompare, spec: renderSpec }[mode] || renderLive)();
+    enter('#main > *');
+  } else if (mode === 'live' && live) patchLive();
+  renderDoc();
+  renderMd();
+  $('#global').setAttribute('aria-pressed', S.doc === 'global');
+  lucide.createIcons();
+  syncPills();
+}
+
+function patchLive() {
+  $$('[data-seg=state] button', main).forEach(b => b.setAttribute('aria-pressed', b.dataset.state === S.s));
+  $('[data-action=back]', main).disabled = !hist.length;
+  $('#stage .origin-top-left').classList.toggle('sb-light', !!ver(S.v).dark);
+  swapFrame(live, screenDoc(S.p, S.s, S.v, S.d));
+}
+
+/* ---------- 动效（Motion CDN 不可用时直接跳过） ---------- */
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const enter = sel => window.Motion && !reduce && Motion.animate(sel, { opacity: [0, 1] }, { duration: .2, ease: 'easeOut' });
+const pillAt = new Map();
+function syncPills() {
+  $$('.seg[data-seg]').forEach(seg => {
+    const on = $('button[aria-pressed="true"]', seg);
+    const pill = $('.seg-pill', seg) || seg.insertAdjacentElement('afterbegin', Object.assign(document.createElement('span'), { className: 'seg-pill' }));
+    if (!on) return pill.style.opacity = 0;
+    const to = { x: on.offsetLeft, w: on.offsetWidth }, from = pillAt.get(seg.dataset.seg) || to;
+    Object.assign(pill.style, { opacity: 1, top: `${on.offsetTop}px`, height: `${on.offsetHeight}px` });
+    pillAt.set(seg.dataset.seg, to);
+    if (window.Motion && !reduce && (from.x !== to.x || from.w !== to.w))
+      Motion.animate(pill, { x: [from.x, to.x], width: [from.w, to.w] }, { type: 'spring', stiffness: 520, damping: 40 });
+    else Object.assign(pill.style, { transform: `translateX(${to.x}px)`, width: `${to.w}px` });
+  });
+}
+
+function renderNav() {
+  const q = S.q.trim().toLowerCase();
+  let i = 0;
+  $('#nav').innerHTML = CFG.groups.map(g => {
+      const items = g.pages.map(p => {
+        const idx = String(++i).padStart(2, '0'), n = states(p).length;
+        if (q && !`${p.name} ${p.id}`.toLowerCase().includes(q)) return '';
+        return `<button data-page="${p.id}" class="navitem ${!S.doc && S.p === p.id ? 'on' : ''}"><span class="idx">${idx}</span><span class="flex-1 truncate text-left">${esc(p.name)}</span>${n > 1 ? `<span class="badge">${n} 态</span>` : ''}</button>`;
+      }).join('');
+      if (!items) return '';
+      return `<details data-group="${g.id}" ${q || !collapsedGroups.has(g.id) ? 'open' : ''} class="group/g">
+        <summary class="flex items-center gap-2 h-9 px-2 cursor-pointer list-none text-[13px] text-zinc-300 select-none">
+          <i data-lucide="chevron-right" class="size-4 text-zinc-500 transition group-open/g:rotate-90"></i><span class="flex-1">${esc(g.name)}</span><span class="badge">${g.pages.length}</span>
+        </summary><div class="space-y-0.5 pb-2">${items}</div></details>`;
+    }).join('');
+  lucide.createIcons({ root: $('#nav') });
+}
+
+function stateSeg() {
+  return `<span class="text-xs text-zinc-500">页面状态</span><div class="seg" data-seg="state">${states(page(S.p)).map(s => `<button data-state="${s.id}" aria-pressed="${s.id === S.s}">${esc(s.name)}</button>`).join('')}</div>`;
+}
+
+function renderLive() {
+  main.innerHTML = `<div class="h-full flex flex-col">
+    <div class="flex items-center gap-3 px-5 pt-4 flex-wrap">
+      <button data-action="back" class="btn-icon" ${hist.length ? '' : 'disabled'} title="返回上一页"><i data-lucide="arrow-left"></i></button>
+      ${stateSeg()}
+      ${DEVKEYS.length > 1 ? `<div class="seg ml-auto" data-seg="device">${DEVKEYS.map(k => `<button data-device="${k}" aria-pressed="${k === S.d}">${DEV[k].tab}</button>`).join('')}</div>` : ''}
+    </div>
+    <div id="stage" class="flex-1 min-h-0 grid place-items-center overflow-hidden"></div>
+    <div class="flex justify-end px-5 pb-3"><span id="chip" class="badge h-6 px-2.5 font-mono"></span></div>
+  </div>`;
+  const stage = $('#stage'), dk = S.d;
+  const m = mount(stage, dk, S.p, () => screenDoc(S.p, S.s, S.v, dk), (W, H) => Math.min(1, (stage.clientWidth - 48) / W, (stage.clientHeight - 32) / H));
+  live = m;
+  const chip = s => $('#chip').innerHTML = `${DEV[dk].label} · ${DEV[dk].w} × ${DEV[dk].h - DEV[dk].top} · ${Math.round(s * 100)}%`;
+  chip(m.s);
+  m.refit = () => chip(m.apply());
+}
+const ro = new ResizeObserver(() => { fits.forEach(f => f()); live?.refit?.(); syncPills(); });
+ro.observe(main); ro.observe($('header'));
+let raf = 0;
+main.addEventListener('pointermove', e => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => {
+  const r = main.getBoundingClientRect(); main.style.setProperty('--mx', `${e.clientX - r.left}px`); main.style.setProperty('--my', `${e.clientY - r.top}px`); }); });
+
+function renderBoard() {
+  const width = { web: 460, pad: 280, mp: 220, h5: 220 }[S.d];
+  main.innerHTML = `<div class="h-full overflow-y-auto p-6 space-y-10">${CFG.groups.map(g => `<section>
+    <h2 class="text-fg font-semibold mb-4 flex items-center gap-2">${esc(g.name)}<span class="badge">${g.pages.length}</span></h2>
+    <div class="flex flex-wrap gap-6">${g.pages.flatMap(p => states(p).map(s => `<button data-card="${p.id}" data-st="${s.id}" class="group text-left">
+      <div class="static-frame rounded-2xl transition group-hover:ring-2 ring-brand ring-offset-4 ring-offset-bg" data-p="${p.id}" data-s="${s.id}"></div>
+      <div class="mt-3 text-sm text-zinc-200">${esc(p.name)} ${states(p).length > 1 ? `<span class="badge ml-1">${esc(s.name)}</span>` : ''}</div>
+      <div class="font-mono text-[11px] text-zinc-500">${p.id}${states(p).length > 1 ? ` / ${s.id}` : ''}</div></button>`)).join('')}</div></section>`).join('')}</div>`;
+  $$('[data-p]', main).forEach(b => mount(b, S.d, b.dataset.p, () => screenDoc(b.dataset.p, b.dataset.s, S.v, S.d), W => width / W, true));
+}
+
+function renderCompare() {
+  main.innerHTML = `<div class="h-full flex flex-col">
+    <div class="flex items-center gap-3 px-5 pt-4 flex-wrap"><span class="text-fg font-medium">${esc(page(S.p).name)}</span>${stateSeg()}
+      ${DEVKEYS.length > 1 ? `<div class="seg ml-auto" data-seg="device">${DEVKEYS.map(k => `<button data-device="${k}" aria-pressed="${k === S.d}">${DEV[k].tab}</button>`).join('')}</div>` : ''}</div>
+    <div id="cmp" class="flex-1 min-h-0 overflow-auto"><div class="flex gap-10 p-6 w-max">${CFG.versions.map(v => {
+      const f = findScreen(S.p, S.s, v.id, S.d);
+      return `<div><button data-ver-live="${v.id}" class="flex items-center gap-2 mb-3 text-sm text-zinc-200 hover:text-brand">
+        <span class="size-3 rounded-full" style="background:${swatch(v.colors?.primary)}"></span>${esc(v.tag || '')} · ${esc(v.name)}
+        ${f?.fallback ? `<span class="badge text-amber-300">沿用 ${esc(f.fallback.tag || f.fallback.name)}</span>` : ''}</button>
+        <div class="static-frame" data-cv="${v.id}"></div></div>`;
+    }).join('')}</div></div></div>`;
+  const cmp = $('#cmp'), cols = Math.min(2, CFG.versions.length);
+  $$('[data-cv]', main).forEach(b => mount(b, S.d, S.p, () => screenDoc(S.p, S.s, b.dataset.cv, S.d), (W, H) => Math.min(1, (cmp.clientHeight - 110) / H, (cmp.clientWidth - 88) / cols / W), false, b.dataset.cv));
+}
+
+function renderSpec() {
+  const v = ver(S.v);
+  main.innerHTML = `<div class="h-full overflow-y-auto"><div class="max-w-4xl mx-auto p-8">
+    <p class="text-xs text-zinc-500">${esc(v.tag || '')}</p><h2 class="text-2xl text-fg font-semibold">${esc(v.name)} · 设计规范</h2>
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 my-6">${flatColors(v.colors).map(([k, c]) => `<div class="rounded-xl overflow-hidden ring-1 ring-white/10 bg-white/[.03]">
+      <div class="h-16" style="background:${c}"></div><div class="p-2.5"><div class="text-sm text-fg">${esc(k)}</div><div class="font-mono text-[11px] text-zinc-500">${esc(c)}</div></div></div>`).join('')}</div>
+    <div class="md" data-md="spec:${v.id}"></div></div></div>`;
+}
+
+function renderGlobal() {
+  main.innerHTML = `<div class="h-full overflow-y-auto"><div class="max-w-4xl mx-auto p-8"><h2 class="text-2xl text-fg font-semibold mb-6">全局说明</h2><div class="md" data-md="global"></div></div></div>`;
+}
+
+function renderDoc() {
+  const p = page(S.p), f = findScreen(S.p, S.s, S.v, S.d), doc = $('#doc'), sig = `${p.id}|${f?.fallback?.id || ''}`;
+  if (doc.dataset.sig === sig) return;
+  const samePage = doc.dataset.sig?.startsWith(`${p.id}|`);
+  doc.dataset.sig = sig;
+  if (!samePage) { doc.scrollTop = 0; afterPaint(() => enter('#doc > *')); }
+  doc.innerHTML = `<div class="p-5 border-b border-line sticky top-0 bg-card/90 backdrop-blur z-10">
+      <div class="flex items-center justify-between"><span class="font-mono text-xs text-zinc-500">${p.id}</span><span class="badge">${esc(p.group.name)}</span></div>
+      <h2 class="text-xl text-fg font-semibold mt-1">${esc(p.name)}</h2>
+      ${p.desc ? `<p class="text-sm text-zinc-400 mt-1">${esc(p.desc)}</p>` : ''}
+      ${f?.fallback ? `<p class="text-xs text-amber-300 mt-2">当前版本未单独绘制此页，沿用「${esc(f.fallback.tag || f.fallback.name)}」</p>` : ''}
+    </div><div class="p-5 md" data-md="page:${p.id}"></div>`;
+}
+
+/* ---------- 事件 ---------- */
+const panel = (id, open) => { $(`#${id}`).classList.toggle('collapsed', !open); localStorage.setItem(`proto.${id}`, open ? '1' : '0'); setTimeout(() => live?.refit?.(), 220); };
+['left', 'right'].forEach(id => panel(id, localStorage.getItem(`proto.${id}`) !== '0'));
+
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#goto:"]');
+  if (a) { e.preventDefault(); const [p, s] = a.getAttribute('href').slice(6).split('/'); return go(p, s); }
+  const t = e.target.closest('button'); if (!t) return;
+  const d = t.dataset;
+  if (t.id === 'tgl-left') panel('left', $('#left').classList.contains('collapsed'));
+  else if (t.id === 'tgl-right') panel('right', $('#right').classList.contains('collapsed'));
+  else if (d.mode) { S.m = d.mode; S.doc = ''; render(); }
+  else if (d.ver) { S.v = d.ver; render(); }
+  else if (d.verLive) { S.v = d.verLive; S.m = 'live'; render(); }
+  else if (d.page) { if (S.m !== 'compare') S.m = 'live'; go(d.page); }
+  else if (d.card) { S.m = 'live'; go(d.card, d.st); }
+  else if (d.doc) { S.doc = S.doc === d.doc ? '' : d.doc; render(); }
+  else if (d.state) go(S.p, d.state);
+  else if (d.device) { S.d = d.device; render(); }
+  else if (d.action === 'back') back();
+});
+$('#nav').addEventListener('toggle', e => { const g = e.target.dataset?.group; if (g && !S.q) e.target.open ? collapsedGroups.delete(g) : collapsedGroups.add(g); }, true);
+$('#search').addEventListener('input', e => { S.q = e.target.value; renderNav(); });
+$('#search').addEventListener('keydown', e => { if (e.key === 'Enter') $('#nav [data-page]')?.click(); });
+addEventListener('message', e => {
+  const m = e.data;
+  if (!m?.proto || !live || e.source !== live.frame.contentWindow) return;
+  if (m.back) back();
+  else if (m.goto) go(m.goto, m.state);
+  else if (m.state) go(S.p, m.state);
+});
+
+render();
+</script>
+</body>
+</html>

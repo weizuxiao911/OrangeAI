@@ -154,6 +154,14 @@ export interface FileSystemStatInfo {
   readonly modified: number
 }
 
+/** `GET /api/vcs/status` 的单文件变更标记。 */
+export interface VcsFileStatus {
+  readonly file: string
+  readonly additions: number
+  readonly deletions: number
+  readonly status: "added" | "deleted" | "modified"
+}
+
 export interface ShellRun {
   readonly id: string
   readonly status: "running" | "exited" | "failed"
@@ -213,6 +221,11 @@ export const api = {
     ),
   statFile: (path: string) =>
     dataOf<FileSystemStatInfo>(`/api/fs/stat?path=${encodeURIComponent(path)}`),
+  /** 工作目录的未提交变更；非 git 目录返回空数组。 */
+  vcsStatus: (directory: string) =>
+    request<{ location: { directory?: string }; data: VcsFileStatus[] }>(
+      `/api/vcs/status?${new URLSearchParams({ "location[directory]": directory }).toString()}`,
+    ),
   createDirectory: (path: string) =>
     request<null>(`/api/fs/mkdir?path=${encodeURIComponent(path)}`, { method: "POST" }),
   movePath: (from: string, to: string) =>

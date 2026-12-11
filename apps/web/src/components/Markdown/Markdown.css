@@ -235,47 +235,15 @@
   font-size: 0.8125rem;
 }
 
-/* 本地文件/目录 chip：hover 才显示【打开】，不占布局。 */
-.md-file-chip {
-  position: relative;
-  display: inline;
-}
-.md-file-chip > code {
+/* 本地文件/目录：点击直接在工作区打开，无 hover 浮层、不占额外布局。 */
+.md-file-chip.is-openable {
   cursor: pointer;
-}
-.md-file-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.1875rem;
-  height: 1.25rem;
-  margin-left: 0.25rem;
-  padding: 0 0.375rem;
-  vertical-align: middle;
-  border-radius: 0.375rem;
-  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
   color: var(--accent-active);
-  font-size: 0.6562rem;
-  white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 140ms ease;
+  border-radius: 0.25rem;
+  transition: background 140ms ease;
 }
-.md-file-chip:hover .md-file-open,
-.md-file-chip:focus-within .md-file-open {
-  opacity: 1;
-  pointer-events: auto;
-}
-.md-file-open:disabled {
-  opacity: 0 !important;
-}
-.md-file-open svg {
-  width: 0.75rem;
-  height: 0.75rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.md-file-chip.is-openable:hover {
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
 }
 
 /* 链接卡片 */

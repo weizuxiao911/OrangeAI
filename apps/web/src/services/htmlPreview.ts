@@ -1,11 +1,11 @@
 /**
- * Build a sandboxed preview document for a workspace HTML file.
+ * Build a preview document for a workspace HTML file.
  *
- * The preview runs inside an iframe with an opaque origin and a restrictive
- * CSP: inline scripts/styles may run, but the document cannot call the local
- * API, open frames, submit forms or read cookies/storage. Relative assets are
- * rewritten to the official file-read operation so image/CSS references keep
- * working without adding a server endpoint.
+ * The preview iframe runs with `allow-scripts allow-same-origin` and a CSP that
+ * permits inline/external scripts and styles, so prototypes execute their full
+ * JavaScript (Tailwind CDN, history API, localStorage, fetch). Relative assets
+ * are rewritten to the official file-read operation so local image/CSS/script
+ * references keep working without adding a server endpoint.
  */
 const REMOTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?)/i
 
@@ -137,13 +137,58 @@ const CSP = [
   "default-src 'none'",
   "img-src http: https: data: blob:",
   "media-src http: https: data: blob:",
-  "style-src 'unsafe-inline'",
-  "script-src 'unsafe-inline'",
-  "font-src data:",
-  "connect-src 'none'",
+  // 全量执行：允许内联与外部样式/脚本（如 Tailwind CDN）、外链字体与脚本内 fetch。
+  "style-src 'unsafe-inline' http: https: data:",
+  "script-src 'unsafe-inline' http: https: data:",
+  "font-src data: http: https:",
+  "connect-src http: https: data: blob:",
   "frame-src 'none'",
   "form-action 'none'",
 ].join("; ")
+
+/**
+ * 预览兜底垫片：
+ * 1) 仅当浏览器拒绝访问 localStorage/sessionStorage（opaque origin 抛
+ *    SecurityError）时才安装内存版实现；同源下原生可用时自动跳过。
+ * 2) 包住 history.replaceState/pushState：srcdoc 文档无法改 URL，原型每次
+ *    render 调用会抛 SecurityError 中断渲染导致白屏，兜底退写 location.hash。
+ */
+const STORAGE_SHIM = `<script>(function(){
+  function memoryStorage(){
+    var data={};
+    return {
+      get length(){return Object.keys(data).length},
+      key:function(i){return Object.keys(data)[i]||null},
+      getItem:function(k){return Object.prototype.hasOwnProperty.call(data,k)?String(data[k]):null},
+      setItem:function(k,v){data[k]=String(v)},
+      removeItem:function(k){delete data[k]},
+      clear:function(){data={}}
+    };
+  }
+  function install(name){
+    try { window[name]; return; } catch(e) {}
+    var store=memoryStorage();
+    try { Object.defineProperty(window,name,{value:store,configurable:true}); } catch(e) {}
+  }
+  install('localStorage');
+  install('sessionStorage');
+  // srcdoc 文档无法用 replaceState 改 URL，原型每次 render 调用会抛 SecurityError
+  // 中断渲染导致白屏。兜底：原生调用失败时退写 location.hash，再失败则静默。
+  ['replaceState','pushState'].forEach(function(fn){
+    var native = history[fn];
+    if (typeof native !== 'function') return;
+    try {
+      history[fn] = function(state, title, url){
+        try { return native.call(history, state, title, url); }
+        catch(e){
+          try { if (typeof url === 'string' && url.indexOf('#') >= 0) location.hash = url.slice(url.indexOf('#')); }
+          catch(_) {}
+          return undefined;
+        }
+      };
+    } catch(e) {}
+  });
+})();<\/script>`
 
 export const buildHtmlPreview = async (
   source: string,
@@ -159,6 +204,8 @@ export const buildHtmlPreview = async (
   meta.setAttribute("http-equiv", "Content-Security-Policy")
   meta.setAttribute("content", CSP)
   head.prepend(meta)
+  // 兜底垫片紧随 CSP 之后、先于页面脚本注入；同源下自动跳过。
+  meta.insertAdjacentHTML("afterend", STORAGE_SHIM)
 
   rewriteAttributes(doc, base, directory)
   await inlineLocalAssets(doc, base, directory)

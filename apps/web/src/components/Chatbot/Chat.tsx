@@ -11,64 +11,17 @@ import {
   type Accessor,
   type JSX,
 } from "solid-js"
-import { render } from "solid-js/web"
 import type { SessionMessageAssistant, SessionMessageAssistantTool, SessionMessageInfo, SessionMessageShell } from "@opencode/client"
 import { Markdown } from "../Markdown"
+import { openPreview } from "../PreviewModal"
 import { DiffView, type DiffFileInfo } from "./Diff"
 import "./Chat.css"
 
-interface ImagePreview {
-  readonly src: string
-  readonly name: string
-}
-
-/** Open an image in a modal lightbox. data: URLs cannot be top-level navigations,
- * so a modal (not target=_blank) is the only reliable preview. */
+/** Open an image in the shared preview modal. data: URLs cannot be top-level
+ * navigations, so a modal (not target=_blank) is the only reliable preview. */
 export const openImagePreview = (src: string, name: string): void => {
-  const host = document.createElement("div")
-  document.body.appendChild(host)
-  let dispose: (() => void) | undefined
-  const onKey = (event: KeyboardEvent): void => {
-    if (event.key === "Escape") close()
-  }
-  const close = (): void => {
-    dispose?.()
-    host.remove()
-    document.removeEventListener("keydown", onKey)
-  }
-  document.addEventListener("keydown", onKey)
-  dispose = render(() => <ImageLightbox preview={{ src, name }} onClose={close} />, host)
+  openPreview({ kind: "image", src, name })
 }
-
-const ImageLightbox = (props: {
-  readonly preview: ImagePreview
-  readonly onClose: () => void
-}) => (
-  <div
-    class="modal-layer image-lightbox"
-    role="dialog"
-    aria-modal="true"
-    aria-label={props.preview.name}
-    onClick={(event) => {
-      if (event.target === event.currentTarget) props.onClose()
-    }}
-  >
-    <div class="image-lightbox__panel">
-      <div class="image-lightbox__head">
-        <strong>{props.preview.name}</strong>
-        <button
-          type="button"
-          class="image-lightbox__close"
-          aria-label="关闭预览"
-          onClick={props.onClose}
-        >
-          ×
-        </button>
-      </div>
-      <img class="image-lightbox__img" src={props.preview.src} alt={props.preview.name} />
-    </div>
-  </div>
-)
 
 export interface ChatProps {
   readonly messages: readonly SessionMessageInfo[]
@@ -1022,7 +975,7 @@ const MessageFileImage = (props: {
           title="点击预览大图"
           onClick={() => props.onOpenImage?.(url(), props.name)}
         >
-          <img src={url()} alt={props.name} onError={() => setFailed(true)} />
+          <img src={url()} alt={props.name} draggable={false} onError={() => setFailed(true)} />
           <span class="message__image-tag">{props.label}</span>
         </button>
       </Show>

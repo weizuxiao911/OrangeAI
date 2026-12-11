@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
-import { api } from "../../services/api"
+import { Portal } from "solid-js/web"
+import { api, type VcsFileStatus } from "../../services/api"
 import { Markdown, type MarkdownRendererProps } from "../Markdown"
 import { MermaidBlock } from "./MermaidBlock"
 import { buildHtmlPreview } from "../../services/htmlPreview"
@@ -12,6 +13,23 @@ import "./FileWorkbench.css"
 interface FileEntry {
   readonly path: string
   readonly type: string
+}
+
+interface MenuState {
+  readonly entry: FileEntry
+  /** 视口坐标，菜单左上角对齐于此。 */
+  readonly x: number
+  readonly y: number
+}
+
+type UploadPhase = "uploading" | "done" | "error"
+
+interface UploadTask {
+  readonly path: string
+  readonly name: string
+  readonly size: number
+  readonly phase: UploadPhase
+  readonly error?: string | undefined
 }
 
 export interface FileRequest {
@@ -125,19 +143,18 @@ const parentOf = (path: string): string => {
 /** 纯前端目录打包的保护阈值，超过时提示用户先压缩。 */
 const DOWNLOAD_MAX_FILES = 500
 const DOWNLOAD_MAX_BYTES = 200 * 1024 * 1024
+/** 单文件上传上限，超过时前端拒绝，避免大文件卡住渲染与内存。 */
+const UPLOAD_MAX_BYTES = 50 * 1024 * 1024
 /**
- * Preview guards: reading a multi-hundred-MB file into a Blob, an ArrayBuffer
- * or a string freezes the renderer. Oversized text is fetched with a Range
- * request and made read-only so a truncated preview can never overwrite the
- * original on save.
+ * Preview cap: a single file up to 100MB is previewable. Text is read in full
+ * but rendered in a growing window (see RENDER_CHUNK_CHARS), so a large body
+ * never floods the DOM in one frame; editing stays off until all is shown.
  */
-const TEXT_PREVIEW_BYTES = 512 * 1024
-const TEXT_PREVIEW_CHARS = 120_000
-const DOCX_MAX_BYTES = 32 * 1024 * 1024
-const PPTX_MAX_BYTES = 64 * 1024 * 1024
-const SPREADSHEET_MAX_BYTES = 32 * 1024 * 1024
-const MEDIA_MAX_BYTES = 256 * 1024 * 1024
-const ARCHIVE_MAX_BYTES = 64 * 1024 * 1024
+const PREVIEW_MAX_BYTES = 100 * 1024 * 1024
+/** Characters revealed per "显示更多" step for text/markdown/code files. */
+const RENDER_CHUNK_CHARS = 100_000
+/** Above this, spreadsheet parsing is skipped and the text view is shown. */
+const CSV_PARSE_CHARS = 100_000
 const ARCHIVE_MAX_ENTRIES = 5000
 const HEX_PREVIEW_BYTES = 4096
 const LIST_WIDTH_KEY = "OrangeAI.file-workbench.list-width"
@@ -370,20 +387,20 @@ const FileTypeIcon = (props: { readonly kind: FileKind }) => (
   </svg>
 )
 
-/** 工具栏专用：简洁描边文件夹 + 号，风格对齐侧栏 icon（NewChatIcon/CapabilityIcon）。 */
+/** 工具栏专用：圆胖风格文件夹 + 号，与新建文件、上传同一套视觉。 */
 const NewFolderIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M4 18.5V8a2 2 0 0 1 2-2h3.3a2 2 0 0 1 1.5.7l1.1 1.3a2 2 0 0 0 1.5.7H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" />
-    <path d="M12 11v6M9 14h6" />
+    <path d="M4 9.5A3 3 0 0 1 7 6.5h3.1a2.5 2.5 0 0 1 1.8.75l1 1.1a2 2 0 0 0 1.5.65H17a3 3 0 0 1 3 3v5.5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3Z" />
+    <path d="M12 12v5M9.5 14.5h5" />
   </svg>
 )
 
-/** 工具栏专用：简洁描边文件 + 号，风格对齐侧栏 icon。 */
+/** 工具栏专用：圆胖风格文件页 + 号，与新建文件夹、上传同一套视觉。 */
 const NewFileIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M6 3.5h7l4.5 4.5v12.5H6Z" />
-    <path d="M13 3.5v4.5h4.5" />
-    <path d="M12 11v6M9 14h6" />
+    <path d="M7 3.5h6.6a2 2 0 0 1 1.4.6l3.4 3.4a2 2 0 0 1 .6 1.4V18a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 4.5 18V6A2.5 2.5 0 0 1 7 3.5Z" />
+    <path d="M13.5 3.7V7a1 1 0 0 0 1 1h3.3" />
+    <path d="M12 12v5M9.5 14.5h5" />
   </svg>
 )
 
@@ -432,6 +449,35 @@ const TrashIcon = () => (
   </svg>
 )
 
+const UploadIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7 18h10a3.5 3.5 0 0 0 .4-7A5.5 5.5 0 0 0 6.7 10.2 3.9 3.9 0 0 0 7 18Z" />
+    <path d="M12 15V9" />
+    <path d="m9.5 11.5 2.5-2.5 2.5 2.5" />
+  </svg>
+)
+
+const MoreIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="5" cy="12" r="1.4" />
+    <circle cx="12" cy="12" r="1.4" />
+    <circle cx="19" cy="12" r="1.4" />
+  </svg>
+)
+
+/** VS Code 风格 git 装饰字母：A 新增 / M 修改 / D 删除。 */
+const VCS_LETTER: Readonly<Record<VcsFileStatus["status"], string>> = {
+  added: "A",
+  modified: "M",
+  deleted: "D",
+}
+
+const VcsStatusIcon = (props: { readonly status: VcsFileStatus["status"] }) => (
+  <span class="file-workbench__vcs-icon" data-status={props.status} aria-hidden="true">
+    {VCS_LETTER[props.status]}
+  </span>
+)
+
 const toSpreadsheetData = (workbook: import("xlsx").WorkBook): SpreadsheetData => {
   if (!cachedXLSX) throw new Error("xlsx 尚未加载")
   const XLSX = cachedXLSX
@@ -463,6 +509,8 @@ let cachedXLSX: typeof import("xlsx") | undefined
 export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [path, setPath] = createSignal("")
   const [entries, setEntries] = createSignal<readonly FileEntry[]>([])
+  // 当前目录下的 git 变更状态：相对路径 -> 标记；非 git 目录为空映射。
+  const [vcsStatus, setVcsStatus] = createSignal<Readonly<Record<string, VcsFileStatus>>>({})
 
   const filteredEntries = createMemo(() => {
     const needle = (props.filter ?? "").trim().toLowerCase()
@@ -479,6 +527,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [kind, setKind] = createSignal<PreviewKind>("text")
   const [mode, setMode] = createSignal<Mode>("read")
   const [preview, setPreview] = createSignal("")
+  // 文本渲染窗口：完整文本存 preview，DOM 只渲染前 renderLimit 个字符，避免大文件卡死。
+  const [renderLimit, setRenderLimit] = createSignal(RENDER_CHUNK_CHARS)
   const [draft, setDraft] = createSignal("")
   const [htmlDoc, setHtmlDoc] = createSignal("")
   const [highlighted, setHighlighted] = createSignal("")
@@ -492,6 +542,11 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   // 删除走 modal 二次确认：点删除先记录目标，在 modal 里确认才真正删。
   const [deleting, setDeleting] = createSignal<FileEntry | null>(null)
   const [deleteBusy, setDeleteBusy] = createSignal(false)
+  // 上传任务：按目标相对路径维护，上传中的行在目录区占位且不可打开。
+  const [uploads, setUploads] = createSignal<readonly UploadTask[]>([])
+  const [dragOver, setDragOver] = createSignal(false)
+  // 当前操作菜单：记录目标行与弹出坐标（右键取光标、更多按钮取其位置）。
+  const [menu, setMenu] = createSignal<MenuState | null>(null)
   const [creating, setCreating] = createSignal<"directory" | "file" | null>(null)
   const [createName, setCreateName] = createSignal("")
   const [createError, setCreateError] = createSignal("")
@@ -506,6 +561,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   let docxBuffer: ArrayBuffer | undefined
   let pptxBuffer: ArrayBuffer | undefined
   let highlightVersion = 0
+  let fileInput: HTMLInputElement | undefined
   let listStartX = 0
   let listStartWidth = 0
   let listBodyWidth = 0
@@ -526,6 +582,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const resetPreview = (): void => {
     setMode("read")
     setPreview("")
+    setRenderLimit(RENDER_CHUNK_CHARS)
     setDraft("")
     setHtmlDoc("")
     setHighlighted("")
@@ -649,6 +706,16 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     resetPreview()
     try {
       const full = relative.length > 0 ? `${directory}/${relative}` : directory
+      // 文件列表与 git 变更并行拉取；变更以工作目录根为基准，与 fullPathOf 对齐。
+      void api.vcsStatus(directory)
+        .then((result) => {
+          const map: Record<string, VcsFileStatus> = {}
+          for (const item of result.data) {
+            map[item.file.replace(/^\.\//, "").replace(/^\/+/, "")] = item
+          }
+          setVcsStatus(map)
+        })
+        .catch(() => setVcsStatus({}))
       const result = await api.listDirectory(full)
       const sorted = [...result.entries].sort((left, right) => {
         const leftDir = left.type === "directory" ? 0 : 1
@@ -680,6 +747,27 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
 
   const fullPathOf = (entry: FileEntry): string =>
     path().length > 0 ? `${path()}/${entry.path}` : entry.path
+
+  // 目录聚合状态优先级：修改 > 新增 > 删除，取目录下变更文件里最高的一项。
+  const VCS_RANK: Readonly<Record<VcsFileStatus["status"], number>> = {
+    modified: 3,
+    added: 2,
+    deleted: 1,
+  }
+
+  /** 当前行的 git 状态：文件取其自身，目录聚合其下所有变更文件的状态。 */
+  const vcsOf = (entry: FileEntry): VcsFileStatus | undefined => {
+    const relative = fullPathOf(entry)
+    if (entry.type !== "directory") return vcsStatus()[relative]
+    const prefix = `${relative}/`
+    let best: VcsFileStatus | undefined
+    for (const [file, change] of Object.entries(vcsStatus())) {
+      if (file.startsWith(prefix) && (!best || VCS_RANK[change.status] > VCS_RANK[best.status])) {
+        best = change
+      }
+    }
+    return best
+  }
 
   /** 把相对工作区根目录的路径拼成绝对路径（无工作目录时返回 undefined）。 */
   const absoluteFromRelative = (relative: string): string | undefined => {
@@ -765,6 +853,25 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     spreadsheet = instance
   }
 
+  /** 当前渲染窗口内的文本；完整内容留在 preview，DOM 只挂载这一段。 */
+  const renderedText = (): string => preview().slice(0, renderLimit())
+
+  /** 在指定视口坐标弹出某行的操作菜单。 */
+  const openMenuAt = (entry: FileEntry, x: number, y: number): void => {
+    setMenu({ entry, x, y })
+  }
+
+  /** 逐块展开渲染窗口，直到显示完整文本。 */
+  const loadMoreText = (): void => {
+    const next = Math.min(renderLimit() + RENDER_CHUNK_CHARS, preview().length)
+    setRenderLimit(next)
+    if (next >= preview().length) setTruncated(false)
+    const file = selected()
+    if (file && kind() === "text") {
+      void highlightText(renderedText(), extensionOf(file.path))
+    }
+  }
+
   /**
    * soft=true 用于 AI 改动命中当前预览文件时的"内容刷新"：只重新拉取内容，
    * 不清空正在编辑的草稿、不改选中态、不抢焦点，避免用户看到的内容被重置。
@@ -795,9 +902,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       const tooLarge = (limit: number): boolean => length > limit
 
       if (isPdf(full)) {
-        if (tooLarge(MEDIA_MAX_BYTES)) {
+        if (tooLarge(PREVIEW_MAX_BYTES)) {
           throw new Error(
-            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(MEDIA_MAX_BYTES)}；请用「外部打开」`,
+            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(PREVIEW_MAX_BYTES)}；请用「外部打开」`,
           )
         }
         const bytes = await response.arrayBuffer()
@@ -808,9 +915,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
 
       if (isImage(full) || isVideo(full) || isAudio(full)) {
-        if (tooLarge(MEDIA_MAX_BYTES)) {
+        if (tooLarge(PREVIEW_MAX_BYTES)) {
           throw new Error(
-            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(MEDIA_MAX_BYTES)}；请用「外部打开」播放`,
+            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(PREVIEW_MAX_BYTES)}；请用「外部打开」播放`,
           )
         }
         // 官方文件读取返回 octet-stream；blob 必须带正确 MIME，否则 SVG
@@ -824,9 +931,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
 
       if (isPreviewArchive(full)) {
-        if (tooLarge(ARCHIVE_MAX_BYTES)) {
+        if (tooLarge(PREVIEW_MAX_BYTES)) {
           throw new Error(
-            `压缩包约 ${megabytes(length)}，超出预览上限 ${megabytes(ARCHIVE_MAX_BYTES)}；请用「外部打开」`,
+            `压缩包约 ${megabytes(length)}，超出预览上限 ${megabytes(PREVIEW_MAX_BYTES)}；请用「外部打开」`,
           )
         }
         try {
@@ -846,8 +953,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
 
       if (isDocx(full)) {
-        if (tooLarge(DOCX_MAX_BYTES)) {
-          throw new Error(`文件约 ${megabytes(length)}，超出预览上限 ${megabytes(DOCX_MAX_BYTES)}；请用「外部打开」`)
+        if (tooLarge(PREVIEW_MAX_BYTES)) {
+          throw new Error(`文件约 ${megabytes(length)}，超出预览上限 ${megabytes(PREVIEW_MAX_BYTES)}；请用「外部打开」`)
         }
         docxBuffer = await response.arrayBuffer()
         setKind("docx")
@@ -856,8 +963,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
 
       if (isPptx(full)) {
-        if (tooLarge(PPTX_MAX_BYTES)) {
-          throw new Error(`文件约 ${megabytes(length)}，超出预览上限 ${megabytes(PPTX_MAX_BYTES)}；请用「外部打开」`)
+        if (tooLarge(PREVIEW_MAX_BYTES)) {
+          throw new Error(`文件约 ${megabytes(length)}，超出预览上限 ${megabytes(PREVIEW_MAX_BYTES)}；请用「外部打开」`)
         }
         pptxBuffer = await response.arrayBuffer()
         setKind("pptx")
@@ -866,9 +973,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
 
       if (isSpreadsheet(full)) {
-        if (tooLarge(SPREADSHEET_MAX_BYTES)) {
+        if (tooLarge(PREVIEW_MAX_BYTES)) {
           throw new Error(
-            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(SPREADSHEET_MAX_BYTES)}；请用「外部打开」`,
+            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(PREVIEW_MAX_BYTES)}；请用「外部打开」`,
           )
         }
         cachedXLSX = await import("xlsx")
@@ -883,35 +990,24 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
 
       if (isText(full)) {
-        const oversized = tooLarge(TEXT_PREVIEW_BYTES)
-        let text: string
-        if (oversized) {
+        if (tooLarge(PREVIEW_MAX_BYTES)) {
           await response.body?.cancel().catch(() => undefined)
-          const ranged = await fetch(url, {
-            headers: { ...headers, range: `bytes=0-${TEXT_PREVIEW_BYTES - 1}` },
-          })
-          if (!ranged.ok && ranged.status !== 206) {
-            throw new Error(`文件读取失败：${ranged.status}`)
-          }
-          text = await ranged.text()
-          setTruncated(true)
-        } else {
-          text = await response.text()
+          throw new Error(
+            `文件约 ${megabytes(length)}，超出预览上限 ${megabytes(PREVIEW_MAX_BYTES)}；请用「外部打开」`,
+          )
         }
+        const text = await response.text()
         if (text.includes("\u0000")) {
           setKind("unsupported")
           setPreviewError("这个文件暂不支持预览")
           return
         }
-        setPreview(
-          text.length > TEXT_PREVIEW_CHARS
-            ? `${text.slice(0, TEXT_PREVIEW_CHARS)}\n\n…已截断`
-            : text,
-        )
-        // Never seed the editor with a truncated body: saving it would replace
-        // the original file with the preview.
-        setDraft(oversized ? "" : text)
-        if (isCsv(full) && !oversized) {
+        // 完整文本常驻内存；只有走主 DOM 渲染的类型才开窗口，HTML 走沙箱 iframe、用全文。
+        setPreview(text)
+        setRenderLimit(Math.min(RENDER_CHUNK_CHARS, text.length))
+        setTruncated(false)
+        setDraft(text)
+        if (isCsv(full) && text.length <= CSV_PARSE_CHARS) {
           try {
             cachedXLSX ??= await import("xlsx")
             const delimiter = extensionOf(full) === "tsv" ? "\t" : ","
@@ -929,6 +1025,10 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           setKind("html")
           return
         }
+        // MDX/Markdown/普通文本渲染进主 DOM：先显示一个窗口，逐块展开。
+        const windowed = text.length > RENDER_CHUNK_CHARS
+        setTruncated(windowed)
+        if (windowed) setDraft("")
         if (isMdx(full)) {
           // Workspace files are untrusted (cloned repos, AI output). Evaluating
           // MDX runs its JavaScript in the app origin, where it could call the
@@ -942,7 +1042,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           return
         }
         setKind("text")
-        void highlightText(text, extensionOf(full))
+        void highlightText(renderedText(), extensionOf(full))
         return
       }
 
@@ -1122,6 +1222,62 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       body: payload,
     })
     if (!response.ok) throw new Error(`保存失败：${response.status}`)
+  }
+
+  /** 把选中/拖入的文件上传到当前目录，逐个写入并维护占位状态。 */
+  const uploadFiles = async (files: readonly File[]): Promise<void> => {
+    const directory = props.directory
+    if (!directory || files.length === 0) return
+    const tasks: UploadTask[] = files.map((file) => ({
+      path: path().length > 0 ? `${path()}/${file.name}` : file.name,
+      name: file.name,
+      size: file.size,
+      phase: "uploading",
+    }))
+    setUploads((current) => [...current, ...tasks])
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index]!
+      const task = tasks[index]!
+      const patch = (change: Partial<UploadTask>): void => {
+        setUploads((current) => current.map((item) => (item.path === task.path ? { ...item, ...change } : item)))
+      }
+      if (file.size > UPLOAD_MAX_BYTES) {
+        patch({ phase: "error", error: `超过 ${megabytes(UPLOAD_MAX_BYTES)}，不支持上传` })
+        continue
+      }
+      const absolute = absoluteFromRelative(task.path)
+      if (!absolute) {
+        patch({ phase: "error", error: "尚未选择工作目录" })
+        continue
+      }
+      try {
+        await writeRaw(absolute, file)
+        patch({ phase: "done" })
+      } catch (cause) {
+        patch({ phase: "error", error: cause instanceof Error ? cause.message : "上传失败" })
+      }
+    }
+    props.onToast("上传已结束")
+    await load(path())
+    window.setTimeout(() => {
+      setUploads((current) => current.filter((item) => !tasks.some((task) => task.path === item.path)))
+    }, 1500)
+  }
+
+  const onPickFiles = (event: Event): void => {
+    const input = event.currentTarget as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    input.value = ""
+    if (files.length === 0) return
+    void uploadFiles(files)
+  }
+
+  const onDropFiles = (event: DragEvent): void => {
+    event.preventDefault()
+    setDragOver(false)
+    const files = Array.from(event.dataTransfer?.files ?? [])
+    if (files.length === 0) return
+    void uploadFiles(files)
   }
 
   /** 在当前目录新建目录或空文件；名称校验后创建并刷新列表。 */
@@ -1432,6 +1588,23 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                 >
                   <NewFileIcon />
                 </button>
+                <button
+                  type="button"
+                  class="file-workbench__new-btn file-workbench__new-btn--icon"
+                  title="上传文件（≤50MB）"
+                  aria-label="上传文件"
+                  onClick={() => fileInput?.click()}
+                >
+                  <UploadIcon />
+                </button>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  multiple
+                  class="file-workbench__file-input"
+                  aria-label="选择上传文件"
+                  onChange={onPickFiles}
+                />
               </div>
             </div>
             <Show when={creating()}>
@@ -1454,7 +1627,53 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                 </Show>
               </div>
             </Show>
-            <div class="file-workbench__entries">
+            <div
+              class="file-workbench__entries"
+              classList={{ "is-drag-over": dragOver() }}
+              onDragEnter={(event) => {
+                event.preventDefault()
+                if (Array.from(event.dataTransfer?.types ?? []).includes("Files")) setDragOver(true)
+              }}
+              onDragOver={(event) => {
+                event.preventDefault()
+                if (event.dataTransfer) event.dataTransfer.dropEffect = "copy"
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOver(false)
+              }}
+              onDrop={onDropFiles}
+            >
+            <Show when={dragOver()}>
+              <div class="file-workbench__drop-hint">松开鼠标上传文件到当前目录</div>
+            </Show>
+            <Show when={uploads().length > 0}>
+              <For each={uploads()}>
+                {(task) => (
+                  <div class="file-workbench__row file-workbench__row--upload" title={task.path}>
+                    <span class="file-workbench__row-icon" data-type="file" data-kind="file">
+                      <FileTypeIcon kind="file" />
+                    </span>
+                    <span class="file-workbench__row-label">
+                      <span class="file-workbench__row-label-text">{task.name}</span>
+                    </span>
+                    <span
+                      class="file-workbench__upload-state"
+                      classList={{
+                        "is-done": task.phase === "done",
+                        "is-error": task.phase === "error",
+                      }}
+                      title={task.error}
+                    >
+                      {task.phase === "uploading"
+                        ? "上传中…"
+                        : task.phase === "done"
+                          ? "已上传"
+                          : task.error ?? "失败"}
+                    </span>
+                  </div>
+                )}
+              </For>
+            </Show>
             <Show when={!loading()} fallback={<div class="file-workbench__state">正在读取目录…</div>}>
               <Show when={!error()} fallback={<div class="file-workbench__state file-workbench__state--error">{error()}</div>}>
                 <Show
@@ -1467,7 +1686,15 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                   >
                     <For each={visibleEntries()}>
                     {(entry) => (
-                      <div class="file-workbench__row-shell">
+                      <div
+                        class="file-workbench__row-shell"
+                        classList={{ "is-menu-open": menu()?.entry.path === fullPathOf(entry) }}
+                        onContextMenu={(event) => {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          openMenuAt(entry, event.clientX, event.clientY)
+                        }}
+                      >
                         <button
                           type="button"
                           class="file-workbench__row"
@@ -1494,6 +1721,18 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             onPointerLeave={(event) => stopLabelMarquee(event.currentTarget)}
                           >
                             <span class="file-workbench__row-label-text">{baseName(entry.path)}</span>
+                            <Show when={vcsOf(entry)}>
+                              {(change) => (
+                                <span
+                                  class="file-workbench__vcs"
+                                  title={entry.type === "directory"
+                                    ? `git: ${change().status}（目录内变更聚合）`
+                                    : `git: ${change().status}`}
+                                >
+                                  <VcsStatusIcon status={change().status} />
+                                </span>
+                              )}
+                            </Show>
                           </span>
                         </button>
                         <div class="file-workbench__row-actions">
@@ -1525,22 +1764,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                           >
                             <CopyIcon />
                           </button>
-                          <button
-                            type="button"
-                            class="file-workbench__row-action"
-                            title="在终端打开"
-                            aria-label="在终端打开"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              const relative = fullPathOf(entry)
-                              const target = entry.type === "directory" ? relative : parentOf(relative)
-                              const absolute = absoluteFromRelative(target)
-                              if (absolute) props.onOpenTerminal?.(absolute)
-                              else props.onToast("尚未选择工作目录")
-                            }}
-                          >
-                            <TerminalIcon />
-                          </button>
                           <Show when={props.onSendToChat}>
                             <button
                               type="button"
@@ -1557,16 +1780,24 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                           </Show>
                           <button
                             type="button"
-                            class="file-workbench__row-action file-workbench__row-action--danger"
-                            title={entry.type === "directory" ? "删除目录" : "删除文件"}
-                            aria-label={entry.type === "directory" ? "删除目录" : "删除文件"}
-                            disabled={deleteBusy()}
+                            class="file-workbench__row-action file-workbench__row-action--more"
+                            classList={{ "is-open": menu()?.entry.path === fullPathOf(entry) }}
+                            title="操作"
+                            aria-label="操作"
+                            aria-haspopup="menu"
+                            aria-expanded={menu()?.entry.path === fullPathOf(entry)}
                             onClick={(event) => {
                               event.stopPropagation()
-                              setDeleting(entry)
+                              const current = menu()
+                              if (current?.entry.path === fullPathOf(entry)) {
+                                setMenu(null)
+                                return
+                              }
+                              const rect = event.currentTarget.getBoundingClientRect()
+                              openMenuAt(entry, rect.right, rect.bottom + 4)
                             }}
                           >
-                            <TrashIcon />
+                            <MoreIcon />
                           </button>
                         </div>
                       </div>
@@ -1654,8 +1885,13 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                   </Show>
 
                   <Show when={truncated() && previewError().length === 0}>
-                    <div class="file-workbench__preview-empty">
-                      文件较大，仅显示前 512KB；已禁用编辑，可用「外部打开」查看完整内容。
+                    <div class="file-workbench__more-bar">
+                      <span>
+                        已显示 {renderLimit().toLocaleString()} / {preview().length.toLocaleString()} 字符，全部显示后可编辑
+                      </span>
+                      <button type="button" class="file-workbench__more-btn" onClick={loadMoreText}>
+                        显示更多
+                      </button>
                     </div>
                   </Show>
 
@@ -1746,10 +1982,10 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                       <Show when={kind() === "markdown"}>
                         <div class="file-workbench__markdown">
                           <Markdown
-                            text={preview()}
+                            text={renderedText()}
                             renderers={markdownRenderers}
                             instant
-                            softBreaks={false}
+                            softBreaks={true}
                             baseDirectory={markdownBase()}
                             onOpenFile={openMarkdownLink}
                           />
@@ -1762,7 +1998,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                         >
                           <iframe
                             class="file-workbench__html"
-                            sandbox="allow-scripts"
+                            sandbox="allow-scripts allow-same-origin"
                             srcdoc={htmlDoc()}
                             title={baseName(file().path)}
                           />
@@ -1770,7 +2006,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                       </Show>
                       <Show when={kind() === "text"}>
                         <pre class="file-workbench__code">
-                          <code innerHTML={highlighted() || escapeHtml(preview())} />
+                          <code innerHTML={highlighted() || escapeHtml(renderedText())} />
                         </pre>
                       </Show>
                     </Show>
@@ -1780,6 +2016,114 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
             </Show>
           </section>
         </div>
+      </Show>
+
+      <Show when={menu()}>
+        {(state) => {
+          const entry = (): FileEntry => state().entry
+          const close = (): void => {
+            setMenu(null)
+          }
+          const menuStyle = (): string => {
+            const width = 184
+            const height = 240
+            const maxX = Math.max(0, window.innerWidth - width - 8)
+            const maxY = Math.max(0, window.innerHeight - height - 8)
+            return `left:${Math.min(state().x, maxX)}px;top:${Math.min(state().y, maxY)}px`
+          }
+          return (
+            <Portal>
+              <div class="file-workbench__menu-backdrop" onPointerDown={close} onContextMenu={(e) => { e.preventDefault(); close() }} />
+              <div class="file-workbench__context-menu" role="menu" style={menuStyle()}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  classList={{ "is-busy": downloading() === fullPathOf(entry()) }}
+                  disabled={downloading().length > 0}
+                  onClick={() => {
+                    const target = entry()
+                    close()
+                    void downloadEntry(target)
+                  }}
+                >
+                  <DownloadIcon />
+                  <span>{entry().type === "directory" ? "下载为 zip" : "下载"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = entry()
+                    close()
+                    const absolute = absoluteFromRelative(fullPathOf(target))
+                    if (absolute) void copyPath(absolute)
+                    else props.onToast("尚未选择工作目录")
+                  }}
+                >
+                  <CopyIcon />
+                  <span>复制完整路径</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = entry()
+                    close()
+                    void copyPath(fullPathOf(target))
+                  }}
+                >
+                  <CopyIcon />
+                  <span>复制相对路径</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = entry()
+                    close()
+                    const relative = fullPathOf(target)
+                    const dest = target.type === "directory" ? relative : parentOf(relative)
+                    const absolute = absoluteFromRelative(dest)
+                    if (absolute) props.onOpenTerminal?.(absolute)
+                    else props.onToast("尚未选择工作目录")
+                  }}
+                >
+                  <TerminalIcon />
+                  <span>在终端打开</span>
+                </button>
+                <Show when={props.onSendToChat}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const target = entry()
+                      close()
+                      props.onSendToChat?.(fullPathOf(target), props.directory)
+                    }}
+                  >
+                    <SendIcon />
+                    <span>发送给 AI</span>
+                  </button>
+                </Show>
+                <div class="file-workbench__menu-sep" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="is-danger"
+                  disabled={deleteBusy()}
+                  onClick={() => {
+                    const target = entry()
+                    close()
+                    setDeleting(target)
+                  }}
+                >
+                  <TrashIcon />
+                  <span>{entry().type === "directory" ? "删除目录" : "删除文件"}</span>
+                </button>
+              </div>
+            </Portal>
+          )
+        }}
       </Show>
 
       <Show when={deleting()}>

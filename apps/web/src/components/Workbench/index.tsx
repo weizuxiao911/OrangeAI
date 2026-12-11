@@ -6,6 +6,7 @@ import { FileWorkbench, type FileRequest } from "./FileWorkbench"
 import { TerminalDock } from "./TerminalDock"
 import type { AutomationInfo } from "../../services/automation"
 import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fileEvents"
+import { isDark, setThemeMode } from "../../services/theme"
 import {
   workbenchLocationFromURL,
   writeWorkbenchState,
@@ -68,6 +69,19 @@ const RefreshIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M20 12a8 8 0 1 1-2.3-5.7" />
     <path d="M20 4v5h-5" />
+  </svg>
+)
+
+const SunIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  </svg>
+)
+
+const MoonIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M20 13.5A8 8 0 0 1 10.5 4a8 8 0 1 0 9.5 9.5Z" />
   </svg>
 )
 
@@ -275,6 +289,17 @@ export const Workbench = (props: WorkbenchProps) => {
           onClick={() => setRefreshNonce((value) => value + 1)}
         >
           <RefreshIcon />
+        </button>
+        <button
+          type="button"
+          class="workbench-panel__theme"
+          aria-label={isDark() ? "切换到浅色主题" : "切换到深色主题"}
+          title={isDark() ? "切换到浅色主题" : "切换到深色主题"}
+          onClick={() => setThemeMode(isDark() ? "light" : "dark")}
+        >
+          <Show when={isDark()} fallback={<MoonIcon />}>
+            <SunIcon />
+          </Show>
         </button>
         <Show when={props.onToggleFullscreen}>
           <button

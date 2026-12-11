@@ -1,5 +1,6 @@
 import { Match, Switch, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { currentIsDark, THEME_CHANGE_EVENT } from "../../services/theme"
+import { openPreview } from "../PreviewModal"
 
 export interface MermaidBlockProps {
   readonly code: string
@@ -24,8 +25,22 @@ const remember = (cache: Map<string, string>, key: string, value: string): void 
   cache.set(key, value)
 }
 
+const loadMermaid = async () => {
+  // 工作区刚挂载时动态 chunk 可能瞬时加载失败（failed to fetch），重试几次。
+  let lastError: unknown
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return (await import("mermaid")).default
+    } catch (cause) {
+      lastError = cause
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 120 * (attempt + 1)))
+    }
+  }
+  throw lastError
+}
+
 const renderer = async () => {
-  const mermaid = (await import("mermaid")).default
+  const mermaid = await loadMermaid()
   const theme = currentIsDark() ? "dark" : "neutral"
   if (!initialized || activeTheme !== theme) {
     mermaid.initialize({
@@ -51,6 +66,7 @@ const enqueue = <T,>(task: () => Promise<T>): Promise<T> => {
 
 export const MermaidBlock = (props: MermaidBlockProps) => {
   const [themeVersion, setThemeVersion] = createSignal(0)
+  const [retryTick, setRetryTick] = createSignal(0)
   const cacheKey = () => `${currentIsDark() ? "dark" : "light"}:${props.code.trim()}`
   const initialKey = cacheKey()
   const [svg, setSvg] = createSignal(svgCache.get(initialKey) ?? "")
@@ -72,9 +88,10 @@ export const MermaidBlock = (props: MermaidBlockProps) => {
     // `<theme>:<source>` and must never be passed to mermaid as the source.
     const source = props.code.trim()
     themeVersion() // 主题变化时重新渲染
+    const retrySignal = retryTick() // 瞬时加载失败后重试
     const streaming = props.streaming === true
     const retry = wasStreaming && !streaming
-    const changed = first || key !== lastKey || retry
+    const changed = first || key !== lastKey || retry || retrySignal > 0
     first = false
     lastKey = key
     wasStreaming = streaming
@@ -137,9 +154,15 @@ export const MermaidBlock = (props: MermaidBlockProps) => {
           return
         }
         const message = cause instanceof Error ? cause.message : "Mermaid 渲染失败"
-        remember(errorCache, key, message)
-        setError(message)
-        setPending(false)
+        // 动态加载失败是瞬时错误，不缓存，保留 pending 让下次渲染再试。
+        const transient = /fetch|import|chunk|network|module/i.test(message)
+        if (!transient) remember(errorCache, key, message)
+        setError(transient ? "" : message)
+        setPending(transient)
+        if (transient) {
+          // 触发一次重新渲染，错开动态 chunk 加载。
+          window.setTimeout(() => setRetryTick((v) => v + 1), 400)
+        }
       }
     })
   })
@@ -155,33 +178,40 @@ export const MermaidBlock = (props: MermaidBlockProps) => {
   })
 
   return (
-    <Switch
-      fallback={
-        <div class="md-mermaid md-mermaid--loading" role="status" aria-label="正在渲染图表">
-          <span />
-          <span />
-          <span />
-        </div>
-      }
-    >
-      <Match when={svg().length > 0}>
-        <div class="md-mermaid" innerHTML={svg()} />
-      </Match>
-      <Match when={error().length > 0}>
-        <div class="md-mermaid">
-          <div class="md-mermaid__error">{error()}</div>
-          <pre>
-            <code>{props.code}</code>
-          </pre>
-        </div>
-      </Match>
-      <Match when={!pending()}>
-        <div class="md-mermaid">
-          <pre>
-            <code>{props.code}</code>
-          </pre>
-        </div>
-      </Match>
-    </Switch>
+    <>
+      <Switch
+        fallback={
+          <div class="md-mermaid md-mermaid--loading" role="status" aria-label="正在渲染图表">
+            <span />
+            <span />
+            <span />
+          </div>
+        }
+      >
+        <Match when={svg().length > 0}>
+          <div
+            class="md-mermaid md-mermaid--zoomable"
+            title="点击放大预览"
+            innerHTML={svg()}
+            onClick={() => openPreview({ kind: "mermaid", svg: svg(), name: "图表预览" })}
+          />
+        </Match>
+        <Match when={error().length > 0}>
+          <div class="md-mermaid">
+            <div class="md-mermaid__error">{error()}</div>
+            <pre>
+              <code>{props.code}</code>
+            </pre>
+          </div>
+        </Match>
+        <Match when={!pending()}>
+          <div class="md-mermaid">
+            <pre>
+              <code>{props.code}</code>
+            </pre>
+          </div>
+        </Match>
+      </Switch>
+    </>
   )
 }

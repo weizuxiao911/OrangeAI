@@ -1,4 +1,11 @@
 /* base layer */
+/* 禁止图片被浏览器原生拖拽：Windows Chrome/Edge 按住 Ctrl 拖拽图片会弹出
+   系统下载预览浮层（透明图显示为棋盘格 + 下载按钮），与应用内预览无关。 */
+img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
 /* 根字号：笔记本 16px 保持原视觉；大屏按档放大，让 px→rem 的布局等比伸缩。 */
 html {
   font-size: 16px;
