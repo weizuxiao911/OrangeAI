@@ -135,6 +135,13 @@ export const Workbench = (props: WorkbenchProps) => {
     { readonly directory: string; readonly nonce: number } | undefined
   >(undefined)
 
+  /** 顶栏完整路径：项目根 + 工作区内相对子路径。终端以此为默认目录，与顶栏显示一致。 */
+  const currentAbsolutePath = (): string => {
+    const root = props.directory?.replace(/\/+$/, "") ?? ""
+    const relative = currentPath().replace(/^\/+/, "")
+    return relative.length > 0 ? `${root}/${relative}` : root
+  }
+
   const syncURL = (path: string, file: string | undefined): void => {
     const root = props.directory?.replace(/\/+$/, "") ?? ""
     const base = path.length > 0 ? `${root}/${path.replace(/^\/+/, "")}` : root
@@ -405,7 +412,7 @@ export const Workbench = (props: WorkbenchProps) => {
       <Show when={props.mode === "default"}>
         <TerminalDock
           sessionKey={props.sessionKey}
-          directory={props.directory}
+          directory={currentAbsolutePath()}
           onToast={props.onToast}
           openRequest={terminalRequest()}
         />
