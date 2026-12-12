@@ -227,9 +227,9 @@ export const Workbench = (props: WorkbenchProps) => {
               <button
                 type="button"
                 class="workbench-panel__location"
-                title="根目录 /"
-                aria-label="切到根目录"
-                onClick={() => props.onOpenDirectory?.("/")}
+                title="选择项目目录"
+                aria-label="选择项目目录"
+                onClick={() => props.onSelectProject()}
               >
                 <LocationIcon />
               </button>

@@ -90,10 +90,10 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 - 打包前先完成构建与门禁，并确认当前代码就是用户要的版本。
 - 打包产物不提交到仓库。
 
-## 6. 当前基线（2026-12-08）
+## 6. 当前基线（2026-12-13）
 
 - 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.3。
-- 版本：`0.3.0`（`000.003.000`），事实源 `scripts/versions/macos.json` / `scripts/versions/windows.json`。
+- 版本：macOS `0.3.4`（`000.003.004`），事实源 `scripts/versions/macos.json`；Windows `0.3.0`（`000.003.000`），事实源 `scripts/versions/windows.json`。两平台版本线各自独立。
 - OpenCode V2 契约：200 operations 全部注册；机器可读统计 191 supported + 9 unsupported，功能口径 192 可用 + 8 个显式 501（差额是 `pty.connect`，由 Fastify 边缘 WebSocket 桥接）。其余 3 个 raw WebSocket operation 与 5 个 SDK 尚未实现的 `experimental.blob.*` 写操作显式 501。
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
@@ -116,11 +116,12 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 对外分发走 GitHub Releases，安装入口固定为`scripts/install.sh`（macOS）与 `scripts/install.ps1`（Windows）。
 
 1. 确认目标平台通过门禁（typecheck / test / contract:check）。
-2. 更新 `scripts/versions/<platform>.json`，执行 `bun run version:sync` 同步 npm / Tauri 版本字段，再更新 `CHANGELOG.md`。
-3. 本地构建：`bash scripts/build-desktop.sh`。只产出 `dist/橙子AI.dmg`，不保留 `.app`。
-4. 本地发布：`gh release create <tag> dist/OrangeAI_<version>_<arch>.dmg --target dev --notes-from-tag --latest`。tag 必须是 `<platform>-<arch>-v<version>`，且与版本事实源一致、单调不回退；上传前把 dmg 复制成纯 ASCII 的 `OrangeAI_<version>_<arch>.dmg`，说明写在 `CHANGELOG.md`。
-5. Windows 不产出桌面壳：`install.ps1` 按 `windows-<arch>-v*` tag 解析该平台最新版本（不依赖 GitHub 全局 Latest），拉取源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
-6. 未打 tag、也未发布到 GitHub Releases 的版本允许本地原地重建：修改源码后按同一版本号重新打包，不递增版本号；发布后版本号必须单调递增、不得重用。重建需在 `CHANGELOG.md` 注明。
+2. 更新 `scripts/versions/<platform>.json`，执行 `bun run version:sync` 同步 npm / Tauri 版本字段；同步 `apps/desktop/src-tauri/Cargo.toml` 的 `version` 与 `apps/server/src/app-info.ts` 的内置兜底值，再更新 `CHANGELOG.md`。执行 `bun run version:check <platform>` 校验一致。
+3. **重启开发 server**：执行 `bash scripts/dev-restart.sh`，让新的 `APP_VERSION` 注入开发进程。`bun --watch` 只重载代码、不重读启动环境变量，漏此步则开发版 `/api/boot` 仍显示旧版本号。
+4. 本地构建：`bash scripts/build-desktop.sh`。只产出 `dist/橙子AI.dmg`，不保留 `.app`。
+5. 本地发布：`gh release create <tag> dist/OrangeAI_<version>_<arch>.dmg --target dev --notes-from-tag --latest`。tag 必须是 `<platform>-<arch>-v<version>`，且与版本事实源一致、单调不回退；上传前把 dmg 复制成纯 ASCII 的 `OrangeAI_<version>_<arch>.dmg`，说明写在 `CHANGELOG.md`。
+6. Windows 不产出桌面壳：`install.ps1` 按 `windows-<arch>-v*` tag 解析该平台最新版本（不依赖 GitHub 全局 Latest），拉取源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
+7. 未打 tag、也未发布到 GitHub Releases 的版本允许本地原地重建：修改源码后按同一版本号重新打包，不递增版本号；发布后版本号必须单调递增、不得重用。重建需在 `CHANGELOG.md` 注明。
 
 约束：
 

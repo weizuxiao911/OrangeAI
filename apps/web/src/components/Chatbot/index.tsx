@@ -4603,14 +4603,13 @@ export const Chatbot = (props: ChatbotProps) => {
                 </button>
               </Show>
             </Show>
-            <Show when={activePanel() === "chat" || activePanel() === "task" || isConfigSection(activePanel())}>
+            <Show when={(activePanel() === "chat" || activePanel() === "task" || isConfigSection(activePanel())) && !workbenchOpen()}>
             <button
               type="button"
               class="topbar__workbench-toggle"
-              classList={{ "is-active": workbenchOpen() }}
-              aria-label={workbenchOpen() ? "收起工作区" : "打开工作区"}
-              aria-pressed={workbenchOpen()}
-              title={workbenchOpen() ? "收起工作区" : "打开工作区"}
+              aria-label="打开工作区"
+              aria-pressed={false}
+              title="打开工作区"
               onClick={toggleWorkbench}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
