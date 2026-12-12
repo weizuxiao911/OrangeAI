@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs"
-import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 /** 平台 / 架构标识（与发布 tag 一致）。 */
@@ -7,28 +6,19 @@ export const PLATFORM =
   process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : process.platform
 export const ARCH = process.arch === "x64" ? "amd64" : process.arch
 
-/** Canonical version from versions/<platform>.json (single source of truth). */
-const readAppVersion = (): string => {
-  // 开发期 versions 在 scripts/versions/；打包期 staging 把它放到 app/versions/。
-  const base = fileURLToPath(new URL("../..", import.meta.url))
-  for (const dir of [join(base, "scripts", "versions"), join(base, "versions")]) {
-    try {
-      const file = resolve(dir, `${PLATFORM}.json`)
-      const parsed = JSON.parse(readFileSync(file, "utf8")) as { version?: unknown }
-      if (typeof parsed.version === "string" && /^\d{3}\.\d{3}\.\d{3}$/.test(parsed.version)) {
-        return parsed.version
-      }
-    } catch {
-      // 该布局没有版本文件，试下一个位置。
-    }
-  }
-  return "000.003.002"
+/**
+ * 产品版本由 launcher 通过 APP_VERSION 注入（接受 0.3.4 或 000.003.004）。
+ * server 不按自身位置推导、不读版本文件；未注入时回退到内置值，保证独立可启动。
+ */
+const normalizeVersion = (raw: string): string | undefined => {
+  const parts = raw.trim().split(".")
+  if (parts.length !== 3 || parts.some((part) => !/^\d{1,3}$/.test(part))) return undefined
+  return parts.map((part) => part.padStart(3, "0")).join(".")
 }
 
-/** 规范版本（000.003.002）。 */
-export const APP_VERSION = readAppVersion()
+const APP_VERSION = normalizeVersion(process.env.APP_VERSION ?? "") ?? "000.003.004"
 
-/** npm 风格显示版本（0.3.2）。 */
+/** npm 风格显示版本（0.3.4）。 */
 export const SERVICE_VERSION = APP_VERSION.split(".")
   .map((part) => String(Number.parseInt(part, 10)))
   .join(".")

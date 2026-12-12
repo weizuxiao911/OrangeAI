@@ -335,6 +335,7 @@ fn start_server_locked(handle: &AppHandle, state: &ShellState, request: u64) {
         .env("APP_ROOT", &app_root)
         .env("WEB_APP", &webapp_dir)
         .env("PORT", port.to_string())
+        .env("APP_VERSION", env!("CARGO_PKG_VERSION"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

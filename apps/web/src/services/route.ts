@@ -1,170 +1,167 @@
 /**
- * 场景化路由约定：
- *   ""  /                     落地页
- *   /session/{ID}             对话场景
- *   /task/{ID}                定时任务场景
- *   /video/{ID}               视频创作场景
- *   /{agents|skills|plugins|mcps}         应用中心场景（无会话）
- *   /{agents|skills|plugins|mcps}/{ID}   应用中心场景会话
+ * 场景化路由约定（pathname 显式表达 UI 状态，query 表达定位）：
+ *   /{scene}                         左侧面板 + 对话面板
+ *   /{scene}/{sessionID}             左侧面板 + 对话面板
+ *   /{scene}/{sessionID}?path=X      左侧面板 + 对话面板（X 为上下文定位，不打开工作区）
+ *   /{scene}/{sessionID}/work        对话面板 + 工作区（默认当前项目路径）
+ *   /{scene}/{sessionID}/work?path=X 对话面板 + 工作区打开 X（目录或文件绝对路径）
+ *
+ * scene ∈ session | task | video | agents | skills | plugins | mcps
  * 服务端 SPA fallback 对白名单路径返回 index.html（server.ts setNotFoundHandler），
- * 不触碰 200 个 operation 契约。本模块负责场景路径与会话 id 的互转。
+ * 不触碰 200 个 operation 契约。工作区开合用 replaceState，不污染历史栈。
  */
 
-const SESSION_PATH = /^\/session\/(ses_[^/]+)\/?$/
-const APP_PATH = /^\/(agents|skills|plugins|mcps)(?:\/(ses_[^/]+))?\/?$/
-const TASKS_PATH = /^\/task(?:\/(ses_[^/]+))?\/?$/
-// 视频创作是独立路由页：/video 列表，/video/<sessionId> 剪辑器。
-const VIDEO_PATH = /^\/video(?:\/(ses_[^/]+))?\/?$/
-const SESSION_PATH_BASE = "/session"
-const WORKBENCH_HASH = "#workbench"
+export type Scene = "session" | "task" | "video" | "agents" | "skills" | "plugins" | "mcps"
+export type ConfigSection = "agents" | "skills" | "plugins" | "mcps"
 
+const PATH_RE = /^\/(session|task|video|agents|skills|plugins|mcps)(?:\/(ses_[^/]+))?(?:\/work)?\/?$/
+
+/** 从当前 URL 解析出的完整路由状态。 */
+export interface RouteState {
+  readonly scene: Scene
+  readonly sessionID?: string
+  /** 路径是否含 /work（工作区打开）。 */
+  readonly work: boolean
+  /** ?path= 指定的目录或文件绝对路径。 */
+  readonly path?: string
+}
+
+/** 一次解析出 scene + sessionID + work + path，供各场景统一使用。 */
+export const routeStateFromURL = (): RouteState | undefined => {
+  const pathname = window.location.pathname
+  const match = PATH_RE.exec(pathname)
+  if (!match) return undefined
+  const scene = match[1] as Scene
+  const sessionID = match[2]
+  const work = pathname.replace(/\/+$/, "").endsWith("/work")
+  const path = new URLSearchParams(window.location.search).get("path") ?? undefined
+  return {
+    scene,
+    ...(sessionID ? { sessionID } : {}),
+    work,
+    ...(path ? { path } : {}),
+  }
+}
+
+/** 工作区状态：是否打开 + ?path= 定位。 */
 export interface WorkbenchLocation {
   readonly open: boolean
-  readonly file?: string
-  readonly dir?: string
+  readonly path?: string
 }
 
-/** Read the workbench state (open + current directory/file) from the URL hash. */
+/** 从 pathname 的 /work 段与 query 的 path 读取工作区状态。 */
 export const workbenchLocationFromURL = (): WorkbenchLocation => {
-  const hash = window.location.hash
-  if (!hash.startsWith(WORKBENCH_HASH)) return { open: false }
-  const query = hash.slice(WORKBENCH_HASH.length).replace(/^\?/, "")
-  const params = new URLSearchParams(query)
-  const file = params.get("file") ?? undefined
-  const dir = params.get("dir") ?? undefined
-  return {
-    open: true,
-    ...(file ? { file } : {}),
-    ...(dir ? { dir } : {}),
-  }
+  const state = routeStateFromURL()
+  if (!state?.work) return { open: false }
+  return { open: true, ...(state.path ? { path: state.path } : {}) }
 }
 
-/** Whether the workbench (right-side file area) is open, per URL hash. */
 export const workbenchFromLocation = (): boolean => workbenchLocationFromURL().open
 
-/** Persist the workbench directory and selected file in the URL hash. */
+/** 在 URL 上设置工作区开合与 ?path=。用 replaceState，不污染历史栈。 */
 export const writeWorkbenchState = (state: {
   readonly open?: boolean
-  readonly file?: string | undefined
-  readonly dir?: string | undefined
+  readonly path?: string | undefined
 }): void => {
-  if (state.open === false) {
-    writeWorkbenchHash(false)
-    return
-  }
-  const params = new URLSearchParams()
-  if (state.dir) params.set("dir", state.dir)
-  if (state.file) params.set("file", state.file)
-  const hash = `${WORKBENCH_HASH}${params.toString().length > 0 ? `?${params.toString()}` : ""}`
-  if (window.location.hash === hash) return
-  window.history.replaceState(
-    window.history.state,
-    "",
-    `${window.location.pathname}${hash}`,
-  )
+  const current = routeStateFromURL()
+  if (!current) return
+  const work = state.open === false ? false : state.open === true ? true : current.work
+  const path = state.path === undefined ? current.path : state.path
+  writeRoute(current.scene, current.sessionID, work, path, "replace")
 }
 
-/** Open/close the workbench via URL hash so refresh restores the layout. */
+/** 打开/关闭工作区（保留当前 ?path=）。 */
 export const writeWorkbenchHash = (open: boolean): void => {
-  const hash = open ? WORKBENCH_HASH : ""
-  if (window.location.hash === hash) return
-  window.history.replaceState(window.history.state, "", `${window.location.pathname}${hash}`)
+  const current = routeStateFromURL()
+  if (!current) return
+  writeRoute(current.scene, current.sessionID, open, current.path, "replace")
 }
 
-/** Persisted workbench position (file tree directory + previewed file) per working directory. */
-const WORKBENCH_PREF_KEY = "OrangeAI.workbench.v1"
-
-export interface WorkbenchPosition {
-  readonly dir: string
-  readonly file: string
+/** 设置 ?path=（对话面板的上下文定位，不改变工作区开合）。 */
+export const writePathQuery = (path: string | undefined, mode: "push" | "replace" = "replace"): void => {
+  const current = routeStateFromURL()
+  if (!current) return
+  writeRoute(current.scene, current.sessionID, current.work, path, mode)
 }
 
-const readWorkbenchPrefs = (): Record<string, WorkbenchPosition> => {
-  try {
-    const raw = localStorage.getItem(WORKBENCH_PREF_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw) as unknown
-    if (typeof parsed !== "object" || parsed === null) return {}
-    const out: Record<string, WorkbenchPosition> = {}
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof value !== "object" || value === null) continue
-      const record = value as { dir?: unknown; file?: unknown }
-      out[key] = {
-        dir: typeof record.dir === "string" ? record.dir : "",
-        file: typeof record.file === "string" ? record.file : "",
-      }
-    }
-    return out
-  } catch {
-    return {}
-  }
+/** 读取 ?path=。 */
+export const pathQueryFromLocation = (): string | undefined => routeStateFromURL()?.path
+
+/** 构造并写入 URL。 */
+const writeRoute = (
+  scene: Scene,
+  sessionID: string | undefined,
+  work: boolean,
+  path: string | undefined,
+  mode: "push" | "replace",
+): void => {
+  const segments = [`/${scene}`]
+  if (sessionID) segments.push(`/${encodeURIComponent(sessionID)}`)
+  if (work) segments.push("/work")
+  const pathname = segments.join("")
+  const target = `${pathname}${path ? `?path=${encodeURIComponent(path)}` : ""}`
+  const current = `${window.location.pathname}${window.location.search}`
+  if (current === target) return
+  const state = { OrangeAISession: sessionID ?? null, OrangeAIScene: scene, OrangeAIWork: work }
+  if (mode === "replace") window.history.replaceState(state, "", target)
+  else window.history.pushState(state, "", target)
 }
 
-/** Read the last persisted workbench position for one working directory. */
-export const workbenchPositionOf = (key: string | undefined): WorkbenchPosition | undefined => {
-  if (!key) return undefined
-  return readWorkbenchPrefs()[key]
+/** 场景与会话写入：保留当前工作区开合与 ?path=。 */
+const writeSceneRoute = (
+  scene: Scene,
+  sessionID: string | undefined,
+  keepWork: boolean,
+  mode: "push" | "replace",
+): void => {
+  const current = routeStateFromURL()
+  writeRoute(scene, sessionID, keepWork ? (current?.work ?? false) : false, keepWork ? current?.path : undefined, mode)
 }
-
-/** Persist the workbench position for one working directory. Best-effort. */
-export const saveWorkbenchPosition = (key: string | undefined, position: WorkbenchPosition): void => {
-  if (!key) return
-  try {
-    const prefs = readWorkbenchPrefs()
-    prefs[key] = position
-    localStorage.setItem(WORKBENCH_PREF_KEY, JSON.stringify(prefs))
-  } catch {
-    // Preferences are best-effort.
-  }
-}
-
-export type ConfigSection = "agents" | "skills" | "plugins" | "mcps"
 
 /** App center section encoded in the URL; `/agents` is the default. */
 export const configSectionFromLocation = (): ConfigSection | undefined => {
-  const match = APP_PATH.exec(window.location.pathname)
-  if (!match) return undefined
-  return (match[1] as ConfigSection | undefined) ?? "agents"
+  const scene = routeStateFromURL()?.scene
+  if (scene === undefined) return undefined
+  if (["agents", "skills", "plugins", "mcps"].includes(scene)) return scene as ConfigSection
+  return undefined
 }
 
 /** Session id encoded in `/{section}/<sessionId>`. */
-export const configSessionFromLocation = (): string | undefined =>
-  APP_PATH.exec(window.location.pathname)?.[2]
+export const configSessionFromLocation = (): string | undefined => routeStateFromURL()?.sessionID
 
 /** Whether the current URL is the app center route. */
-export const isConfigRoute = (): boolean => configSectionFromLocation() !== undefined
+export const isConfigRoute = (): boolean => {
+  const scene = routeStateFromURL()?.scene
+  return scene !== undefined && ["agents", "skills", "plugins", "mcps"].includes(scene)
+}
 
 /** Whether the current URL is the scheduled-tasks route (list or session). */
-export const isTasksRoute = (): boolean => TASKS_PATH.test(window.location.pathname)
+export const isTasksRoute = (): boolean => routeStateFromURL()?.scene === "task"
 
 /** Session id encoded in `/task/<sessionId>`. */
-export const taskSessionFromLocation = (): string | undefined =>
-  TASKS_PATH.exec(window.location.pathname)?.[1]
+export const taskSessionFromLocation = (): string | undefined => {
+  const state = routeStateFromURL()
+  return state?.scene === "task" ? state.sessionID : undefined
+}
 
 export interface VideoLocation {
-  /** 命中 /video 路由 */
   readonly video: boolean
-  /** /video/<sessionId> 时的会话 id */
   readonly sessionID?: string
 }
 
 /** Parse the video studio route from the current pathname. */
 export const videoLocationFromURL = (): VideoLocation => {
-  const match = VIDEO_PATH.exec(window.location.pathname)
-  if (!match) return { video: false }
-  return match[1] ? { video: true, sessionID: match[1] } : { video: true }
+  const state = routeStateFromURL()
+  if (state?.scene !== "video") return { video: false }
+  return state.sessionID ? { video: true, sessionID: state.sessionID } : { video: true }
 }
 
 /** Whether the current URL is the video studio route (list or editor). */
-export const isVideoRoute = (): boolean => VIDEO_PATH.test(window.location.pathname)
+export const isVideoRoute = (): boolean => routeStateFromURL()?.scene === "video"
 
 /** Navigate to the video studio list or one project's editor. */
 export const writeVideoURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
-  const path = sessionID ? `/video/${encodeURIComponent(sessionID)}` : "/video"
-  if (window.location.pathname === path) return
-  const state = { OrangeAIVideo: sessionID ?? null }
-  if (mode === "replace") window.history.replaceState(state, "", path)
-  else window.history.pushState(state, "", path)
+  writeSceneRoute("video", sessionID, true, mode)
 }
 
 /** Navigate to the scheduled-tasks page or one task session. */
@@ -172,18 +169,13 @@ export const writeTasksURL = (
   sessionID: string | undefined,
   mode: "push" | "replace" = "push",
 ): void => {
-  const path = sessionID === undefined ? "/task" : `/task/${encodeURIComponent(sessionID)}`
-  const target = `${path}${window.location.hash}`
-  if (window.location.pathname === path) return
-  const state = { OrangeAITasks: sessionID ?? null }
-  if (mode === "replace") window.history.replaceState(state, "", target)
-  else window.history.pushState(state, "", target)
+  writeSceneRoute("task", sessionID, true, mode)
 }
 
 /** Read the session id encoded in the current pathname, if any. */
 export const sessionFromLocation = (): string | undefined => {
-  const match = SESSION_PATH.exec(window.location.pathname)
-  return match?.[1]
+  const state = routeStateFromURL()
+  return state?.scene === "session" ? state.sessionID : undefined
 }
 
 /** Navigate to one app center section (and an optional session). */
@@ -192,27 +184,17 @@ export const writeConfigURL = (
   sessionID?: string,
   mode: "push" | "replace" = "push",
 ): void => {
-  const path = sessionID === undefined ? `/${section}` : `/${section}/${encodeURIComponent(sessionID)}`
-  const target = `${path}${window.location.hash}`
-  if (window.location.pathname === path) return
-  const state = { OrangeAIConfig: section, OrangeAISession: sessionID ?? null }
-  if (mode === "replace") window.history.replaceState(state, "", target)
-  else window.history.pushState(state, "", target)
+  writeSceneRoute(section, sessionID, true, mode)
 }
 
 /** Replace the address with the canonical URL for a session (or root for none). */
 export const writeSessionURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
-  const path = sessionID === undefined ? SESSION_PATH_BASE : `/session/${encodeURIComponent(sessionID)}`
-  const target = `${path}${window.location.hash}`
-  if (window.location.pathname === path) return
-  const state = { OrangeAISession: sessionID ?? null }
-  if (mode === "replace") window.history.replaceState(state, "", target)
-  else window.history.pushState(state, "", target)
+  writeSceneRoute("session", sessionID, true, mode)
 }
 
-/** Subscribe to back/forward navigation. Returns an unsubscribe function. */
-export const onSessionURLChange = (listener: (sessionID: string | undefined) => void): (() => void) => {
-  const handler = (): void => listener(sessionFromLocation())
+/** Subscribe to back/forward navigation; returns a full route state. */
+export const onSessionURLChange = (listener: (state: RouteState | undefined) => void): (() => void) => {
+  const handler = (): void => listener(routeStateFromURL())
   window.addEventListener("popstate", handler)
   return () => window.removeEventListener("popstate", handler)
 }

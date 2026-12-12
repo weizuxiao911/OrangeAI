@@ -82,7 +82,7 @@ html[data-theme="dark"] .workbench-panel {
 }
 
 .workbench-panel__crumb--root {
-  max-width: 15rem;
+  max-width: none;
   color: var(--fg);
   font-weight: 600;
 }
@@ -93,13 +93,31 @@ html[data-theme="dark"] .workbench-panel {
   font-size: 0.75rem;
 }
 
-.workbench-panel__dot {
-  width: 0.4375rem;
-  height: 0.4375rem;
+/* 面包屑起点：文件夹位置图标，表达当前访问的系统文件目录路径。 */
+.workbench-panel__location {
+  width: 1.375rem;
+  height: 1.375rem;
   flex: none;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 0.1875rem color-mix(in srgb, var(--tone-accent) 13%, transparent);
+  display: grid;
+  place-items: center;
+  border-radius: 0.375rem;
+  color: var(--accent-active);
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.workbench-panel__location:hover {
+  background: color-mix(in srgb, var(--tone-accent) 20%, transparent);
+}
+
+.workbench-panel__location svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .workbench-panel__project {

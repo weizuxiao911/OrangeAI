@@ -39,6 +39,9 @@ mkdir -p "$APP_ROOT/logs"
 export APP_ROOT="$APP_ROOT"
 export WEB_APP="$ROOT/apps/web/dist"
 export PORT=34100
+# 产品版本由 launcher 注入；dev 从版本事实源读取，规范格式 000.003.003。
+DEV_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$ROOT/scripts/versions/macos.json" | head -1)"
+export APP_VERSION="${DEV_VERSION:-000.003.003}"
 
 echo "[4/4] launch server (watch) + web watcher"
 # 停掉旧的 web watcher，避免多个监听器重复重建

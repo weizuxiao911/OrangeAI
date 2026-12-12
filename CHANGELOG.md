@@ -5,9 +5,21 @@
 
 ## Unreleased
 
+## 0.3.4（2026-12-13）
+
+本地打包 macOS arm64 安装包（`dist/橙子AI.dmg`），版本号由 0.3.3 递增至 0.3.4（0.3.3 已发布到 GitHub Releases，不可重用）。
+
+- URL 路由重构：工作区从 `#workbench` hash 迁移到显式 pathname 段 `/{scene}/{sessionID}/work`，`?path=` 统一表达目录/文件绝对路径（替代原 file/dir/root 三参数）；5 种 URL 形态覆盖「左侧+对话」「对话+工作区」及上下文定位。工作区开合用 replaceState，会话/场景切换用 push。移除工作区 localStorage 持久化，未指定 `?path=` 时默认当前项目路径；服务端 SPA 白名单放宽到 `/work` 段。
+- 工作区显示时保留对话顶栏的侧栏切换按钮，可切出左侧面板。
+- 工作区顶栏路径按绝对路径逐段展示，每段可点击切到对应系统目录；定位统一走 `?path=`，工作区状态由 URL 唯一决定。
+- 工作区顶栏原装饰橙点改为文件夹位置图标按钮，作为面包屑起点表达当前访问的系统文件目录路径，点击切到根目录。
+- 工作区 agent 打开文件/目录支持绝对路径：传绝对路径时直接以其（或文件所在目录）为工作区根，不再因会话归属被拒绝；不传则用当前项目路径，保持默认行为。
+- 产品版本改由 launcher 通过 `APP_VERSION` 环境变量注入：server 不再按自身位置推导路径、不读版本文件（消除 `../../` 层级依赖）；desktop 壳用 `env!("CARGO_PKG_VERSION")` 注入，`dev-restart.sh` 从版本事实源注入；server 接受 `0.3.4` / `000.003.004` 两种格式并规范化，内置兜底 000.003.004。
+- 无项目对话时自动创建的目录名由 `YYYYMMddHHmm`（同分钟追加 -2/-3）改为 8 位短 hash：hash 由 uuid + 时间种子经 FNV-1a 生成（docker image 短 ID 风格），目录名与显示名均为该 hash 本身，无前缀，移除旧的时间格式化规范。
+
 ## 0.3.3（2026-12-11）
 
-本地打包 macOS arm64 安装包（`dist/橙子AI.dmg`）并重装验证通过：磁盘 .app 与运行 server 均为 0.3.3，首页产物 `index-1MIpCn5c.js`，`/health` 200、`/api/vcs/status` 200。未发布到 GitHub Releases（版本单调递增，基于未发布的 0.3.2）。
+本地打包 macOS arm64 安装包（`dist/橙子AI.dmg`）并重装验证通过：磁盘 .app 与运行 server 均为 0.3.3，`/health` 200、`/api/vcs/status` 200。已发布到 GitHub Releases（tag `macos-arm64-v0.3.3`，资产 `OrangeAI_0.3.3_aarch64.dmg`，SHA-256 与本地构建一致）。
 
 - 工作区 Markdown/MDX 预览按软换行渲染：真实换行与字面 `\n`（反斜杠 + n）都转成 `<br>`，修复试卷里选项挤在一行；代码块、行内代码里的 `\n` 保持字面显示。此前工作区预览误设 softBreaks=false 吞掉了真实换行。
 - 工作区 HTML 预览改为全量执行 JS：iframe sandbox 放开为 allow-scripts allow-same-origin，CSP 允许内联与外部脚本/样式（Tailwind CDN）、外链字体与 fetch，原型完整渲染并响应交互；兜底垫片在 Storage 原生不可用时提供内存实现，并包住 history.replaceState/pushState——srcdoc 文档无法改 URL，原型每次 render 抛 SecurityError 中断渲染白屏，兜底退写 location.hash。代价：同源后页面可访问宿主 localStorage 与本地 API，仅用于工作区受信任的原型文件。

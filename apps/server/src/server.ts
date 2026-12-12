@@ -201,10 +201,10 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
     // 只有定义过的场景路由回退到 index.html；未定义路径一律 404。
     const SPA_ROUTES = [
       /^\/$/,
-      /^\/session(?:\/(?:ses_[^/]+))?\/?$/,
-      /^\/task(?:\/(?:ses_[^/]+))?\/?$/,
-      /^\/video(?:\/(?:ses_[^/]+))?\/?$/,
-      /^\/(?:agents|skills|plugins|mcps)(?:\/(?:ses_[^/]+))?\/?$/,
+      /^\/session(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
+      /^\/task(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
+      /^\/video(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
+      /^\/(?:agents|skills|plugins|mcps)(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
     ]
     const isSpaRoute = SPA_ROUTES.some((pattern) => pattern.test(pathname))
     if (isSpaRoute && request.headers.accept?.includes("text/html")) {

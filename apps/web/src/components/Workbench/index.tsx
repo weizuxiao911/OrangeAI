@@ -29,6 +29,8 @@ export interface WorkbenchProps {
   readonly onOpenConfigFile?: ((path: string) => void) | undefined
   readonly onOpenConfigPlugin?: ((pluginID: string) => void) | undefined
   readonly directory?: string | undefined
+  /** 请求把工作区根切到某个绝对路径（点击顶栏路径段时触发）。 */
+  readonly onOpenDirectory?: ((absolute: string) => void) | undefined
   readonly onToast: (message: string) => void
   readonly onOpenRun: (task: AutomationInfo) => void
   readonly onSelectProject: () => void
@@ -45,6 +47,8 @@ interface NavigateRequest {
   readonly path: string
   readonly nonce: number
   readonly file?: string
+  /** ?path= 指定的绝对路径，优先于 path/file 直接 reveal。 */
+  readonly absolute?: string
 }
 
 const CloseIcon = () => (
@@ -85,6 +89,13 @@ const MoonIcon = () => (
   </svg>
 )
 
+/** 面包屑起点：文件夹位置图标，表达当前访问的系统文件目录路径。 */
+const LocationIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h3.2a2 2 0 0 1 1.5.7l1 1.1a2 2 0 0 0 1.5.7h5.8a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" />
+  </svg>
+)
+
 const SearchIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <circle cx="11" cy="11" r="6.4" />
@@ -93,17 +104,10 @@ const SearchIcon = () => (
 )
 
 export const Workbench = (props: WorkbenchProps) => {
-  const initial = workbenchLocationFromURL()
-  const initialFile = initial.file
-  const initialDir =
-    initial.dir ??
-    (initialFile && initialFile.includes("/")
-      ? initialFile.split("/").slice(0, -1).join("/")
-      : "")
-  const initialName =
-    initialFile && initialFile.includes("/") ? initialFile.split("/").pop() : initialFile
-  const [currentPath, setCurrentPath] = createSignal(initialDir)
-  const [currentFile, setCurrentFile] = createSignal(initialFile)
+  // ?path= 显式指定目录/文件绝对路径；currentPath 保持相对工作区根，供文件树与面包屑使用。
+  const initialPath = workbenchLocationFromURL().path
+  const [currentPath, setCurrentPath] = createSignal("")
+  const [currentFile, setCurrentFile] = createSignal<string | undefined>(undefined)
   const [refreshNonce, setRefreshNonce] = createSignal(0)
   const [changedPaths, setChangedPaths] = createSignal<readonly string[]>([])
   const [changedOpen, setChangedOpen] = createSignal<string | undefined>(undefined)
@@ -123,12 +127,8 @@ export const Workbench = (props: WorkbenchProps) => {
     onCleanup(() => window.removeEventListener(FILES_CHANGED_EVENT, onFilesChanged))
   })
   const [navigateRequest, setNavigateRequest] = createSignal<NavigateRequest | undefined>(
-    initialFile || initialDir
-      ? {
-          path: initialDir,
-          nonce: Date.now(),
-          ...(initialName ? { file: initialName } : {}),
-        }
+    initialPath
+      ? { path: "", nonce: Date.now(), absolute: initialPath }
       : undefined,
   )
   const [terminalRequest, setTerminalRequest] = createSignal<
@@ -136,13 +136,24 @@ export const Workbench = (props: WorkbenchProps) => {
   >(undefined)
 
   const syncURL = (path: string, file: string | undefined): void => {
-    writeWorkbenchState({
-      open: true,
-      ...(path.length > 0 ? { dir: path } : {}),
-      ...(file ? { file } : {}),
-    })
+    const root = props.directory?.replace(/\/+$/, "") ?? ""
+    const base = path.length > 0 ? `${root}/${path.replace(/^\/+/, "")}` : root
+    const absolute = file ? `${base}/${file.replace(/^\/+/, "")}` : base
+    writeWorkbenchState({ open: true, path: absolute || undefined })
   }
 
+  /** 绝对路径分段：每一段可点击切到对应的系统目录。 */
+  const absoluteCrumbs = (): ReadonlyArray<{ label: string; path: string }> => {
+    const dir = props.directory?.replace(/\/+$/, "")
+    if (!dir || !dir.startsWith("/")) return []
+    const parts = dir.split("/").filter(Boolean)
+    return parts.map((label, index) => ({
+      label,
+      path: `/${parts.slice(0, index + 1).join("/")}`,
+    }))
+  }
+
+  /** 工作目录内的相对子路径分段。 */
   const breadcrumbs = () => {
     const parts = currentPath().split("/").filter(Boolean)
     return parts.map((label, index) => ({
@@ -202,7 +213,6 @@ export const Workbench = (props: WorkbenchProps) => {
     <aside class="workbench-panel" aria-label="工作区">
       <header class="workbench-panel__head">
         <div class="workbench-panel__heading">
-          <span class="workbench-panel__dot" aria-hidden="true" />
           <Show
             when={props.mode === "default"}
             fallback={
@@ -216,12 +226,28 @@ export const Workbench = (props: WorkbenchProps) => {
             <nav class="workbench-panel__breadcrumbs" aria-label="工作目录路径">
               <button
                 type="button"
-                class="workbench-panel__crumb workbench-panel__crumb--root"
-                title="回到工作目录根"
-                onClick={() => navigate("")}
+                class="workbench-panel__location"
+                title="根目录 /"
+                aria-label="切到根目录"
+                onClick={() => props.onOpenDirectory?.("/")}
               >
-                {props.project}
+                <LocationIcon />
               </button>
+              <For each={absoluteCrumbs()}>
+                {(crumb, index) => (
+                  <>
+                    <Show when={index() > 0}><span class="workbench-panel__sep">/</span></Show>
+                    <button
+                      type="button"
+                      class="workbench-panel__crumb workbench-panel__crumb--root"
+                      title={crumb.path}
+                      onClick={() => props.onOpenDirectory?.(crumb.path)}
+                    >
+                      {crumb.label}
+                    </button>
+                  </>
+                )}
+              </For>
               <For each={breadcrumbs()}>
                 {(crumb) => (
                   <>

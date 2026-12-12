@@ -68,8 +68,8 @@ import {
   type ConfigSection,
   workbenchFromLocation,
   workbenchLocationFromURL,
-  workbenchPositionOf,
-  saveWorkbenchPosition,
+  pathQueryFromLocation,
+  type RouteState,
   writeConfigURL,
   writeSessionURL,
   taskSessionFromLocation,
@@ -497,17 +497,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const [modelsOpen, setModelsOpen] = createSignal(false)
   const [projects, setProjects] = createSignal<readonly ProjectChoice[]>([])
   const [workspace, setWorkspace] = createSignal<string | undefined>(undefined)
-  const projectLabelFor = (directory: string): string => {
-    const root = workspace()
-    if (root !== undefined && directory.startsWith(`${root}/`)) {
-      const name = directory.slice(root.length + 1)
-      const match = /^ws-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(name)
-      if (match) {
-        return `工作区 · ${Number(match[2])}月${Number(match[3])}日 ${match[4]}:${match[5]}`
-      }
-    }
-    return projectLabel(directory)
-  }
+  const projectLabelFor = (directory: string): string => projectLabel(directory)
   // 侧栏只展示“已收藏”的项目（有名字）。新对话、自动工作区、当前会话都不会
   // 自动进入列表；需要用户显式「加入项目」。
   const [agents, setAgents] = createSignal<readonly AgentChoice[]>([])
@@ -714,8 +704,14 @@ export const Chatbot = (props: ChatbotProps) => {
     videoLocationFromURL().sessionID,
   )
   const [fileRequest, setFileRequest] = createSignal<FileRequest | undefined>(undefined)
-  // agent 打开工作区时可指定根目录；未指定时跟随当前会话目录。
-  const [workbenchDirectory, setWorkbenchDirectory] = createSignal<string | undefined>(undefined)
+  // 工作区根目录由 ?path= 显式指定（绝对路径刷新可恢复）；未指定时用当前项目/会话目录。
+  // path 若是文件则取其父目录作为工作区根，目录则直接用。
+  const initialDirFromPath = ((): string | undefined => {
+    const p = pathQueryFromLocation()
+    if (!p || !p.startsWith("/")) return undefined
+    return /\.[a-z0-9]+$/i.test(p) ? p.slice(0, p.lastIndexOf("/")) : p
+  })()
+  const [workbenchDirectory, setWorkbenchDirectory] = createSignal<string | undefined>(initialDirFromPath)
   // agent 通过 ui.refresh_workspace 递增它，驱动 Workbench 重新加载文件树。
   const [workspaceRefreshNonce, setWorkspaceRefreshNonce] = createSignal(0)
   const [splitRatio, setSplitRatio] = createSignal(readSplitRatio())
@@ -790,7 +786,7 @@ export const Chatbot = (props: ChatbotProps) => {
       ? `--split-main:${(1 - splitRatio()) * 100}%;--split-workbench:${splitRatio() * 100}%`
       : undefined
 
-  // 打开工作区前的侧栏状态；URL 直接带 #workbench 时默认收起侧栏。
+  // 打开工作区前的侧栏状态；URL 直接带 /work 时默认收起侧栏。
   let sidebarBeforeWorkbench = !sidebarMedia.matches
   // 工作区位置（文件树目录 + 预览文件）按项目与会话持久化。
   // 组合键 = 项目 id + 会话 id；无会话的新对话用项目下的固定占位键。
@@ -802,20 +798,10 @@ export const Chatbot = (props: ChatbotProps) => {
   }
   const currentWorkbenchKey = (): string | undefined =>
     workbenchKeyOf(selectedProject()?.id, session()?.id)
-  const saveWorkbenchFor = (key: string | undefined): void => {
-    if (!key) return
-    const loc = workbenchLocationFromURL()
-    saveWorkbenchPosition(key, { dir: loc.dir ?? "", file: loc.file ?? "" })
-  }
-  const restoreWorkbenchFor = (key: string | undefined): void => {
-    if (!key) return
-    const position = workbenchPositionOf(key)
-    writeWorkbenchState({
-      open: true,
-      ...(position?.dir ? { dir: position.dir } : {}),
-      ...(position?.file ? { file: position.file } : {}),
-    })
-  }
+  // 工作区状态完全由 URL 表达（/work + ?path=），不再写入 localStorage。
+  // 保留空实现以兼容调用点；切换会话时 URL 决定工作区位置，无需额外恢复。
+  const saveWorkbenchFor = (_key: string | undefined): void => {}
+  const restoreWorkbenchFor = (_key: string | undefined): void => {}
   /** 依据 URL hash 同步工作区与左侧栏：打开工作区时收起侧栏，关闭时恢复。 */
   const syncWorkbenchFromLocation = (): void => {
     const open = workbenchFromLocation()
@@ -937,16 +923,6 @@ export const Chatbot = (props: ChatbotProps) => {
     return `/${parts.join("/")}`
   }
 
-  /** 命令目录必须落在当前会话目录内，避免别的会话把工作区带到别处。 */
-  const outsideSession = (directory: string | undefined): boolean => {
-    if (!directory) return false
-    const current = workspaceDirectory()
-    if (current === undefined) return false
-    const base = resolveWorkspacePath("/", current)
-    const candidate = resolveWorkspacePath(base, directory)
-    return candidate !== base && !candidate.startsWith(`${base}/`)
-  }
-
   const uiActions: UIActions = {
     // URL 是当前窗口的第一事实源；配置/任务页没有会话路径时退回正在展示的会话。
     // 两侧都存在时必须一致，避免切换会话的过渡期把命令落到旧窗口。
@@ -961,31 +937,40 @@ export const Chatbot = (props: ChatbotProps) => {
     },
     openWorkbench: (_mode, directory) => {
       // 只打开右侧工作区；左侧主区保持当前 chatbot（与侧栏「工作台」按钮一致）。
-      if (outsideSession(directory)) {
-        toast("该目录不属于当前会话，已取消打开工作区")
-        return
-      }
-      if (directory && !session()) {
-        setApiDirectory(directory)
-        const project = projects().find((item) => item.canonical === directory)
+      // 传绝对路径时直接以它为工作区根；不传则用当前会话/项目目录。
+      const workDir = directory?.startsWith("/")
+        ? resolveWorkspacePath("/", directory)
+        : workspaceDirectory()
+      if (workDir) {
+        setApiDirectory(workDir)
+        const project = projects().find((item) => item.canonical === workDir)
         if (project) setSelectedProject(project)
       }
-      setWorkbenchDirectory(workspaceDirectory())
+      setWorkbenchDirectory(workDir)
       showWorkbench()
+      if (workDir) {
+        writeWorkbenchState({ open: true, path: workDir })
+      }
     },
     openFile: (path, directory) => {
       // 只打开右侧工作区并预览文件；左侧保持 chatbot。
-      if (outsideSession(directory)) {
-        toast("该文件不在当前会话的工作目录里，已取消打开")
-        return
-      }
-      if (directory && !session()) {
-        setApiDirectory(directory)
-        const project = projects().find((item) => item.canonical === directory)
+      // 绝对路径（directory 或 path）直接以其所在目录为工作区根；否则用当前会话/项目目录。
+      const workDir = directory?.startsWith("/")
+        ? resolveWorkspacePath("/", directory)
+        : path.startsWith("/")
+          ? resolveWorkspacePath("/", path.slice(0, path.lastIndexOf("/")))
+          : workspaceDirectory()
+      if (workDir) {
+        setApiDirectory(workDir)
+        const project = projects().find((item) => item.canonical === workDir)
         if (project) setSelectedProject(project)
       }
-      setWorkbenchDirectory(workspaceDirectory())
+      setWorkbenchDirectory(workDir)
       showWorkbench()
+      const absoluteFile = path.startsWith("/") ? path : workDir ? `${workDir}/${path}` : path
+      if (absoluteFile.startsWith("/")) {
+        writeWorkbenchState({ open: true, path: absoluteFile })
+      }
       setFileRequest({ path, nonce: Date.now() })
     },
     openSession: (sessionID) => {
@@ -1131,7 +1116,7 @@ export const Chatbot = (props: ChatbotProps) => {
 
   /**
    * 视频创作：选中/创建项目后，保证根目录有 manifest.json 与六个约定目录，
-   * 然后把该目录设为工作区根并展开工作区（写 #workbench）。
+   * 然后把该目录设为工作区根并展开工作区（写 /work）。
    */
   const ensureVideoAndOpen = (directory: string): void => {
     setWorkbenchDirectory(directory)
@@ -1916,7 +1901,7 @@ export const Chatbot = (props: ChatbotProps) => {
     startFreshChat({ panel: section, agent, writeURL: () => writeConfigURL(section) })
   }
 
-  /** 进入应用中心（与定时任务同构）：设置预设，会话按落地目录恢复；工作区开合由 #workbench 决定。 */
+  /** 进入应用中心（与定时任务同构）：设置预设，会话按落地目录恢复；工作区开合由 /work 决定。 */
   const enterConfig = async (section: ConfigSection = "agents"): Promise<void> => {
     setScene("app")
     const current = session()
@@ -2286,9 +2271,15 @@ export const Chatbot = (props: ChatbotProps) => {
       if (match) void openSession(match)
       else writeSessionURL(undefined, "replace")
     })
-    const offURL = onSessionURLChange((sessionID) => {
-      // URL hash #workbench drives the right-side workbench layout.
+    const offURL = onSessionURLChange((_routeState) => {
+      // URL 的 /work 段驱动右侧工作区布局；sessionID 从当前 URL 解析。
+      const sessionID = sessionFromLocation()
       syncWorkbenchFromLocation()
+      // ?path= 显式指定时同步工作区根；未指定时跟随当前项目/会话目录。
+      const routePath = pathQueryFromLocation()
+      if (routePath) {
+        setWorkbenchDirectory(routePath.startsWith("/") ? routePath : undefined)
+      }
       // 视频创作路由：工作区固定展示剪辑器，聊天跟随 URL 里的会话。
       if (isVideoRoute()) {
         setScene("video")
@@ -2341,13 +2332,8 @@ export const Chatbot = (props: ChatbotProps) => {
         .then((info) => void openSession(info))
         .catch(() => writeSessionURL(undefined, "replace"))
     })
-    const onHash = (): void => {
-      syncWorkbenchFromLocation()
-    }
-    window.addEventListener("hashchange", onHash)
     onCleanup(() => {
       offURL()
-      window.removeEventListener("hashchange", onHash)
     })
     void refreshAgents()
     const controller = new AbortController()
@@ -2569,18 +2555,26 @@ export const Chatbot = (props: ChatbotProps) => {
     }
   }
 
-  /** 未选项目时在 projects 下建 YYYYMMddHHmm 子目录；重名追加 -2、-3。 */
-  const nextTimestampDirectory = async (): Promise<string> => {
+  /** 由 uuid + 时间种子生成 8 位十六进制短 ID（docker image 风格）。 */
+  const shortHash = (): string => {
+    const seed = `${crypto.randomUUID()}-${Date.now()}-${Math.floor(Math.random() * 0xffffffff)}`
+    // FNV-1a 32 位，输出 8 位十六进制。
+    let hash = 0x811c9dc5
+    for (let i = 0; i < seed.length; i += 1) {
+      hash ^= seed.charCodeAt(i)
+      hash = Math.imul(hash, 0x01000193)
+    }
+    return (hash >>> 0).toString(16).padStart(8, "0")
+  }
+
+  /** 未选项目时在 projects 下建 <8位短hash> 子目录。 */
+  const nextWorkspaceDirectory = async (): Promise<string> => {
     const root = workspace()
     if (!root) throw new Error("还没有拿到数据根目录，请稍后重试")
-    const pad = (value: number): string => String(value).padStart(2, "0")
-    const now = new Date()
-    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}`
     const base = root.replace(/\/+$/, "")
-    let directory = `${base}/${stamp}`
-    let sequence = 2
+    let directory = `${base}/${shortHash()}`
     while (await api.statFile(directory).then(() => true).catch(() => false)) {
-      directory = `${base}/${stamp}-${sequence++}`
+      directory = `${base}/${shortHash()}`
     }
     await api.createDirectory(directory)
     return directory
@@ -2591,8 +2585,8 @@ export const Chatbot = (props: ChatbotProps) => {
     if (!existing) {
       const chosen = selectedProject()
       const explicit = chosen?.canonical?.trim() ? chosen.canonical : undefined
-      // 未选项目时自动建时间戳目录作为本次对话的工作目录。
-      const directory = explicit ?? (await nextTimestampDirectory())
+      // 未选项目时自动建短 hash 工作区目录作为本次对话的工作目录。
+      const directory = explicit ?? (await nextWorkspaceDirectory())
       const workspaceChoice: ProjectChoice = explicit && chosen
         ? chosen
         : { id: `local:${directory}`, canonical: directory, label: projectLabelFor(directory), created: Date.now(), updated: Date.now() }
@@ -3136,8 +3130,8 @@ export const Chatbot = (props: ChatbotProps) => {
     readonly directory?: string
     readonly writeURL: () => void
   }): void => {
-    // 进入任务场景时保留工作区与 #workbench（刷新 /task#workbench 不能丢 hash）。
-    // 进入任务或应用中心时保留工作区与 #workbench（刷新不能丢 hash）。
+    // 进入任务场景时保留工作区与 /work（刷新 /task/.../work 不能丢工作区状态）。
+    // 进入任务或应用中心时保留工作区与 /work（刷新不能丢工作区状态）。
     if (workbenchOpen() && options.panel !== "task" && !isConfigSection(options.panel)) {
       setWorkbenchOpen(false)
       setSidebarOpen(sidebarBeforeWorkbench)
@@ -4447,7 +4441,7 @@ export const Chatbot = (props: ChatbotProps) => {
               onSelectPanel={(panel) => {
                 if (panel === "task") {
                   openTaskCenter()
-                  // 侧栏入场的展示效果：隐藏侧栏、展开工作区并写入 #workbench。
+                  // 侧栏入场的展示效果：隐藏侧栏、展开工作区并写入 /work。
                   sidebarBeforeWorkbench = sidebarOpen()
                   setSidebarOpen(false)
                   setWorkbenchOpen(true)
@@ -4456,7 +4450,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 }
                 if (panel === "agents" || panel === "skills" || panel === "plugins" || panel === "mcps") {
                   void enterConfig(panel)
-                  // 与定时任务同构的入场：隐藏侧栏、展开工作区并写入 #workbench。
+                  // 与定时任务同构的入场：隐藏侧栏、展开工作区并写入 /work。
                   sidebarBeforeWorkbench = sidebarOpen()
                   setSidebarOpen(false)
                   setWorkbenchOpen(true)
@@ -5171,6 +5165,12 @@ export const Chatbot = (props: ChatbotProps) => {
             onOpenConfigFile={(path) => openConfigPath(path)}
             onOpenConfigPlugin={(id) => openConfigPlugin(id)}
             directory={workbenchDirectory() ?? (session() ? sessionDirectory(session()!) : selectedProject()?.canonical)}
+            onOpenDirectory={(absolute) => {
+              setWorkbenchDirectory(absolute)
+              setApiDirectory(absolute)
+              setFileRequest(undefined)
+              writeWorkbenchState({ open: true, path: absolute })
+            }}
             onToast={toast}
             onOpenRun={openTaskRun}
             onSelectProject={openProjectPicker}

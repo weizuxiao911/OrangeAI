@@ -48,7 +48,7 @@ export interface FileWorkbenchProps {
   readonly onOpenTerminal?: ((directory: string) => void) | undefined
   readonly onPathChange?: ((path: string) => void) | undefined
   readonly onSelectChange?: ((path: string | undefined) => void) | undefined
-  readonly navigateRequest?: { readonly path: string; readonly nonce: number; readonly file?: string } | undefined
+  readonly navigateRequest?: { readonly path: string; readonly nonce: number; readonly file?: string; readonly absolute?: string } | undefined
   readonly refreshNonce?: number | undefined
   /** Agent-changed absolute paths; a new nonce triggers a targeted refresh. */
   readonly changedPaths?: readonly string[] | undefined
@@ -1072,6 +1072,10 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (!request || request.nonce === lastNavigateNonce) return
     if (!props.directory) return
     lastNavigateNonce = request.nonce
+    if (request.absolute) {
+      void revealPath(request.absolute).catch(() => load(request.path))
+      return
+    }
     void load(request.path).then(async () => {
       if (request.file) await openEntry({ path: request.file, type: "file" })
     })
