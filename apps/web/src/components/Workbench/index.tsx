@@ -7,11 +7,7 @@ import { TerminalDock } from "./TerminalDock"
 import type { AutomationInfo } from "../../services/automation"
 import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fileEvents"
 import { isDark, setThemeMode } from "../../services/theme"
-import {
-  workbenchLocationFromURL,
-  writeWorkbenchState,
-  type ConfigSection,
-} from "../../services/route"
+import { writeWorkbenchState, type ConfigSection } from "../../services/route"
 import "./Workbench.css"
 
 export interface WorkbenchProps {
@@ -29,6 +25,8 @@ export interface WorkbenchProps {
   readonly onOpenConfigFile?: ((path: string) => void) | undefined
   readonly onOpenConfigPlugin?: ((pluginID: string) => void) | undefined
   readonly directory?: string | undefined
+  /** URL 的 ?path=：绝对路径，目录直接显示，文件按其父目录定位并打开。 */
+  readonly routePath?: string | undefined
   /** 请求把工作区根切到某个绝对路径（点击顶栏路径段时触发）。 */
   readonly onOpenDirectory?: ((absolute: string) => void) | undefined
   readonly onToast: (message: string) => void
@@ -105,7 +103,6 @@ const SearchIcon = () => (
 
 export const Workbench = (props: WorkbenchProps) => {
   // ?path= 显式指定目录/文件绝对路径；currentPath 保持相对工作区根，供文件树与面包屑使用。
-  const initialPath = workbenchLocationFromURL().path
   const [currentPath, setCurrentPath] = createSignal("")
   const [currentFile, setCurrentFile] = createSignal<string | undefined>(undefined)
   const [refreshNonce, setRefreshNonce] = createSignal(0)
@@ -126,11 +123,17 @@ export const Workbench = (props: WorkbenchProps) => {
     window.addEventListener(FILES_CHANGED_EVENT, onFilesChanged)
     onCleanup(() => window.removeEventListener(FILES_CHANGED_EVENT, onFilesChanged))
   })
-  const [navigateRequest, setNavigateRequest] = createSignal<NavigateRequest | undefined>(
-    initialPath
-      ? { path: "", nonce: Date.now(), absolute: initialPath }
-      : undefined,
-  )
+  const [navigateRequest, setNavigateRequest] = createSignal<NavigateRequest | undefined>(undefined)
+  /** 工作区自己写入的最后一个 ?path=；用于区分「外部 URL 变化」与「自己刚写的定位」。 */
+  let lastWrittenPath: string | undefined
+  // URL 的 ?path= 每次外部变化都重新定位；刷新、前进后退、手动改地址都走这里。
+  let routeNonce = 0
+  createEffect(() => {
+    const target = props.routePath
+    if (!target) return
+    if (target === lastWrittenPath) return
+    setNavigateRequest({ path: "", nonce: ++routeNonce, absolute: target })
+  })
   const [terminalRequest, setTerminalRequest] = createSignal<
     { readonly directory: string; readonly nonce: number } | undefined
   >(undefined)
@@ -146,6 +149,7 @@ export const Workbench = (props: WorkbenchProps) => {
     const root = props.directory?.replace(/\/+$/, "") ?? ""
     const base = path.length > 0 ? `${root}/${path.replace(/^\/+/, "")}` : root
     const absolute = file ? `${base}/${file.replace(/^\/+/, "")}` : base
+    lastWrittenPath = absolute || undefined
     writeWorkbenchState({ open: true, path: absolute || undefined })
   }
 
@@ -197,7 +201,8 @@ export const Workbench = (props: WorkbenchProps) => {
 
   const handleSelectChange = (file: string | undefined): void => {
     setCurrentFile(file)
-    syncURL(currentPath(), file)
+    // file 相对工作区根、已含子目录；不能再叠加 currentPath，否则会出现 docs/docs。
+    syncURL("", file)
   }
 
   let lastDirectory: string | undefined
@@ -213,8 +218,13 @@ export const Workbench = (props: WorkbenchProps) => {
     setCurrentPath("")
     setCurrentFile(undefined)
     // 目录变化只重置内部视图。URL 由调用方（会话切换、面包屑、agent 指令）显式写入，
-    // 这里不再反向写回，避免刷新时把 ?path= 改写成根目录。
-    setNavigateRequest({ path: "", nonce: Date.now() })
+    // 这里不再反向写回，避免刷新时把 ?path= 改写成根目录；
+    // URL 有 ?path= 时按它定位，不被根目录重载覆盖。
+    setNavigateRequest(
+      props.routePath
+        ? { path: "", nonce: Date.now(), absolute: props.routePath }
+        : { path: "", nonce: Date.now() },
+    )
   })
 
   return (

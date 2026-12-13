@@ -62,6 +62,7 @@ import {
   isTasksRoute,
   isVideoRoute,
   onSessionURLChange,
+  ROUTE_CHANGE_EVENT,
   sessionFromLocation,
   videoLocationFromURL,
   writeVideoURL,
@@ -705,14 +706,43 @@ export const Chatbot = (props: ChatbotProps) => {
     videoLocationFromURL().sessionID,
   )
   const [fileRequest, setFileRequest] = createSignal<FileRequest | undefined>(undefined)
-  // 工作区根目录由 ?path= 显式指定（绝对路径刷新可恢复）；未指定时用当前项目/会话目录。
-  // path 若是文件则取其父目录作为工作区根，目录则直接用。
-  const initialDirFromPath = ((): string | undefined => {
-    const p = pathQueryFromLocation()
-    if (!p || !p.startsWith("/")) return undefined
-    return /\.[a-z0-9]+$/i.test(p) ? p.slice(0, p.lastIndexOf("/")) : p
-  })()
-  const [workbenchDirectory, setWorkbenchDirectory] = createSignal<string | undefined>(initialDirFromPath)
+  // 工作区根只认 URL 的 ?path=：目录即根，文件取父目录；没有 ?path= 时才用会话/项目目录。
+  const [workbenchDirectory, setWorkbenchDirectory] = createSignal<string | undefined>(undefined)
+  const [urlWorkRoot, setUrlWorkRoot] = createSignal<string | undefined>(undefined)
+  const [routeTick, setRouteTick] = createSignal(0)
+  const routePath = (): string | undefined => {
+    routeTick()
+    const value = pathQueryFromLocation()
+    return value && value.startsWith("/") ? value : undefined
+  }
+  createEffect(() => {
+    const target = routePath()
+    const base = workspaceDirectory()
+    const inside =
+      base !== undefined &&
+      target !== undefined &&
+      (target === base || target.startsWith(`${base.replace(/\/+$/, "")}/`))
+    // URL 定位在当前工作目录内时沿用该根，相对路径才能对上文件树；根外才需要另选根。
+    if (!target || inside) {
+      setUrlWorkRoot(undefined)
+      return
+    }
+    let cancelled = false
+    onCleanup(() => {
+      cancelled = true
+    })
+    void api
+      .statFile(target)
+      .then((info) => {
+        if (cancelled) return
+        setUrlWorkRoot(
+          info.type === "directory" ? target : target.slice(0, Math.max(1, target.lastIndexOf("/"))),
+        )
+      })
+      .catch(() => {
+        if (!cancelled) setUrlWorkRoot(undefined)
+      })
+  })
   // agent 通过 ui.refresh_workspace 递增它，驱动 Workbench 重新加载文件树。
   const [workspaceRefreshNonce, setWorkspaceRefreshNonce] = createSignal(0)
   const [splitRatio, setSplitRatio] = createSignal(readSplitRatio())
@@ -2215,6 +2245,12 @@ export const Chatbot = (props: ChatbotProps) => {
       window.clearTimeout(bootMinTimer)
       window.clearTimeout(bootDeadlineTimer)
     })
+    // ?path= 是工作区唯一真相源：URL 每次写入后重新解析一次。
+    const onRouteChange = (): void => {
+      setRouteTick((value) => value + 1)
+    }
+    window.addEventListener(ROUTE_CHANGE_EVENT, onRouteChange)
+    onCleanup(() => window.removeEventListener(ROUTE_CHANGE_EVENT, onRouteChange))
     if (!session()) setDraft(drafts()[NEW_SESSION_KEY] ?? "")
     void refreshCatalog()
     void api
@@ -5168,7 +5204,8 @@ export const Chatbot = (props: ChatbotProps) => {
             onAppSection={(section) => switchConfigSection(section)}
             onOpenConfigFile={(path) => openConfigPath(path)}
             onOpenConfigPlugin={(id) => openConfigPlugin(id)}
-            directory={workbenchDirectory() ?? (session() ? sessionDirectory(session()!) : selectedProject()?.canonical)}
+            directory={urlWorkRoot() ?? (routePath() ? workspaceDirectory() : (workbenchDirectory() ?? workspaceDirectory()))}
+            routePath={routePath()}
             onOpenDirectory={(absolute) => {
               setWorkbenchDirectory(absolute)
               setApiDirectory(absolute)

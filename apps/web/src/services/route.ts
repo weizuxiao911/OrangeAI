@@ -87,6 +87,9 @@ export const writePathQuery = (path: string | undefined, mode: "push" | "replace
 /** 读取 ?path=。 */
 export const pathQueryFromLocation = (): string | undefined => routeStateFromURL()?.path
 
+/** URL 被写入后广播；界面据此重新读取 location（?path= 是工作区唯一真相源）。 */
+export const ROUTE_CHANGE_EVENT = "orange:route-change"
+
 /** 构造并写入 URL。 */
 const writeRoute = (
   scene: Scene,
@@ -105,6 +108,7 @@ const writeRoute = (
   const state = { OrangeAISession: sessionID ?? null, OrangeAIScene: scene, OrangeAIWork: work }
   if (mode === "replace") window.history.replaceState(state, "", target)
   else window.history.pushState(state, "", target)
+  window.dispatchEvent(new Event(ROUTE_CHANGE_EVENT))
 }
 
 /** 场景与会话写入：保留当前工作区开合与 ?path=。 */
