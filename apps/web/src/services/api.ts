@@ -219,8 +219,9 @@ export const api = {
     request<{ path: string; entries: FileSystemEntry[] }>(
       `/api/fs/browse?path=${encodeURIComponent(path)}`,
     ),
+  // 服务端直接返回元数据对象，不包 {data}，所以用 request 而非 dataOf。
   statFile: (path: string) =>
-    dataOf<FileSystemStatInfo>(`/api/fs/stat?path=${encodeURIComponent(path)}`),
+    request<FileSystemStatInfo>(`/api/fs/stat?path=${encodeURIComponent(path)}`),
   /** 工作目录的未提交变更；非 git 目录返回空数组。 */
   vcsStatus: (directory: string) =>
     request<{ location: { directory?: string }; data: VcsFileStatus[] }>(

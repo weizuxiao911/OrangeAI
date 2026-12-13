@@ -1073,7 +1073,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (!props.directory) return
     lastNavigateNonce = request.nonce
     if (request.absolute) {
-      void revealPath(request.absolute).catch(() => load(request.path))
+      void revealPath(request.absolute)
       return
     }
     void load(request.path).then(async () => {
@@ -1167,15 +1167,27 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     })
   })
 
-  const revealPath = async (input: string): Promise<void> => {    const directory = props.directory
+  /** 按绝对路径定位：URL 是唯一真相源，目标是什么就显示什么。 */
+  const revealPath = async (input: string): Promise<void> => {
+    const directory = props.directory
     if (!directory) return
     const normalized = asRelative(input)
     const parts = normalized.split("/").filter(Boolean)
-    if (parts.length === 0) return
+    if (parts.length === 0) {
+      await load("")
+      return
+    }
+    const full = `${directory.replace(/\/+$/, "")}/${normalized}`
     const parent = parts.slice(0, -1).join("/")
     const name = parts[parts.length - 1]!
+    // 目标不存在时 statFile 会失败：退到父目录，不打断工作区加载。
+    const target = await api.statFile(full).catch(() => undefined)
+    if (target?.type === "directory") {
+      await load(normalized)
+      return
+    }
     await load(parent)
-    await openEntry({ path: name, type: "file" })
+    if (target?.type === "file") await openEntry({ path: name, type: "file" })
   }
 
   /** Directory of the markdown file being previewed, for relative links/images. */

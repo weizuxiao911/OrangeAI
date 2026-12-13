@@ -212,7 +212,8 @@ export const Workbench = (props: WorkbenchProps) => {
     lastDirectory = directory
     setCurrentPath("")
     setCurrentFile(undefined)
-    syncURL("", undefined)
+    // 目录变化只重置内部视图。URL 由调用方（会话切换、面包屑、agent 指令）显式写入，
+    // 这里不再反向写回，避免刷新时把 ?path= 改写成根目录。
     setNavigateRequest({ path: "", nonce: Date.now() })
   })
 

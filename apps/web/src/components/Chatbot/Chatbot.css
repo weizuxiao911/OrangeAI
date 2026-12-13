@@ -652,9 +652,6 @@
   padding: 0 0.5rem;
   max-width: none;
 }
-.app--workbench .context-button--project {
-  display: none;
-}
 
 @media (max-width: 900px) {
   .composer-wrap {

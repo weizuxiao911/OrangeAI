@@ -71,6 +71,7 @@ import {
   pathQueryFromLocation,
   type RouteState,
   writeConfigURL,
+  writePathQuery,
   writeSessionURL,
   taskSessionFromLocation,
   writeTasksURL,
@@ -1798,10 +1799,9 @@ export const Chatbot = (props: ChatbotProps) => {
     stickToBottom = true
     setJumpVisible(false)
     if (switching) {
-      // Workbench state is scoped to the session. An agent-opened directory
-      // must never leak into the next session. Clear it, then restore the new
-      // session's persisted position below.
-      setWorkbenchDirectory(undefined)
+      // 刷新带 ?path= 时保留 URL 派生的工作区目录（不覆盖成会话项目根）；
+      // 点侧栏入口已由 enterSidebar 清掉 path，此处让工作区回到默认目录。
+      if (!pathQueryFromLocation()) setWorkbenchDirectory(undefined)
       setFileRequest(undefined)
     }
     setSession(info)
@@ -3381,6 +3381,12 @@ export const Chatbot = (props: ChatbotProps) => {
     void openSession(latest)
   }
 
+  /** 侧栏入口统一先清掉 ?path=：后续 writeRoute 读到的 current.path 为空，写出的 URL 不再带定位。 */
+  const enterSidebar = (action: () => void): void => {
+    writePathQuery(undefined)
+    action()
+  }
+
   /** 最近工作的重命名：把显示名写到该目录所有会话的 metadata。 */
   const renameRecentProject = async (project: RecentWorkProject, name: string): Promise<void> => {
     const targets = sessions().filter((info) => {
@@ -4436,9 +4442,10 @@ export const Chatbot = (props: ChatbotProps) => {
               activePanel={activePanel()}
               recentProjects={recentWorkProjects()}
               currentWorkDirectory={currentWorkDirectory()}
-              onNewChat={startNewChat}
-              onOpenVideo={() => openVideoCenter()}
+              onNewChat={() => enterSidebar(startNewChat)}
+              onOpenVideo={() => enterSidebar(() => openVideoCenter())}
               onSelectPanel={(panel) => {
+                enterSidebar(() => {})
                 if (panel === "task") {
                   openTaskCenter()
                   // 侧栏入场的展示效果：隐藏侧栏、展开工作区并写入 /work。
@@ -4462,14 +4469,14 @@ export const Chatbot = (props: ChatbotProps) => {
                 setActivePanel(panel)
               }}
               onCreateProject={() => openProjectPicker()}
-              onSelectProject={selectProject}
+              onSelectProject={(project) => enterSidebar(() => selectProject(project))}
               onRenameProject={renameProject}
               onUnpinProject={unpinProject}
               onManageProjects={() => {
                 setProjectsManagerOpen(true)
                 void refreshProjects()
               }}
-              onOpenRecentProject={openRecentProject}
+              onOpenRecentProject={(project) => enterSidebar(() => openRecentProject(project))}
               onRenameRecentProject={renameRecentProject}
               onDeleteRecentProject={deleteRecentProject}
             />
@@ -5018,7 +5025,6 @@ export const Chatbot = (props: ChatbotProps) => {
             />
             <div class="composer__bar">
               <div class="composer__tools">
-                <Show when={!isPresetPanel(activePanel()) && activePanel() !== "task"}>
                 <button
                   class="context-button context-button--project"
                   title={selectedProject()?.label ?? "选择项目"}
@@ -5031,7 +5037,6 @@ export const Chatbot = (props: ChatbotProps) => {
                   <span>{selectedProject()?.label ?? "选择项目"}</span>
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
-                </Show>
                 <Show when={!isPresetPanel(activePanel()) || isConfigSection(activePanel())}>
                 <button class="context-button" title={selectedAgent()?.name ?? "召唤专家"} onClick={openAgentPicker} aria-haspopup="dialog">
                   <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
