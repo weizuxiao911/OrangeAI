@@ -53,31 +53,6 @@
   font: 0.625rem/1.125rem var(--mono);
 }
 
-.changes-list__refresh {
-  flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-  display: grid;
-  place-items: center;
-  border-radius: 0.4375rem;
-  color: var(--fg-faint);
-}
-
-.changes-list__refresh:hover {
-  background: color-mix(in srgb, var(--tone-accent) 10%, transparent);
-  color: var(--accent-active);
-}
-
-.changes-list__refresh svg {
-  width: 0.8125rem;
-  height: 0.8125rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .changes-list__entries {
   flex: 1;
   min-height: 0;

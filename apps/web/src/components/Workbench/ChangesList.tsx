@@ -33,18 +33,6 @@ export const ChangesList = (props: ChangesListProps) => (
         )}
       </Show>
       <span class="changes-list__count">{props.changes?.length ?? 0}</span>
-      <button
-        type="button"
-        class="changes-list__refresh"
-        aria-label="刷新变更"
-        title="刷新变更"
-        onClick={props.onRefresh}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M20 12a8 8 0 1 1-2.3-5.7" />
-          <path d="M20 4v5h-5" />
-        </svg>
-      </button>
     </div>
     <Show
       when={!props.loading}
