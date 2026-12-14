@@ -162,6 +162,21 @@ export interface VcsFileStatus {
   readonly status: "added" | "deleted" | "modified"
 }
 
+/** `GET /api/vcs/diff` 的单文件补丁；`file` 相对仓库根。 */
+export interface VcsDiffFile {
+  readonly file: string
+  readonly patch?: string
+  readonly additions: number
+  readonly deletions: number
+  readonly status: "added" | "deleted" | "modified"
+}
+
+/** `GET /api/vcs` 的仓库信息。 */
+export interface VcsRepoInfo {
+  readonly provider?: string
+  readonly branch: { readonly current?: string; readonly default?: string }
+}
+
 export interface ShellRun {
   readonly id: string
   readonly status: "running" | "exited" | "failed"
@@ -226,6 +241,19 @@ export const api = {
   vcsStatus: (directory: string) =>
     request<{ location: { directory?: string }; data: VcsFileStatus[] }>(
       `/api/vcs/status?${new URLSearchParams({ "location[directory]": directory }).toString()}`,
+    ),
+  /** 仓库信息（分支）；非 git 目录返回空对象。 */
+  vcsInfo: (directory: string) =>
+    request<{ location: { directory?: string }; data: VcsRepoInfo }>(
+      `/api/vcs?${new URLSearchParams({ "location[directory]": directory }).toString()}`,
+    ),
+  /** 未提交变更与逐文件补丁（含已暂存、未跟踪文件）。 */
+  vcsDiff: (directory: string) =>
+    request<{ location: { directory?: string }; data: VcsDiffFile[] }>(
+      `/api/vcs/diff?${new URLSearchParams({
+        mode: "working",
+        "location[directory]": directory,
+      }).toString()}`,
     ),
   createDirectory: (path: string) =>
     request<null>(`/api/fs/mkdir?path=${encodeURIComponent(path)}`, { method: "POST" }),

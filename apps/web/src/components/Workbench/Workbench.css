@@ -533,6 +533,50 @@ html[data-theme="dark"] .workbench-panel {
     background 0.14s ease;
 }
 
+/* Git 变更入口：仅仓库内渲染，变更数作为徽标。 */
+.workbench-panel__git {
+  position: relative;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 0.5rem;
+  color: var(--fg-faint);
+  transition:
+    color 0.14s ease,
+    background 0.14s ease;
+}
+
+.workbench-panel__git:hover,
+.workbench-panel__git.is-active {
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
+  color: var(--fg);
+}
+
+.workbench-panel__git svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.workbench-panel__git-badge {
+  position: absolute;
+  top: -0.1875rem;
+  right: -0.3125rem;
+  min-width: 0.875rem;
+  padding: 0 0.1875rem;
+  border-radius: 62.4375rem;
+  background: var(--tone-accent);
+  color: var(--tone-white);
+  font: 600 0.5625rem/0.875rem var(--mono);
+  text-align: center;
+}
+
 .workbench-panel__search-toggle:hover,
 .workbench-panel__search-toggle.is-active {
   background: color-mix(in srgb, var(--tone-brown) 7%, transparent);

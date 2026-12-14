@@ -1,8 +1,10 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
-import { api, type VcsFileStatus } from "../../services/api"
+import { api, type VcsDiffFile, type VcsFileStatus } from "../../services/api"
 import { Markdown, type MarkdownRendererProps } from "../Markdown"
 import { MermaidBlock } from "./MermaidBlock"
+import { ChangesList } from "./ChangesList"
+import { FileDiffView } from "./FileDiffView"
 import { buildHtmlPreview } from "../../services/htmlPreview"
 import type Spreadsheet from "x-data-spreadsheet"
 import type { SheetData, SpreadsheetData } from "x-data-spreadsheet"
@@ -57,6 +59,12 @@ export interface FileWorkbenchProps {
   readonly changedNonce?: number | undefined
   /** Agent-driven file open request; a new nonce triggers a fresh open. */
   readonly request?: FileRequest | undefined
+  /** Git 仓库根；存在时才可进入变更面板。 */
+  readonly repoRoot?: string | undefined
+  /** 显示 Git 变更面板而不是文件树。 */
+  readonly changesMode?: boolean | undefined
+  /** 变更文件数上报（顶栏徽标）。 */
+  readonly onChangesCount?: ((count: number) => void) | undefined
 }
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "jpe", "gif", "webp", "bmp", "ico", "avif", "svg"])
@@ -511,6 +519,76 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [entries, setEntries] = createSignal<readonly FileEntry[]>([])
   // 当前目录下的 git 变更状态：相对路径 -> 标记；非 git 目录为空映射。
   const [vcsStatus, setVcsStatus] = createSignal<Readonly<Record<string, VcsFileStatus>>>({})
+  // Git 变更面板：列表与补丁来自 vcs.diff（路径相对仓库根），与文件树共享刷新信号。
+  const [changes, setChanges] = createSignal<readonly VcsDiffFile[] | undefined>(undefined)
+  const [changesLoading, setChangesLoading] = createSignal(false)
+  const [changesError, setChangesError] = createSignal("")
+  const [changesSelected, setChangesSelected] = createSignal<string | undefined>(undefined)
+  const [changesBranch, setChangesBranch] = createSignal<string | undefined>(undefined)
+  let changesToken = 0
+
+  const loadChanges = async (): Promise<void> => {
+    const root = props.repoRoot
+    if (!root) {
+      setChanges(undefined)
+      setChangesSelected(undefined)
+      setChangesBranch(undefined)
+      return
+    }
+    const token = ++changesToken
+    setChangesLoading(true)
+    setChangesError("")
+    void api
+      .vcsInfo(root)
+      .then((info) => {
+        if (token === changesToken) setChangesBranch(info.data.branch.current)
+      })
+      .catch(() => {
+        if (token === changesToken) setChangesBranch(undefined)
+      })
+    try {
+      const result = await api.vcsDiff(root)
+      if (token !== changesToken) return
+      setChanges(result.data)
+      const selected = changesSelected()
+      if (selected && !result.data.some((file) => file.file === selected)) {
+        setChangesSelected(undefined)
+      }
+    } catch (cause) {
+      if (token !== changesToken) return
+      setChangesError(cause instanceof Error ? cause.message : "读取变更失败")
+    } finally {
+      if (token === changesToken) setChangesLoading(false)
+    }
+  }
+
+  let changesLoadKey = ""
+  createEffect(() => {
+    const root = props.repoRoot
+    const mode = props.changesMode === true
+    const refresh = props.refreshNonce ?? 0
+    const changed = props.changedNonce ?? 0
+    if (!root) {
+      setChanges(undefined)
+      setChangesSelected(undefined)
+      setChangesBranch(undefined)
+      changesLoadKey = ""
+      return
+    }
+    // 仓库根变化、进入变更模式、刷新、agent 改动文件时重读，避免重复请求。
+    const key = `${root}|${mode ? "open" : "closed"}|${refresh}|${changed}`
+    if (key === changesLoadKey) return
+    changesLoadKey = key
+    void loadChanges()
+  })
+
+  const selectedChange = createMemo(() =>
+    changes()?.find((file) => file.file === changesSelected()),
+  )
+
+  createEffect(() => {
+    props.onChangesCount?.(changes()?.length ?? 0)
+  })
 
   const filteredEntries = createMemo(() => {
     const needle = (props.filter ?? "").trim().toLowerCase()
@@ -1570,7 +1648,39 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           </div>
         }
       >
-        <div class="file-workbench__body" style={listStyle()}>
+        <Show when={props.changesMode === true && props.repoRoot}>
+          <div class="file-workbench__body file-workbench__body--changes">
+            <aside class="file-workbench__list">
+              <ChangesList
+                branch={changesBranch()}
+                changes={changes()}
+                loading={changesLoading()}
+                error={changesError()}
+                selected={changesSelected()}
+                onSelect={(file) => setChangesSelected(file.file)}
+                onRefresh={() => void loadChanges()}
+              />
+            </aside>
+            <section class="file-workbench__preview">
+              <Show
+                when={selectedChange()}
+                fallback={
+                  <div class="file-workbench__preview-empty">
+                    <span>选择左侧变更文件查看差异</span>
+                    <small>并排显示原文件与变更后内容；窗口较窄时回退为统一 diff</small>
+                  </div>
+                }
+              >
+                {(file) => <FileDiffView file={file()} />}
+              </Show>
+            </section>
+          </div>
+        </Show>
+        <div
+          class="file-workbench__body"
+          classList={{ "is-hidden": props.changesMode === true && props.repoRoot !== undefined }}
+          style={listStyle()}
+        >
           <aside class="file-workbench__list">
             <div class="file-workbench__new-bar">
               <Show when={path().length > 0} fallback={<span class="file-workbench__new-root">工作目录</span>}>

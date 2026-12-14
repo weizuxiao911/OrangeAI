@@ -93,7 +93,7 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 ## 6. 当前基线（2026-12-13）
 
 - 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.3。
-- 版本：macOS `0.3.9`（`000.003.009`），事实源 `scripts/versions/macos.json`；Windows `0.3.0`（`000.003.000`），事实源 `scripts/versions/windows.json`。两平台版本线各自独立。
+- 版本：macOS `0.3.10`（`000.003.010`），事实源 `scripts/versions/macos.json`；Windows `0.3.0`（`000.003.000`），事实源 `scripts/versions/windows.json`。两平台版本线各自独立。
 - OpenCode V2 契约：200 operations 全部注册；机器可读统计 191 supported + 9 unsupported，功能口径 192 可用 + 8 个显式 501（差额是 `pty.connect`，由 Fastify 边缘 WebSocket 桥接）。其余 3 个 raw WebSocket operation 与 5 个 SDK 尚未实现的 `experimental.blob.*` 写操作显式 501。
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。

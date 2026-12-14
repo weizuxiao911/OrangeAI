@@ -1,4 +1,5 @@
 import { For, Show, createMemo } from "solid-js"
+import { parsePatch } from "../../services/diffPatch"
 import "./Diff.css"
 
 export interface DiffFileInfo {
@@ -7,57 +8,6 @@ export interface DiffFileInfo {
   readonly status?: string
   readonly additions?: number
   readonly deletions?: number
-}
-
-type LineKind = "add" | "del" | "context" | "hunk"
-
-interface DiffLine {
-  readonly kind: LineKind
-  readonly text: string
-  readonly old?: number
-  readonly new?: number
-}
-
-const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
-
-const parsePatch = (patch: string): DiffLine[] => {
-  const lines: DiffLine[] = []
-  let oldNo = 0
-  let newNo = 0
-  for (const raw of patch.split("\n")) {
-    if (
-      raw.startsWith("Index: ") ||
-      raw.startsWith("====") ||
-      raw.startsWith("--- ") ||
-      raw.startsWith("+++ ") ||
-      raw.startsWith("diff --git ")
-    ) {
-      continue
-    }
-    const hunk = HUNK.exec(raw)
-    if (hunk) {
-      oldNo = Number(hunk[1])
-      newNo = Number(hunk[2])
-      lines.push({ kind: "hunk", text: raw })
-      continue
-    }
-    if (raw.startsWith("\\")) continue
-    if (raw.startsWith("+")) {
-      lines.push({ kind: "add", text: raw.slice(1), new: newNo })
-      newNo += 1
-      continue
-    }
-    if (raw.startsWith("-")) {
-      lines.push({ kind: "del", text: raw.slice(1), old: oldNo })
-      oldNo += 1
-      continue
-    }
-    const text = raw.startsWith(" ") ? raw.slice(1) : raw
-    lines.push({ kind: "context", text, old: oldNo, new: newNo })
-    oldNo += 1
-    newNo += 1
-  }
-  return lines
 }
 
 const statusLabel = (status: string | undefined): string => {

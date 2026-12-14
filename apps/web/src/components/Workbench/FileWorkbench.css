@@ -88,6 +88,16 @@
   gap: 0.25rem;
 }
 
+.file-workbench__body.is-hidden {
+  display: none;
+}
+
+/* 变更面板：左侧列表固定宽度，右侧内容区占满。 */
+.file-workbench__body--changes .file-workbench__list {
+  width: var(--list-width, 17.375rem);
+  flex: none;
+}
+
 .file-workbench__list {
   width: var(--list-width, 17.375rem);
   flex: 0 0 var(--list-width, 17.375rem);

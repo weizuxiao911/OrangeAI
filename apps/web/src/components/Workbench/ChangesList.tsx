@@ -1,0 +1,89 @@
+import { For, Show } from "solid-js"
+import type { VcsDiffFile } from "../../services/api"
+import "./ChangesList.css"
+
+const statusLetter = (status: VcsDiffFile["status"]): string =>
+  status === "added" ? "A" : status === "deleted" ? "D" : "M"
+
+export interface ChangesListProps {
+  readonly branch?: string | undefined
+  readonly changes: readonly VcsDiffFile[] | undefined
+  readonly loading: boolean
+  readonly error: string
+  readonly selected: string | undefined
+  readonly onSelect: (file: VcsDiffFile) => void
+  readonly onRefresh: () => void
+}
+
+export const ChangesList = (props: ChangesListProps) => (
+  <div class="changes-list">
+    <div class="changes-list__head">
+      <span class="changes-list__title">变更</span>
+      <Show when={props.branch}>
+        {(branch) => (
+          <span class="changes-list__branch" title={`当前分支 ${branch()}`}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="6" cy="6" r="2" />
+              <circle cx="18" cy="6" r="2" />
+              <circle cx="12" cy="18" r="2" />
+              <path d="M6 8v3a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8M12 14v2" />
+            </svg>
+            {branch()}
+          </span>
+        )}
+      </Show>
+      <span class="changes-list__count">{props.changes?.length ?? 0}</span>
+      <button
+        type="button"
+        class="changes-list__refresh"
+        aria-label="刷新变更"
+        title="刷新变更"
+        onClick={props.onRefresh}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 12a8 8 0 1 1-2.3-5.7" />
+          <path d="M20 4v5h-5" />
+        </svg>
+      </button>
+    </div>
+    <Show
+      when={!props.loading}
+      fallback={<div class="changes-list__state">正在读取变更…</div>}
+    >
+      <Show when={props.error.length === 0} fallback={
+        <div class="changes-list__state changes-list__state--error">
+          <span>{props.error}</span>
+          <button type="button" class="changes-list__retry" onClick={props.onRefresh}>重试</button>
+        </div>
+      }>
+        <Show
+          when={(props.changes?.length ?? 0) > 0}
+          fallback={<div class="changes-list__state">没有未提交的变更</div>}
+        >
+          <div class="changes-list__entries">
+            <For each={props.changes}>
+              {(file) => (
+                <button
+                  type="button"
+                  class="changes-list__row"
+                  classList={{ "is-active": props.selected === file.file }}
+                  title={file.file}
+                  onClick={() => props.onSelect(file)}
+                >
+                  <span class="changes-list__status" data-status={file.status}>
+                    {statusLetter(file.status)}
+                  </span>
+                  <span class="changes-list__path">{file.file}</span>
+                  <span class="changes-list__stat">
+                    <b class="is-add">+{file.additions}</b>
+                    <b class="is-del">-{file.deletions}</b>
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+      </Show>
+    </Show>
+  </div>
+)

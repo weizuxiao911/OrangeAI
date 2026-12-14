@@ -7,6 +7,8 @@ import { TerminalDock } from "./TerminalDock"
 import type { AutomationInfo } from "../../services/automation"
 import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fileEvents"
 import { writeWorkbenchState, type ConfigSection } from "../../services/route"
+import { api } from "../../services/api"
+import { findRepoRoot } from "../../services/workspacePaths"
 import "./Workbench.css"
 
 export interface WorkbenchProps {
@@ -97,6 +99,32 @@ export const Workbench = (props: WorkbenchProps) => {
   const [changedNonce, setChangedNonce] = createSignal(0)
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [searchQuery, setSearchQuery] = createSignal("")
+  // Git 变更：仓库根在客户端向上查找；图标只在仓库内出现。
+  const [repoRoot, setRepoRoot] = createSignal<string | undefined>(undefined)
+  const [changesMode, setChangesMode] = createSignal(false)
+  const [changeCount, setChangeCount] = createSignal(0)
+
+  createEffect(() => {
+    const directory = props.directory
+    const mode = props.mode
+    setChangesMode(false)
+    setChangeCount(0)
+    if (mode !== "default" || !directory) {
+      setRepoRoot(undefined)
+      return
+    }
+    let cancelled = false
+    onCleanup(() => {
+      cancelled = true
+    })
+    void findRepoRoot(directory, api.statFile)
+      .then((root) => {
+        if (!cancelled) setRepoRoot(root)
+      })
+      .catch(() => {
+        if (!cancelled) setRepoRoot(undefined)
+      })
+  })
 
   onMount(() => {
     const onFilesChanged = (event: Event): void => {
@@ -270,7 +298,7 @@ export const Workbench = (props: WorkbenchProps) => {
             </nav>
           </Show>
         </div>
-        <Show when={searchOpen()}>
+        <Show when={searchOpen() && !changesMode()}>
           <label class="workbench-panel__search">
             <SearchIcon />
             <input
@@ -291,6 +319,30 @@ export const Workbench = (props: WorkbenchProps) => {
             />
           </label>
         </Show>
+        <Show when={props.mode === "default" && repoRoot()}>
+          <button
+            type="button"
+            class="workbench-panel__git"
+            classList={{ "is-active": changesMode() }}
+            aria-pressed={changesMode()}
+            aria-label={changesMode() ? "返回工作目录" : "查看 Git 变更"}
+            title={changesMode() ? "返回工作目录" : "查看 Git 变更"}
+            onClick={() => setChangesMode((value) => !value)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="6" cy="6" r="2" />
+              <circle cx="18" cy="6" r="2" />
+              <circle cx="12" cy="18" r="2" />
+              <path d="M6 8v3a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8M12 14v2" />
+            </svg>
+            <Show when={changeCount() > 0}>
+              <span class="workbench-panel__git-badge">
+                {changeCount() > 99 ? "99+" : changeCount()}
+              </span>
+            </Show>
+          </button>
+        </Show>
+        <Show when={!changesMode()}>
         <button
           type="button"
           class="workbench-panel__search-toggle"
@@ -310,6 +362,7 @@ export const Workbench = (props: WorkbenchProps) => {
         >
           <SearchIcon />
         </button>
+        </Show>
         <button
           type="button"
           class="workbench-panel__refresh"
@@ -391,6 +444,9 @@ export const Workbench = (props: WorkbenchProps) => {
               onSendToChat={props.onSendToChat}
               onOpenTerminal={(directory) => setTerminalRequest({ directory, nonce: Date.now() })}
               request={props.fileRequest}
+              repoRoot={repoRoot()}
+              changesMode={changesMode()}
+              onChangesCount={setChangeCount}
             />
           </Match>
         </Switch>
