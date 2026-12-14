@@ -5212,7 +5212,7 @@ export const Chatbot = (props: ChatbotProps) => {
             onAppSection={(section) => switchConfigSection(section)}
             onOpenConfigFile={(path) => openConfigPath(path)}
             onOpenConfigPlugin={(id) => openConfigPlugin(id)}
-            directory={urlWorkRoot() ?? (routePath() ? workspaceDirectory() : (workbenchDirectory() ?? workspaceDirectory()))}
+            directory={urlWorkRoot() ?? workbenchDirectory() ?? workspaceDirectory()}
             routePath={routePath()}
             onOpenDirectory={(absolute) => {
               setWorkbenchDirectory(absolute)

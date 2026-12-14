@@ -108,7 +108,6 @@ export const Workbench = (props: WorkbenchProps) => {
     const directory = props.directory
     const mode = props.mode
     setChangesMode(false)
-    setChangeCount(0)
     if (mode !== "default" || !directory) {
       setRepoRoot(undefined)
       return
