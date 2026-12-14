@@ -2144,39 +2144,41 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
 
       <Show when={deleting()}>
         {(entry) => (
-          <div class="modal-layer" role="presentation" onPointerDown={() => setDeleting(null)}>
-            <section
-              class="model-modal delete-confirm-modal"
-              role="dialog"
-              aria-modal="true"
-              aria-label="删除确认"
-              onPointerDown={(event) => event.stopPropagation()}
-            >
-              <header class="model-modal__head">
-                <strong>删除确认</strong>
-                <span class="grow" />
-                <button type="button" class="icon-button" aria-label="关闭" title="关闭" onClick={() => setDeleting(null)}>
-                  <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
-                </button>
-              </header>
-              <div class="model-modal__body">
-                <p class="delete-confirm-modal__text">
-                  确定删除 <b>{entry().path}</b>{entry().type === "directory" ? "（该目录及其全部内容）" : ""}？此操作不可撤销。
-                </p>
-                <div class="delete-confirm-modal__actions">
-                  <button type="button" onClick={() => setDeleting(null)}>取消</button>
-                  <button
-                    type="button"
-                    class="is-danger"
-                    disabled={deleteBusy()}
-                    onClick={() => void confirmDelete(entry())}
-                  >
-                    {deleteBusy() ? "删除中…" : "确认删除"}
+          <Portal>
+            <div class="modal-layer" role="presentation" onPointerDown={() => setDeleting(null)}>
+              <section
+                class="model-modal delete-confirm-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-label="删除确认"
+                onPointerDown={(event) => event.stopPropagation()}
+              >
+                <header class="model-modal__head">
+                  <strong>删除确认</strong>
+                  <span class="grow" />
+                  <button type="button" class="icon-button" aria-label="关闭" title="关闭" onClick={() => setDeleting(null)}>
+                    <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
                   </button>
+                </header>
+                <div class="model-modal__body">
+                  <p class="delete-confirm-modal__text">
+                    确定删除 <b>{entry().path}</b>{entry().type === "directory" ? "（该目录及其全部内容）" : ""}？此操作不可撤销。
+                  </p>
+                  <div class="delete-confirm-modal__actions">
+                    <button type="button" onClick={() => setDeleting(null)}>取消</button>
+                    <button
+                      type="button"
+                      class="is-danger"
+                      disabled={deleteBusy()}
+                      onClick={() => void confirmDelete(entry())}
+                    >
+                      {deleteBusy() ? "删除中…" : "确认删除"}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </section>
-          </div>
+              </section>
+            </div>
+          </Portal>
         )}
       </Show>
     </div>
