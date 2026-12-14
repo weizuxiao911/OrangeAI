@@ -69,11 +69,8 @@
   transform: rotate(90deg);
 }
 .diff__body {
-  max-height: 22.5rem;
-  overflow: auto;
   border-top: 1px solid color-mix(in srgb, var(--tone-brown) 8%, transparent);
   background: color-mix(in srgb, var(--tone-surface) 72%, transparent);
-  overscroll-behavior: contain;
 }
 .diff__line {
   display: flex;

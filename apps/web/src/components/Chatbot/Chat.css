@@ -450,6 +450,11 @@
   max-height: 20rem;
   overflow: auto;
 }
+/* diff 完整显示：不裁切内容，由消息列表整体滚动 */
+.tool-card__body--diff {
+  max-height: none;
+  overflow: visible;
+}
 .tool-card__cmd {
   display: flex;
   gap: 0.375rem;

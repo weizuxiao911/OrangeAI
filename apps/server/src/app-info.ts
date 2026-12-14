@@ -7,7 +7,7 @@ export const PLATFORM =
 export const ARCH = process.arch === "x64" ? "amd64" : process.arch
 
 /**
- * 产品版本由 launcher 通过 APP_VERSION 注入（接受 0.3.8 或 000.003.008）。
+ * 产品版本由 launcher 通过 APP_VERSION 注入（接受 0.3.9 或 000.003.009）。
  * server 不按自身位置推导、不读版本文件；未注入时回退到内置值，保证独立可启动。
  */
 const normalizeVersion = (raw: string): string | undefined => {
@@ -16,9 +16,9 @@ const normalizeVersion = (raw: string): string | undefined => {
   return parts.map((part) => part.padStart(3, "0")).join(".")
 }
 
-const APP_VERSION = normalizeVersion(process.env.APP_VERSION ?? "") ?? "000.003.008"
+const APP_VERSION = normalizeVersion(process.env.APP_VERSION ?? "") ?? "000.003.009"
 
-/** npm 风格显示版本（0.3.8）。 */
+/** npm 风格显示版本（0.3.9）。 */
 export const SERVICE_VERSION = APP_VERSION.split(".")
   .map((part) => String(Number.parseInt(part, 10)))
   .join(".")

@@ -1724,12 +1724,23 @@ export const Chatbot = (props: ChatbotProps) => {
     statusTick()
     const byDirectory = new Map<string, SessionInfo>()
     const statusByDirectory = new Map<string, SessionStatus>()
+    // 自定义名称按目录持久：新建会话没有 workLabel，不能因此把名称重置回路径。
+    const labelByDirectory = new Map<string, { label: string; updated: number }>()
     for (const info of sessions()) {
       const directory = sessionDirectory(info)
       if (directory === undefined) continue
       const current = byDirectory.get(directory)
       if (current === undefined || (info.time.updated ?? 0) > (current.time.updated ?? 0)) {
         byDirectory.set(directory, info)
+      }
+      const workLabel = (info.metadata as Record<string, unknown> | undefined)?.workLabel
+      if (typeof workLabel === "string" && workLabel.trim().length > 0) {
+        const key = normalizeDir(directory)
+        const saved = labelByDirectory.get(key)
+        const updated = info.time.updated ?? info.time.created
+        if (saved === undefined || updated > saved.updated) {
+          labelByDirectory.set(key, { label: workLabel, updated })
+        }
       }
       // asking 优先于 working：项目任一条会话有状态即显示，取最紧急的。
       const status = sessionStatusOf(info.id)
@@ -1742,10 +1753,7 @@ export const Chatbot = (props: ChatbotProps) => {
     return [...byDirectory.entries()]
       .filter(([, info]) => (info.metadata as Record<string, unknown> | undefined)?.workHidden !== true)
       .map(([directory, info]) => {
-        const meta = info.metadata as Record<string, unknown> | undefined
-        const label = typeof meta?.workLabel === "string" && meta.workLabel.trim().length > 0
-          ? meta.workLabel
-          : projectLabelFor(directory)
+        const label = labelByDirectory.get(normalizeDir(directory))?.label ?? projectLabelFor(directory)
         return {
           id: info.projectID,
           canonical: directory,

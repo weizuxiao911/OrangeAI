@@ -96,9 +96,6 @@
 }
 .permission-diff {
   margin-top: 0.5rem;
-  max-height: min(38vh, 22.5rem);
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 .request-save {
   margin: 0.5rem 0 0;

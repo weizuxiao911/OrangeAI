@@ -223,7 +223,7 @@ const AssistantTool = (props: { readonly tool: SessionMessageAssistantTool }) =>
           <path d="m9 6 6 6-6 6" />
         </svg>
       </summary>
-      <div class="tool-card__body">
+      <div class="tool-card__body" classList={{ "tool-card__body--diff": files().length > 0 }}>
         <Show when={files().length > 0}>
           <DiffView files={files()} />
         </Show>
