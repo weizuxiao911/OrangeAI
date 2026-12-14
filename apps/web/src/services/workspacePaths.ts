@@ -34,11 +34,13 @@ export const joinPath = (base: string, relative: string): string => {
   return `${root}/${rest}`
 }
 
-/** 缓存键：Windows 盘符路径不区分大小写，其余保持原样。 */
-const cacheKey = (value: string): string => {
+/** 路径比较键：Windows 盘符路径不区分大小写，其余保持原样。 */
+export const pathKey = (value: string): string => {
   const normalized = normalizeDir(value)
   return /^[A-Za-z]:/.test(normalized) ? normalized.toLowerCase() : normalized
 }
+
+const cacheKey = pathKey
 
 const repoRootCache = new Map<string, string | undefined>()
 

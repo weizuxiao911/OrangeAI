@@ -154,14 +154,6 @@ export interface FileSystemStatInfo {
   readonly modified: number
 }
 
-/** `GET /api/vcs/status` 的单文件变更标记。 */
-export interface VcsFileStatus {
-  readonly file: string
-  readonly additions: number
-  readonly deletions: number
-  readonly status: "added" | "deleted" | "modified"
-}
-
 /** `GET /api/vcs/diff` 的单文件补丁；`file` 相对仓库根。 */
 export interface VcsDiffFile {
   readonly file: string
@@ -237,11 +229,6 @@ export const api = {
   // 服务端直接返回元数据对象，不包 {data}，所以用 request 而非 dataOf。
   statFile: (path: string) =>
     request<FileSystemStatInfo>(`/api/fs/stat?path=${encodeURIComponent(path)}`),
-  /** 工作目录的未提交变更；非 git 目录返回空数组。 */
-  vcsStatus: (directory: string) =>
-    request<{ location: { directory?: string }; data: VcsFileStatus[] }>(
-      `/api/vcs/status?${new URLSearchParams({ "location[directory]": directory }).toString()}`,
-    ),
   /** 仓库信息（分支）；非 git 目录返回空对象。 */
   vcsInfo: (directory: string) =>
     request<{ location: { directory?: string }; data: VcsRepoInfo }>(

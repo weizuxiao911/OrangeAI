@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
-import { api, type VcsDiffFile, type VcsFileStatus } from "../../services/api"
+import { api, type VcsDiffFile } from "../../services/api"
+import { joinPath, pathKey } from "../../services/workspacePaths"
 import { Markdown, type MarkdownRendererProps } from "../Markdown"
 import { MermaidBlock } from "./MermaidBlock"
 import { ChangesList } from "./ChangesList"
@@ -474,13 +475,13 @@ const MoreIcon = () => (
 )
 
 /** VS Code 风格 git 装饰字母：A 新增 / M 修改 / D 删除。 */
-const VCS_LETTER: Readonly<Record<VcsFileStatus["status"], string>> = {
+const VCS_LETTER: Readonly<Record<VcsDiffFile["status"], string>> = {
   added: "A",
   modified: "M",
   deleted: "D",
 }
 
-const VcsStatusIcon = (props: { readonly status: VcsFileStatus["status"] }) => (
+const VcsStatusIcon = (props: { readonly status: VcsDiffFile["status"] }) => (
   <span class="file-workbench__vcs-icon" data-status={props.status} aria-hidden="true">
     {VCS_LETTER[props.status]}
   </span>
@@ -517,8 +518,6 @@ let cachedXLSX: typeof import("xlsx") | undefined
 export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [path, setPath] = createSignal("")
   const [entries, setEntries] = createSignal<readonly FileEntry[]>([])
-  // 当前目录下的 git 变更状态：相对路径 -> 标记；非 git 目录为空映射。
-  const [vcsStatus, setVcsStatus] = createSignal<Readonly<Record<string, VcsFileStatus>>>({})
   // Git 变更面板：列表与补丁来自 vcs.diff（路径相对仓库根），与文件树共享刷新信号。
   const [changes, setChanges] = createSignal<readonly VcsDiffFile[] | undefined>(undefined)
   const [changesLoading, setChangesLoading] = createSignal(false)
@@ -784,16 +783,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     resetPreview()
     try {
       const full = relative.length > 0 ? `${directory}/${relative}` : directory
-      // 文件列表与 git 变更并行拉取；变更以工作目录根为基准，与 fullPathOf 对齐。
-      void api.vcsStatus(directory)
-        .then((result) => {
-          const map: Record<string, VcsFileStatus> = {}
-          for (const item of result.data) {
-            map[item.file.replace(/^\.\//, "").replace(/^\/+/, "")] = item
-          }
-          setVcsStatus(map)
-        })
-        .catch(() => setVcsStatus({}))
       const result = await api.listDirectory(full)
       const sorted = [...result.entries].sort((left, right) => {
         const leftDir = left.type === "directory" ? 0 : 1
@@ -827,24 +816,37 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     path().length > 0 ? `${path()}/${entry.path}` : entry.path
 
   // 目录聚合状态优先级：修改 > 新增 > 删除，取目录下变更文件里最高的一项。
-  const VCS_RANK: Readonly<Record<VcsFileStatus["status"], number>> = {
+  const VCS_RANK: Readonly<Record<VcsDiffFile["status"], number>> = {
     modified: 3,
     added: 2,
     deleted: 1,
   }
 
+  /** 仓库根的变更按绝对路径索引：文件树角标与变更面板共用同一份 vcs.diff 数据。 */
+  const vcsByAbsolute = createMemo<ReadonlyMap<string, VcsDiffFile["status"]>>(() => {
+    const root = props.repoRoot
+    const map = new Map<string, VcsDiffFile["status"]>()
+    if (!root) return map
+    for (const file of changes() ?? []) map.set(pathKey(joinPath(root, file.file)), file.status)
+    return map
+  })
+
   /** 当前行的 git 状态：文件取其自身，目录聚合其下所有变更文件的状态。 */
-  const vcsOf = (entry: FileEntry): VcsFileStatus | undefined => {
-    const relative = fullPathOf(entry)
-    if (entry.type !== "directory") return vcsStatus()[relative]
-    const prefix = `${relative}/`
-    let best: VcsFileStatus | undefined
-    for (const [file, change] of Object.entries(vcsStatus())) {
-      if (file.startsWith(prefix) && (!best || VCS_RANK[change.status] > VCS_RANK[best.status])) {
-        best = change
-      }
+  const vcsOf = (entry: FileEntry): { readonly status: VcsDiffFile["status"] } | undefined => {
+    const directory = props.directory
+    if (!directory) return undefined
+    const absolute = pathKey(joinPath(directory, fullPathOf(entry)))
+    const statuses = vcsByAbsolute()
+    if (entry.type !== "directory") {
+      const status = statuses.get(absolute)
+      return status ? { status } : undefined
     }
-    return best
+    const prefix = `${absolute}/`
+    let best: VcsDiffFile["status"] | undefined
+    for (const [file, status] of statuses) {
+      if (file.startsWith(prefix) && (!best || VCS_RANK[status] > VCS_RANK[best])) best = status
+    }
+    return best ? { status: best } : undefined
   }
 
   /** 把相对工作区根目录的路径拼成绝对路径（无工作目录时返回 undefined）。 */
