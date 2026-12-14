@@ -319,6 +319,27 @@ export const Workbench = (props: WorkbenchProps) => {
             />
           </label>
         </Show>
+        <Show when={!changesMode()}>
+        <button
+          type="button"
+          class="workbench-panel__search-toggle"
+          classList={{ "is-active": searchOpen() }}
+          aria-label={props.mode === "task" ? "搜索定时任务"
+            : props.mode === "app" ? "搜索应用能力" : "搜索当前目录"}
+          title={props.mode === "task" ? "搜索定时任务"
+            : props.mode === "app" ? "搜索应用能力" : "搜索当前目录"}
+          onClick={() => {
+            if (searchOpen()) {
+              setSearchOpen(false)
+              setSearchQuery("")
+              return
+            }
+            setSearchOpen(true)
+          }}
+        >
+          <SearchIcon />
+        </button>
+        </Show>
         <Show when={props.mode === "default" && repoRoot()}>
           <button
             type="button"
@@ -341,27 +362,6 @@ export const Workbench = (props: WorkbenchProps) => {
               </span>
             </Show>
           </button>
-        </Show>
-        <Show when={!changesMode()}>
-        <button
-          type="button"
-          class="workbench-panel__search-toggle"
-          classList={{ "is-active": searchOpen() }}
-          aria-label={props.mode === "task" ? "搜索定时任务"
-            : props.mode === "app" ? "搜索应用能力" : "搜索当前目录"}
-          title={props.mode === "task" ? "搜索定时任务"
-            : props.mode === "app" ? "搜索应用能力" : "搜索当前目录"}
-          onClick={() => {
-            if (searchOpen()) {
-              setSearchOpen(false)
-              setSearchQuery("")
-              return
-            }
-            setSearchOpen(true)
-          }}
-        >
-          <SearchIcon />
-        </button>
         </Show>
         <button
           type="button"

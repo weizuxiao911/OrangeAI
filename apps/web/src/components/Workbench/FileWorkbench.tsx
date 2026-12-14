@@ -1847,19 +1847,20 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             onPointerLeave={(event) => stopLabelMarquee(event.currentTarget)}
                           >
                             <span class="file-workbench__row-label-text">{baseName(entry.path)}</span>
-                            <Show when={vcsOf(entry)}>
-                              {(change) => (
-                                <span
-                                  class="file-workbench__vcs"
-                                  title={entry.type === "directory"
-                                    ? `git: ${change().status}（目录内变更聚合）`
-                                    : `git: ${change().status}`}
-                                >
-                                  <VcsStatusIcon status={change().status} />
-                                </span>
-                              )}
-                            </Show>
                           </span>
+                          {/* 徽标放在可截断的文件名容器外，悬停/选中出现行操作时也不会被裁掉。 */}
+                          <Show when={vcsOf(entry)}>
+                            {(change) => (
+                              <span
+                                class="file-workbench__vcs"
+                                title={entry.type === "directory"
+                                  ? `git: ${change().status}（目录内变更聚合）`
+                                  : `git: ${change().status}`}
+                              >
+                                <VcsStatusIcon status={change().status} />
+                              </span>
+                            )}
+                          </Show>
                         </button>
                         <div class="file-workbench__row-actions">
                           <button

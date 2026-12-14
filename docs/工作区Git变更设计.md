@@ -8,7 +8,7 @@
 
 1. 工作区顶栏新增 Git 图标按钮，只有工作目录位于 Git 仓库内才显示，点击在工作目录与变更面板之间切换。
 2. 变更面板列出工作区未提交的变更（含已暂存与未跟踪文件），显示状态与增删行数。
-3. 点击变更文件，内容区以并排方式展示原文件与变更后文件，窄容器回退为统一 diff。
+3. 点击变更文件，内容区以统一 diff 展示原文件与变更后内容：旧/新双行号、增删配色，长段未变化上下文自动折叠。
 
 非目标：
 
@@ -72,11 +72,10 @@ graph TB
 
 顶栏按钮：
 
-1. 位置：操作区首位，搜索按钮之前。
-2. 图标：Git 分支图标；变更模式时按钮为激活态。
-3. 徽标：变更文件数大于 0 时显示数字，超过 99 显示 `99+`。
-4. `aria-label` 与 `title`：工作目录模式为「查看 Git 变更」，变更模式为「返回工作目录」。
-5. 仅在文件工作区（`mode="default"`）且找到仓库根时渲染；定时任务、应用中心、视频工作区不显示。
+1. 图标：Git 分支图标，位于搜索按钮之后、刷新按钮之前；变更模式时按钮为激活态。
+2. 徽标：变更文件数大于 0 时显示数字，超过 99 显示 `99+`。
+3. `aria-label` 与 `title`：工作目录模式为「查看 Git 变更」，变更模式为「返回工作目录」。
+4. 仅在文件工作区（`mode="default"`）且找到仓库根时渲染；定时任务、应用中心、视频工作区不显示。
 
 变更面板标题行：当前分支名（`vcs.get` 的 `branch.current`，缺失时不显示）、变更文件数、刷新按钮。
 
@@ -102,13 +101,13 @@ flowchart TD
   B -->|文件头与元数据| C[忽略]
   B -->|@@ -a +b @@| D[记录新旧起始行号 插入 hunk 分隔]
   D --> E{行首}
-  E -->|空格| F[context 两侧同文本 行号各自加一]
-  E -->|减号| G[收集连续删除段]
-  E -->|加号| H[收集连续新增段]
-  G --> I[删除段结束后按索引与新增段配对]
-  H --> I
+  E -->|空格| F[context 旧行号与新行号各自加一]
+  E -->|减号| G[del 记旧行号]
+  E -->|加号| H[add 记新行号]
   E -->|反斜杠| J[忽略 无末尾换行标记]
-  I --> E
+  F --> E
+  G --> E
+  H --> E
 ```
 
 规则：
@@ -116,35 +115,34 @@ flowchart TD
 1. 首个 hunk 之前的元数据行一律忽略：`diff --git`、`index`、`---`、`+++`、`similarity index`、`rename from/to`、`old mode`、`new mode`、`Binary files`。
 2. hunk 行号来自 `@@ -a,b +c,d @@`；缺省计数为 1。
 3. 行尾 `\r` 在解析前去掉（CRLF 补丁）。
-4. 连续删除段与新增段按索引配对：第 i 行左侧为第 i 条删除、右侧为第 i 条新增；多出的行只占一侧。
-5. 重命名只带元数据、没有 hunk 时，列表仍显示该文件，内容区提示「重命名，无内容差异」。
+4. 重命名只带元数据、没有 hunk 时，列表仍显示该文件，内容区提示「重命名，无内容差异」。
 
-### 并排渲染
+### 统一渲染
 
 ```mermaid
 graph LR
-  P[DiffPair 行] --> L[左列 旧文件 行号 + 文本]
-  P --> R[右列 新文件 行号 + 文本]
-  L --> G[单滚动容器内的两列网格]
-  R --> G
+  P[PatchLine] --> H[hunk：整行分隔条]
+  P --> L[旧行号 新行号 符号 文本]
+  L --> G[单滚动容器]
 ```
 
-1. 一个滚动容器，每行是左右两格的网格，纵向与横向滚动天然同步。
-2. 左列行号取旧文件行号，右列取新文件行号；空侧留白。
-3. 配色：删除仅左侧、红底；新增仅右侧、绿底；context 两侧常规；hunk 行横跨两列的分隔条。
-4. 文本 `white-space: pre-wrap; overflow-wrap: anywhere`，不横向溢出。
-5. 容器宽度小于阈值时回退为统一 diff（同一解析结果，单列行号渲染）。
+1. 单列统一视图：每行依次为旧行号、新行号、`+`/`-` 符号、文本；新增行旧行号留空，删除行新行号留空，context 两者都有。
+2. 配色：新增绿底、删除红底、context 常规、hunk 分隔条整行。
+3. 文本 `white-space: pre-wrap; overflow-wrap: anywhere`，不横向溢出。
+4. 连续未变化上下文超过阈值时折叠中间部分（头尾各保留若干行），折叠行显示「⋯ N 行未变化，点击展开」；展开后原样显示。
+5. 折叠后的条目超过渲染上限时先渲染上限条目，底部「展开全部」。
 
 ### 状态
 
 | 情况 | 展示 |
 | --- | --- |
-| 有 patch | 并排 diff |
+| 有 patch | 统一 diff（含折叠） |
 | `patch` 缺失或含 `Binary files` | 「二进制文件，无法显示差异」 |
 | 新增空文件 | 「空文件」 |
-| 删除文件 | 右侧全空，左侧显示删除内容 |
-| 新增 / 未跟踪文件 | 左侧全空，右侧显示新增内容 |
-| 行数超过渲染上限 | 先渲染上限行数，底部「展开全部」 |
+| 只有重命名元数据 | 「重命名，无内容差异」 |
+| 删除文件 | 只显示删除行（新行号留空） |
+| 新增 / 未跟踪文件 | 只显示新增行（旧行号留空） |
+| 条目超过渲染上限 | 先渲染上限条目，底部「展开全部」 |
 
 ## 状态与数据流
 
@@ -221,13 +219,13 @@ export const findRepoRoot = async (
 | --- | --- |
 | `apps/web/src/services/api.ts` | 新增 `VcsDiffFile`、`VcsRepoInfo`、`vcsInfo`、`vcsDiff` |
 | `apps/web/src/services/workspacePaths.ts` | 新增路径归一化、父目录、拼接、仓库根查找 |
-| `apps/web/src/services/diffPatch.ts` | 新增统一补丁解析与并排配对，聊天 Diff 复用 |
+| `apps/web/src/services/diffPatch.ts` | 新增统一补丁解析，聊天 Diff 复用 |
 | `apps/web/src/components/Workbench/index.tsx` | 顶栏 Git 按钮、`changesMode`、`repoRoot`、传参 |
 | `apps/web/src/components/Workbench/ChangesList.tsx` | 新增变更列表 |
-| `apps/web/src/components/Workbench/FileDiffView.tsx` | 新增单文件并排 diff |
+| `apps/web/src/components/Workbench/FileDiffView.tsx` | 新增单文件统一 diff（双行号、折叠、上限）
 | `apps/web/src/components/Workbench/FileWorkbench.tsx` | 按模式渲染左栏与内容区：变更列表、单文件 diff、状态与加载 |
 | `apps/web/src/components/Workbench/ChangesList.css` | 变更列表样式 |
-| `apps/web/src/components/Workbench/FileDiffView.css` | 并排与统一 diff 样式 |
+| `apps/web/src/components/Workbench/FileDiffView.css` | 统一 diff 与折叠样式 |
 | `apps/web/src/components/Workbench/Workbench.css` | 顶栏 Git 按钮与徽标样式 |
 | `apps/web/src/components/Chatbot/Diff.tsx` | 改用共享解析模块 |
 
@@ -253,7 +251,7 @@ export const findRepoRoot = async (
 1. 在 Git 仓库中打开工作区，顶栏出现 Git 图标；在非仓库目录打开，图标不出现。
 2. 点击图标切换到变更列表，再点一次回到文件树，文件树原来的选中项不变。
 3. 变更列表包含已暂存、未暂存与未跟踪文件，状态字母与增删行数正确。
-4. 点击修改文件，内容区并排显示旧/新内容，行号与对齐正确；窄窗口回退为统一 diff。
+4. 点击修改文件，内容区以统一 diff 显示旧/新行号与增删配色，长段上下文折叠后可展开。
 5. 点击删除文件，右侧为空；点击新增文件，左侧为空。
 6. 修改文件后点刷新，列表与 diff 更新。
 7. 在工作区子目录打开时，点击变更文件仍能正确读取内容（路径按仓库根拼接）。

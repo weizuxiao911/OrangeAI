@@ -56,63 +56,6 @@ export const parsePatch = (patch: string): PatchLine[] => {
   return lines
 }
 
-export interface DiffSide {
-  readonly no: number
-  readonly text: string
-}
-
-export interface DiffPair {
-  readonly kind: "context" | "change" | "hunk"
-  readonly old?: DiffSide
-  readonly new?: DiffSide
-  /** hunk 分隔条的原文。 */
-  readonly text?: string
-}
-
-/** 把解析结果配对成并排行：连续删除段与新增段按索引对齐。 */
-export const pairPatchLines = (lines: readonly PatchLine[]): DiffPair[] => {
-  const pairs: DiffPair[] = []
-  let index = 0
-  while (index < lines.length) {
-    const line = lines[index]!
-    if (line.kind === "hunk") {
-      pairs.push({ kind: "hunk", text: line.text })
-      index += 1
-      continue
-    }
-    if (line.kind === "context") {
-      pairs.push({
-        kind: "context",
-        old: { no: line.old ?? 0, text: line.text },
-        new: { no: line.new ?? 0, text: line.text },
-      })
-      index += 1
-      continue
-    }
-    const dels: PatchLine[] = []
-    const adds: PatchLine[] = []
-    while (index < lines.length && lines[index]!.kind === "del") {
-      dels.push(lines[index]!)
-      index += 1
-    }
-    while (index < lines.length && lines[index]!.kind === "add") {
-      adds.push(lines[index]!)
-      index += 1
-    }
-    const count = Math.max(dels.length, adds.length)
-    for (let i = 0; i < count; i += 1) {
-      const del = dels[i]
-      const add = adds[i]
-      pairs.push({
-        kind: "change",
-        ...(del ? { old: { no: del.old ?? 0, text: del.text } } : {}),
-        ...(add ? { new: { no: add.new ?? 0, text: add.text } } : {}),
-      })
-    }
-  }
-  return pairs
-}
-
 /** patch 是否是二进制差异（没有可显示的文本行）。 */
 export const isBinaryPatch = (patch: string | undefined): boolean =>
   patch === undefined || /(^|\n)(Binary files|GIT binary patch)/.test(patch)
