@@ -5,6 +5,26 @@ import "./ChangesList.css"
 const statusLetter = (status: VcsDiffFile["status"]): string =>
   status === "added" ? "A" : status === "deleted" ? "D" : "M"
 
+/** 路径超宽时悬停横向滚动，与文件目录列表同一交互。 */
+const startPathMarquee = (path: HTMLSpanElement): void => {
+  const text = path.querySelector<HTMLElement>(".changes-list__path-text")
+  if (!text) return
+  const overflow = text.scrollWidth - path.clientWidth
+  if (overflow <= 1) {
+    path.classList.remove("is-marquee")
+    return
+  }
+  path.style.setProperty("--marquee-shift", `-${overflow + 8}px`)
+  path.style.setProperty("--marquee-duration", `${Math.min(7, Math.max(1.5, (overflow + 8) / 35))}s`)
+  path.classList.add("is-marquee")
+}
+
+const stopPathMarquee = (path: HTMLSpanElement): void => {
+  path.classList.remove("is-marquee")
+  path.style.removeProperty("--marquee-shift")
+  path.style.removeProperty("--marquee-duration")
+}
+
 export interface ChangesListProps {
   readonly branch?: string | undefined
   readonly changes: readonly VcsDiffFile[] | undefined
@@ -61,7 +81,13 @@ export const ChangesList = (props: ChangesListProps) => (
                   <span class="changes-list__status" data-status={file.status}>
                     {statusLetter(file.status)}
                   </span>
-                  <span class="changes-list__path">{file.file}</span>
+                  <span
+                    class="changes-list__path"
+                    onPointerEnter={(event) => startPathMarquee(event.currentTarget)}
+                    onPointerLeave={(event) => stopPathMarquee(event.currentTarget)}
+                  >
+                    <span class="changes-list__path-text">{file.file}</span>
+                  </span>
                   <span class="changes-list__stat">
                     <b class="is-add">+{file.additions}</b>
                     <b class="is-del">-{file.deletions}</b>

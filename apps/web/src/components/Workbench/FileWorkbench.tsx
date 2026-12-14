@@ -1651,7 +1651,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         }
       >
         <Show when={props.changesMode === true && props.repoRoot}>
-          <div class="file-workbench__body file-workbench__body--changes">
+          <div class="file-workbench__body file-workbench__body--changes" style={listStyle()}>
             <aside class="file-workbench__list">
               <ChangesList
                 branch={changesBranch()}
@@ -1663,13 +1663,30 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                 onRefresh={() => void loadChanges()}
               />
             </aside>
+
+            <div
+              class="file-workbench__resizer"
+              classList={{ "is-resizing": listResizing() }}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="拖动调整变更列表宽度，双击恢复自适应"
+              title="拖动调整宽度；双击恢复自适应"
+              tabindex="0"
+              onPointerDown={startListResize}
+              onPointerMove={moveListResize}
+              onPointerUp={endListResize}
+              onPointerCancel={endListResize}
+              onDblClick={resetListWidth}
+              onKeyDown={nudgeListWidth}
+            />
+
             <section class="file-workbench__preview">
               <Show
                 when={selectedChange()}
                 fallback={
                   <div class="file-workbench__preview-empty">
                     <span>选择左侧变更文件查看差异</span>
-                    <small>并排显示原文件与变更后内容；窗口较窄时回退为统一 diff</small>
+                    <small>统一 diff 显示旧/新行号与增删配色，长段未变化内容自动折叠</small>
                   </div>
                 }
               >

@@ -5261,8 +5261,8 @@ export const Chatbot = (props: ChatbotProps) => {
           initialPath={selectedProject()?.canonical ?? workspace() ?? "/Users"}
           onConfirm={(directory) => {
             if (!directory) return
-            // 确认只做一件事：把所选目录设为当前项目/工作区根目录。
-            // 纯本地选择：不注册项目、不建会话、不创建目录。
+            // 纯本地选择：不注册项目、不创建目录。切换项目 = 新开一条该目录的对话；
+            // 正在运行的会话留在原项目后台继续，不中断。
             const local: ProjectChoice = {
               id: `local:${directory}`,
               canonical: directory,
@@ -5270,11 +5270,21 @@ export const Chatbot = (props: ChatbotProps) => {
               created: Date.now(),
               updated: Date.now(),
             }
+            const current = session()
+            // 切换项目必须清掉旧的 ?path=：否则 URL 定位仍指向上一个项目目录，
+            // 工作区根会被旧路径劫持，切项目等于没切。
+            writePathQuery(undefined)
+            setWorkbenchDirectory(undefined)
             setSelectedProject(local)
             savePreference(PROJECT_STORAGE_KEY, directory)
             setApiDirectory(directory)
-            setWorkbenchDirectory(directory)
-            if (scene() === "video") ensureVideoAndOpen(directory)
+            void reloadProjectConfig(directory, true)
+            setActivePanel("chat")
+            if (scene() === "video") {
+              ensureVideoAndOpen(directory)
+              return
+            }
+            if (current !== null) newSession()
           }}
           onClose={() => setProjectOpen(false)}
         />
