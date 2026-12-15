@@ -1,23 +1,26 @@
 /**
  * 空消息面板的 MDX 预设，按 URL 从 web 静态资源读取。
  *
- * session / task / video 共用同一套交互，只是进入时的默认专家不同；
+ * session / task / video / coding 共用同一套交互，只是进入时的默认专家不同；
  * 各自的空态文案放在 `public/presets/<key>.mdx`，由路径名映射：
  *   /session*  -> session.mdx
  *   /task*     -> task.mdx
  *   /video*    -> video.mdx
+ *   /coding*   -> coding.mdx
  */
-export type PresetKey = "session" | "task" | "video"
+export type PresetKey = "session" | "task" | "video" | "coding"
 
 const FILES: Readonly<Record<PresetKey, string>> = {
   session: "session.mdx",
   task: "task.mdx",
   video: "video.mdx",
+  coding: "coding.mdx",
 }
 
 export const presetKeyForPath = (pathname: string): PresetKey => {
   if (pathname.startsWith("/task")) return "task"
   if (pathname.startsWith("/video")) return "video"
+  if (pathname.startsWith("/coding")) return "coding"
   return "session"
 }
 

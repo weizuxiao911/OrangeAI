@@ -249,7 +249,7 @@ export const Workbench = (props: WorkbenchProps) => {
             fallback={
               <strong class="workbench-panel__label">
                 {props.mode === "video" ? "视频创作"
-                  : props.mode === "app" ? "应用中心"
+                  : props.mode === "app" ? "应用管理"
                   : "定时任务"}
               </strong>
             }

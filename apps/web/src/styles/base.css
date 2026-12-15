@@ -6,19 +6,11 @@ img {
   user-select: none;
 }
 
-/* 根字号：笔记本 16px 保持原视觉；大屏按档放大，让 px→rem 的布局等比伸缩。 */
+/* 根字号：全站按 rem 布局，根字号随视口宽度在 14px（平板竖屏 ~820）
+   到 20px（大屏 ~2560）之间平滑缩放，字体与布局一起等比适配；
+   以 1440 宽 16px 为基准，不再用 1920/2560 的硬档位。 */
 html {
-  font-size: 16px;
-}
-@media (min-width: 1920px) {
-  html {
-    font-size: 18px;
-  }
-}
-@media (min-width: 2560px) {
-  html {
-    font-size: 20px;
-  }
+  font-size: clamp(14px, calc(10.857px + 0.3571vw), 20px);
 }
 
 :root {

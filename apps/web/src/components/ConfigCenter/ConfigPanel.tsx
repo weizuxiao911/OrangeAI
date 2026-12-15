@@ -422,7 +422,7 @@ export const ConfigPanel = (props: ConfigPanelProps) => {
   )
 
   return (
-    <div class="config-center" aria-label="应用中心">
+    <div class="config-center" aria-label="应用管理">
       <Show when={!loading()} fallback={<div class="config-center__state">正在加载…</div>}>
         <Show when={!error()} fallback={<div class="config-center__state config-center__state--error">{error()}</div>}>
           <div class="file-workbench__body" style={listStyle()}>

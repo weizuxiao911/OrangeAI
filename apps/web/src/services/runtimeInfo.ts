@@ -16,6 +16,8 @@ export interface RuntimeInfo {
   readonly tasksRoot: string | null
   readonly hostname: string | null
   readonly platform: string | null
+  /** 产品版本，来自 /api/boot 的 version 字段。 */
+  readonly version: string | null
   /** /api/boot 下发的默认 agent / model 名（空串表示未配置，web 自行降级） */
   readonly aiAgent: string
   readonly aiModel: string
@@ -33,6 +35,7 @@ const EMPTY: RuntimeInfo = {
   tasksRoot: null,
   hostname: null,
   platform: null,
+  version: null,
   aiAgent: "",
   aiModel: "",
 }
@@ -67,6 +70,7 @@ const readRuntimeInfo = async (): Promise<RuntimeInfo> => {
       logsRoot: stringOf(paths, "logs"),
       // 应用配置目录（agents/skills/plugins/opencode.json），server 通过 /api/boot 下发。
       configRoot: stringOf(paths, "config"),
+      version: stringOf(payload, "version"),
       // 以下旧概念已取消，相关功能降级
       globalsRoot: null,
       tasksRoot: null,

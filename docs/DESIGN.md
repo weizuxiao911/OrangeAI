@@ -203,7 +203,7 @@ Windows 当前不提供桌面壳，走源码安装脚本 `scripts/install.ps1`�
 职责边界：
 
 - server 只提供 OpenCode 运行时、官方 operation、SSE、二进制读写和缺失的通用文件原子能力。
-- 面板、侧栏、空对话预设等 UI 编排属于 webapp：session / task / video 三页的空态 MDX 是静态资源 `apps/web/public/presets/{session,task,video}.mdx`，按 URL 由 web 直接 fetch，不经过 server 文件接口。
+- 面板、侧栏、空对话预设等 UI 编排属于 webapp：session / task / video / coding 四页的空态 MDX 是静态资源 `apps/web/public/presets/{session,task,video,coding}.mdx`，按 URL 由 web 直接 fetch，不经过 server 文件接口。
 - server 不提供 `/api/ui/*` 这类 UI/业务语义接口。
 
 ### 客户端场景路由
@@ -213,7 +213,7 @@ URL 表达业务场景与会话层级：
 - `/{场景}`：进入该业务场景，尚无会话。
 - `/{场景}/{ID}`：该场景下的对话。
 
-场景入口与 URL：开始对话 `/session`、定时任务 `/task`、视频创作 `/video`。新增场景沿用同一规则。`/{场景}/{ID}` 中的 ID 是会话 ID，刷新和前进后退按 URL 恢复对应场景与会话。路由逻辑集中在 `apps/web/src/services/route.ts`。点侧栏「定时任务」写 `/task`，在该场景内发消息产生的会话写 `/task/{ID}`；点「最近」的会话写 `/session/{ID}`。
+场景入口与 URL：开始对话 `/session`、编程开发 `/coding`、定时任务 `/task`、视频创作 `/video`。新增场景沿用同一规则。`/{场景}/{ID}` 中的 ID 是会话 ID，刷新和前进后退按 URL 恢复对应场景与会话。路由逻辑集中在 `apps/web/src/services/route.ts`。点侧栏「定时任务」写 `/task`，在该场景内发消息产生的会话写 `/task/{ID}`；点「最近」的会话写 `/session/{ID}`。
 
 ```bash
 (cd apps && bun run webapp:dev)    # Vite dev server，/api 代理到 PORT（默认 34100，可用 PORT=<端口> 覆盖）

@@ -5,16 +5,17 @@
  *   /{scene}/{sessionID}?path=X      左侧面板 + 对话面板（X 为上下文定位，不打开工作区）
  *   /{scene}/{sessionID}/work        对话面板 + 工作区（默认当前项目路径）
  *   /{scene}/{sessionID}/work?path=X 对话面板 + 工作区打开 X（目录或文件绝对路径）
+ *   /{scene}/{sessionID}/work?nav=1  三栏：左侧栏 + 对话面板 + 工作区
  *
- * scene ∈ session | task | video | agents | skills | plugins | mcps
+ * scene ∈ session | task | video | coding | agents | skills | plugins | mcps
  * 服务端 SPA fallback 对白名单路径返回 index.html（server.ts setNotFoundHandler），
  * 不触碰 200 个 operation 契约。工作区开合用 replaceState，不污染历史栈。
  */
 
-export type Scene = "session" | "task" | "video" | "agents" | "skills" | "plugins" | "mcps"
+export type Scene = "session" | "task" | "video" | "coding" | "agents" | "skills" | "plugins" | "mcps"
 export type ConfigSection = "agents" | "skills" | "plugins" | "mcps"
 
-const PATH_RE = /^\/(session|task|video|agents|skills|plugins|mcps)(?:\/(ses_[^/]+))?(?:\/work)?\/?$/
+const PATH_RE = /^\/(session|task|video|coding|agents|skills|plugins|mcps)(?:\/(ses_[^/]+))?(?:\/work)?\/?$/
 
 /** 从当前 URL 解析出的完整路由状态。 */
 export interface RouteState {
@@ -43,17 +44,23 @@ export const routeStateFromURL = (): RouteState | undefined => {
   }
 }
 
-/** 工作区状态：是否打开 + ?path= 定位。 */
+/** 工作区状态：是否打开 + ?path= 定位 + ?nav=1 三栏标记。 */
 export interface WorkbenchLocation {
   readonly open: boolean
   readonly path?: string
+  /** ?nav=1：工作区打开时左侧栏保持展开（三栏布局）。 */
+  readonly nav: boolean
 }
 
-/** 从 pathname 的 /work 段与 query 的 path 读取工作区状态。 */
+/** 当前 URL 的三栏标记（?nav=1）。 */
+const navFromLocation = (): boolean =>
+  new URLSearchParams(window.location.search).get("nav") === "1"
+
+/** 从 pathname 的 /work 段与 query 的 path / nav 读取工作区状态。 */
 export const workbenchLocationFromURL = (): WorkbenchLocation => {
   const state = routeStateFromURL()
-  if (!state?.work) return { open: false }
-  return { open: true, ...(state.path ? { path: state.path } : {}) }
+  if (!state?.work) return { open: false, nav: false }
+  return { open: true, nav: navFromLocation(), ...(state.path ? { path: state.path } : {}) }
 }
 
 export const workbenchFromLocation = (): boolean => workbenchLocationFromURL().open
@@ -62,26 +69,29 @@ export const workbenchFromLocation = (): boolean => workbenchLocationFromURL().o
 export const writeWorkbenchState = (state: {
   readonly open?: boolean
   readonly path?: string | undefined
+  /** 三栏标记；未指定时沿用当前 URL（关闭工作区时一律清除）。 */
+  readonly nav?: boolean
 }): void => {
   const current = routeStateFromURL()
   if (!current) return
   const work = state.open === false ? false : state.open === true ? true : current.work
   const path = state.path === undefined ? current.path : state.path
-  writeRoute(current.scene, current.sessionID, work, path, "replace")
+  const nav = state.nav ?? (work ? navFromLocation() : false)
+  writeRoute(current.scene, current.sessionID, work, path, work && nav, "replace")
 }
 
-/** 打开/关闭工作区（保留当前 ?path=）。 */
+/** 打开/关闭工作区（保留当前 ?path=；打开时左侧栏默认收起，故不带 ?nav=1）。 */
 export const writeWorkbenchHash = (open: boolean): void => {
   const current = routeStateFromURL()
   if (!current) return
-  writeRoute(current.scene, current.sessionID, open, current.path, "replace")
+  writeRoute(current.scene, current.sessionID, open, current.path, false, "replace")
 }
 
 /** 设置 ?path=（对话面板的上下文定位，不改变工作区开合）。 */
 export const writePathQuery = (path: string | undefined, mode: "push" | "replace" = "replace"): void => {
   const current = routeStateFromURL()
   if (!current) return
-  writeRoute(current.scene, current.sessionID, current.work, path, mode)
+  writeRoute(current.scene, current.sessionID, current.work, path, current.work && navFromLocation(), mode)
 }
 
 /** 读取 ?path=。 */
@@ -96,13 +106,18 @@ const writeRoute = (
   sessionID: string | undefined,
   work: boolean,
   path: string | undefined,
+  nav: boolean,
   mode: "push" | "replace",
 ): void => {
   const segments = [`/${scene}`]
   if (sessionID) segments.push(`/${encodeURIComponent(sessionID)}`)
   if (work) segments.push("/work")
   const pathname = segments.join("")
-  const target = `${pathname}${path ? `?path=${encodeURIComponent(path)}` : ""}`
+  const query = new URLSearchParams()
+  if (path) query.set("path", path)
+  if (work && nav) query.set("nav", "1")
+  const search = query.toString()
+  const target = `${pathname}${search ? `?${search}` : ""}`
   const current = `${window.location.pathname}${window.location.search}`
   if (current === target) return
   const state = { OrangeAISession: sessionID ?? null, OrangeAIScene: scene, OrangeAIWork: work }
@@ -111,7 +126,7 @@ const writeRoute = (
   window.dispatchEvent(new Event(ROUTE_CHANGE_EVENT))
 }
 
-/** 场景与会话写入：保留当前工作区开合与 ?path=。 */
+/** 场景与会话写入：保留当前工作区开合、?path= 与 ?nav=。 */
 const writeSceneRoute = (
   scene: Scene,
   sessionID: string | undefined,
@@ -119,7 +134,8 @@ const writeSceneRoute = (
   mode: "push" | "replace",
 ): void => {
   const current = routeStateFromURL()
-  writeRoute(scene, sessionID, keepWork ? (current?.work ?? false) : false, keepWork ? current?.path : undefined, mode)
+  const work = keepWork ? (current?.work ?? false) : false
+  writeRoute(scene, sessionID, work, keepWork ? current?.path : undefined, work && navFromLocation(), mode)
 }
 
 /** App center section encoded in the URL; `/agents` is the default. */
@@ -166,6 +182,26 @@ export const isVideoRoute = (): boolean => routeStateFromURL()?.scene === "video
 /** Navigate to the video studio list or one project's editor. */
 export const writeVideoURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
   writeSceneRoute("video", sessionID, true, mode)
+}
+
+export interface CodingLocation {
+  readonly coding: boolean
+  readonly sessionID?: string
+}
+
+/** Parse the coding workspace route from the current pathname. */
+export const codingLocationFromURL = (): CodingLocation => {
+  const state = routeStateFromURL()
+  if (state?.scene !== "coding") return { coding: false }
+  return state.sessionID ? { coding: true, sessionID: state.sessionID } : { coding: true }
+}
+
+/** Whether the current URL is the coding route (list or session). */
+export const isCodingRoute = (): boolean => routeStateFromURL()?.scene === "coding"
+
+/** Navigate to the coding page or one coding session. */
+export const writeCodingURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
+  writeSceneRoute("coding", sessionID, true, mode)
 }
 
 /** Navigate to the scheduled-tasks page or one task session. */

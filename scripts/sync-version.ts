@@ -37,4 +37,13 @@ const patch = async (url: URL): Promise<void> => {
 
 await patch(new URL("../apps/package.json", import.meta.url))
 await patch(new URL("../apps/desktop/src-tauri/tauri.conf.json", import.meta.url))
+
+// 托盘壳的显示版本来自 env!("CARGO_PKG_VERSION")，必须同步 Cargo.toml。
+const patchCargo = async (url: URL): Promise<void> => {
+  const text = await Bun.file(url).text()
+  const pattern = /(^\[package\][\s\S]*?^version\s*=\s*")[^"]+(")/m
+  if (!pattern.test(text)) throw new Error(`${url.pathname} 未找到可替换的 version`)
+  await Bun.write(url, text.replace(pattern, (_match, prefix: string, suffix: string) => `${prefix}${semver}${suffix}`))
+}
+await patchCargo(new URL("../apps/desktop/src-tauri/Cargo.toml", import.meta.url))
 console.log(`synced ${platform} ${semver}`)

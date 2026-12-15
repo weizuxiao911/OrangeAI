@@ -204,6 +204,7 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
       /^\/session(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
       /^\/task(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
       /^\/video(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
+      /^\/coding(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
       /^\/(?:agents|skills|plugins|mcps)(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
     ]
     const isSpaRoute = SPA_ROUTES.some((pattern) => pattern.test(pathname))

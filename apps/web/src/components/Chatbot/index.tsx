@@ -26,6 +26,7 @@ import { ModelPicker, ProviderLogo } from "./ModelPicker"
 import { SessionHistory } from "../SessionHistory"
 import { RecycleBin } from "../RecycleBin"
 import { SettingsModal } from "../SettingsModal"
+import { BootInfoModal } from "../BootInfoModal"
 import { Sidebar, type RecentWorkProject, type SidebarPanel, type SidebarProject, type SidebarScene } from "../Sidebar"
 import { SessionViewSwitcher } from "../SessionViewSwitcher"
 import { Workbench } from "../Workbench"
@@ -56,8 +57,10 @@ import { clearSessionUnread, markSessionUnread } from "../../services/sessionUnr
 import { formatElapsedFull } from "../../services/duration"
 import { ensureVideoProject } from "../../services/videoProject"
 import {
+  codingLocationFromURL,
   configSectionFromLocation,
   configSessionFromLocation,
+  isCodingRoute,
   isConfigRoute,
   isTasksRoute,
   isVideoRoute,
@@ -65,6 +68,7 @@ import {
   ROUTE_CHANGE_EVENT,
   sessionFromLocation,
   videoLocationFromURL,
+  writeCodingURL,
   writeVideoURL,
   type ConfigSection,
   workbenchFromLocation,
@@ -523,6 +527,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const [recycleSessions, setRecycleSessions] = createSignal<readonly SessionInfo[]>([])
   const [recycleLoading, setRecycleLoading] = createSignal(false)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
+  const [bootInfoOpen, setBootInfoOpen] = createSignal(false)
   const [settingsTab, setSettingsTab] = createSignal<
     "mcp" | "skills" | "agents" | "permissions" | "plugins"
   >("mcp")
@@ -692,15 +697,33 @@ export const Chatbot = (props: ChatbotProps) => {
   const [commandDismissed, setCommandDismissed] = createSignal(false)
   const [modelsInitialView, setModelsInitialView] = createSignal<"models" | "manage">("models")
   const sidebarMedia = window.matchMedia("(max-width: 767px)")
-  const initialWorkbenchOpen = workbenchFromLocation()
-  const [sidebarOpen, setSidebarOpen] = createSignal(!sidebarMedia.matches && !initialWorkbenchOpen)
+  const initialWorkbenchLocation = workbenchLocationFromURL()
+  const initialWorkbenchOpen = initialWorkbenchLocation.open
+  // /work 默认收起左侧栏进入工作区模式；带 ?nav=1 时保持展开，三栏并存。
+  const [sidebarOpen, setSidebarOpen] = createSignal(
+    !sidebarMedia.matches && (!initialWorkbenchOpen || initialWorkbenchLocation.nav),
+  )
   const [workbenchOpen, setWorkbenchOpen] = createSignal(initialWorkbenchOpen)
   const [workbenchFullscreen, setWorkbenchFullscreen] = createSignal(false)
   // 当前业务场景：由入口决定，不由 URL 推断。所有标题、空态、会话 URL 都从这里派生。
-  type Scene = "session" | "task" | "video" | "app"
+  type Scene = "session" | "task" | "video" | "coding" | "app"
   const sceneFromURL = (): Scene =>
-    isVideoRoute() ? "video" : isTasksRoute() ? "task" : isConfigRoute() ? "app" : "session"
+    isVideoRoute()
+      ? "video"
+      : isCodingRoute()
+        ? "coding"
+        : isTasksRoute()
+          ? "task"
+          : isConfigRoute()
+            ? "app"
+            : "session"
   const [scene, setScene] = createSignal<Scene>(sceneFromURL())
+  /** 顶栏展示用标题：会话有真实标题时优先于场景名；SDK 默认标题（"New session - …"）不展示。 */
+  const sessionDisplayTitle = (): string | undefined => {
+    const title = session()?.title?.trim()
+    if (!title || /^new session/i.test(title)) return undefined
+    return title
+  }
   // /video/:id 的会话 id。视频创作把自己渲染成右侧工作区的具象化编辑器。
   const [videoSessionID, setVideoSessionID] = createSignal<string | undefined>(
     videoLocationFromURL().sessionID,
@@ -833,13 +856,18 @@ export const Chatbot = (props: ChatbotProps) => {
   // 保留空实现以兼容调用点；切换会话时 URL 决定工作区位置，无需额外恢复。
   const saveWorkbenchFor = (_key: string | undefined): void => {}
   const restoreWorkbenchFor = (_key: string | undefined): void => {}
-  /** 依据 URL hash 同步工作区与左侧栏：打开工作区时收起侧栏，关闭时恢复。 */
+  /** 依据 URL 同步工作区与左侧栏：打开工作区时收起侧栏（?nav=1 除外），关闭时恢复。 */
   const syncWorkbenchFromLocation = (): void => {
-    const open = workbenchFromLocation()
-    if (open === workbenchOpen()) return
+    const location = workbenchLocationFromURL()
+    const open = location.open
+    if (open === workbenchOpen()) {
+      // 已打开时只补同步「?nav=1 → 展开侧栏」，不反向强制收起用户手动打开的侧栏。
+      if (open && location.nav && !sidebarOpen()) setSidebarOpen(true)
+      return
+    }
     if (open) {
-      sidebarBeforeWorkbench = sidebarOpen()
-      setSidebarOpen(false)
+      sidebarBeforeWorkbench = location.nav ? true : sidebarOpen()
+      setSidebarOpen(location.nav)
     } else {
       setSidebarOpen(sidebarBeforeWorkbench)
     }
@@ -889,6 +917,15 @@ export const Chatbot = (props: ChatbotProps) => {
     writeVideoURL(sessionID)
     const match = sessions().find((info) => info.id === sessionID)
     if (match && session()?.id !== sessionID) void openSession(match, { writeURL: false })
+  }
+
+  const CODING_AGENT: AgentChoice = { id: "全栈开发", name: "全栈开发", mode: "primary" }
+
+  /** 编程开发：进入场景总览，默认「全栈开发」代理，写 /coding。与视频创作同构。 */
+  const openCodingCenter = (): void => {
+    setScene("coding")
+    const agent = agents().find((item) => item.id === "全栈开发") ?? CODING_AGENT
+    startFreshChat({ panel: "chat", agent, writeURL: () => writeCodingURL(undefined, "replace") })
   }
 
   const showWorkbench = (): void => {
@@ -1018,9 +1055,15 @@ export const Chatbot = (props: ChatbotProps) => {
     refresh: (target) => refreshForAgent(target),
     refreshWorkspace: () => setWorkspaceRefreshNonce((value) => value + 1),
   }
-  // 空态 MDX 按当前页面从 public/presets 读取；dashboard / tasks / video 共用面板布局。
+  // 空态 MDX 按当前页面从 public/presets 读取；dashboard / tasks / video / coding 共用面板布局。
   const currentPresetKey = (): PresetKey =>
-    scene() === "video" ? "video" : scene() === "task" ? "task" : "session"
+    scene() === "video"
+      ? "video"
+      : scene() === "coding"
+        ? "coding"
+        : scene() === "task"
+          ? "task"
+          : "session"
   const [presetMdx, setPresetMdx] = createSignal<string | null>(null)
   createEffect(() => {
     const key = currentPresetKey()
@@ -1707,7 +1750,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }),
   )
 
-  const SCENE_KEYS: readonly Scene[] = ["session", "task", "video", "app"]
+  const SCENE_KEYS: readonly Scene[] = ["session", "task", "video", "coding", "app"]
   /** 会话的场景标记落在 metadata.scene，缺失或非法时回退到普通对话。 */
   const sceneOfSession = (info: SessionInfo): Scene => {
     const raw = (info.metadata as Record<string, unknown> | undefined)?.scene
@@ -1789,6 +1832,7 @@ export const Chatbot = (props: ChatbotProps) => {
     mode: "push" | "replace" = "push",
   ): void => {
     if (scene() === "video") writeVideoURL(sessionID, mode)
+    else if (scene() === "coding") writeCodingURL(sessionID, mode)
     else if (scene() === "task") writeTasksURL(sessionID, mode)
     else if (scene() === "app") writeConfigURL(
       isConfigSection(activePanel()) ? activePanel() as ConfigSection : "agents",
@@ -2293,6 +2337,18 @@ export const Chatbot = (props: ChatbotProps) => {
         }
         return
       }
+      // /coding deep link：进入编程开发场景，并按 URL 里的会话切过去。
+      if (isCodingRoute()) {
+        setScene("coding")
+        const codingID = codingLocationFromURL().sessionID
+        if (codingID) {
+          const match = sessions().find((info) => info.id === codingID)
+          if (match && session()?.id !== codingID) void openSession(match, { writeURL: false })
+        } else {
+          setSelectedAgent(agents().find((item) => item.id === "全栈开发") ?? CODING_AGENT)
+        }
+        return
+      }
       // /app deep link: open the requested config section on refresh.
       if (isConfigRoute()) {
         const section = configSectionFromLocation() ?? "agents"
@@ -2332,6 +2388,16 @@ export const Chatbot = (props: ChatbotProps) => {
         if (videoID) {
           const match = sessions().find((info) => info.id === videoID)
           if (match && session()?.id !== videoID) void openSession(match, { writeURL: false })
+        }
+        return
+      }
+      // 编程开发路由：聊天跟随 URL 里的会话。
+      if (isCodingRoute()) {
+        setScene("coding")
+        const codingID = codingLocationFromURL().sessionID
+        if (codingID) {
+          const match = sessions().find((info) => info.id === codingID)
+          if (match && session()?.id !== codingID) void openSession(match, { writeURL: false })
         }
         return
       }
@@ -3217,6 +3283,24 @@ export const Chatbot = (props: ChatbotProps) => {
     setSelectedVariant(undefined)
     if (chosen) saveModel(chosen)
     else savePreference(MODEL_STORAGE_KEY, null)
+  }
+
+  /** 开始对话：纯功能按钮，在当前场景开新对话并把 URL 重置回 /{场景}。 */
+  const startChatInScene = (): void => {
+    const target = scene()
+    if (target === "video") {
+      openVideoCenter()
+      return
+    }
+    if (target === "coding") {
+      openCodingCenter()
+      return
+    }
+    if (target === "task") {
+      openTaskCenter()
+      return
+    }
+    startNewChat()
   }
 
   /** Register a directory as an OpenCode project. Idempotent. */
@@ -4486,7 +4570,10 @@ export const Chatbot = (props: ChatbotProps) => {
               activePanel={activePanel()}
               recentProjects={recentWorkProjects()}
               currentWorkDirectory={currentWorkDirectory()}
-              onNewChat={() => enterSidebar(startNewChat)}
+              onNewChat={() => enterSidebar(startChatInScene)}
+              onOpenWork={() => enterSidebar(startNewChat)}
+              onOpenBootInfo={() => setBootInfoOpen(true)}
+              onOpenCoding={() => enterSidebar(() => openCodingCenter())}
               onOpenVideo={() => enterSidebar(() => openVideoCenter())}
               onSelectPanel={(panel) => {
                 enterSidebar(() => {})
@@ -4535,7 +4622,12 @@ export const Chatbot = (props: ChatbotProps) => {
             aria-label={sidebarOpen() ? "收起侧栏" : "展开侧栏"}
             aria-expanded={sidebarOpen()}
             title={sidebarOpen() ? "收起侧栏" : "展开侧栏"}
-            onClick={() => setSidebarOpen((open) => !open)}
+            onClick={() => {
+              const next = !sidebarOpen()
+              setSidebarOpen(next)
+              // 工作区打开时，左侧栏开合即三栏标记：写回 ?nav=1，刷新/分享可复现。
+              if (workbenchOpen()) writeWorkbenchState({ open: true, nav: next })
+            }}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="3" y="4" width="18" height="16" rx="3" />
@@ -4557,12 +4649,15 @@ export const Chatbot = (props: ChatbotProps) => {
                   }}
                 >
                   {isConfigSection(activePanel())
-                    ? "应用中心"
-                    : scene() === "video"
-                      ? "视频创作"
-                      : scene() === "task"
-                        ? "定时任务"
-                        : session()?.title || "开始对话"}
+                    ? "应用管理"
+                    : sessionDisplayTitle() ??
+                      (scene() === "video"
+                        ? "视频创作"
+                        : scene() === "coding"
+                          ? "编程开发"
+                          : scene() === "task"
+                            ? "定时任务"
+                            : "开始对话")}
                 </strong>
               }
             >
@@ -5356,6 +5451,10 @@ export const Chatbot = (props: ChatbotProps) => {
           onClose={() => setSettingsOpen(false)}
           onToast={toast}
         />
+      </Show>
+
+      <Show when={bootInfoOpen()}>
+        <BootInfoModal onClose={() => setBootInfoOpen(false)} />
       </Show>
 
       <Show when={infoOpen()}>

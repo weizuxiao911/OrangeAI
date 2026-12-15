@@ -50,7 +50,7 @@ export interface RecentWorkProject {
   readonly updated: number
 }
 
-export type SidebarScene = "session" | "task" | "video" | "app"
+export type SidebarScene = "session" | "task" | "video" | "coding" | "app"
 
 interface SidebarProps {
   readonly scene: SidebarScene
@@ -60,8 +60,14 @@ interface SidebarProps {
   readonly recentProjects: readonly RecentWorkProject[]
   readonly currentWorkDirectory?: string | undefined
   readonly onNewChat: () => void
+  /** 回到日常会话场景（/session），侧栏「开始工作」入口。 */
+  readonly onOpenWork: () => void
+  /** 打开全局版本信息弹窗（展示 /api/boot）。 */
+  readonly onOpenBootInfo: () => void
   /** 视频创作是独立路由页（/video），不走 panel 状态。 */
   readonly onOpenVideo?: () => void
+  /** 编程开发是独立路由页（/coding），不走 panel 状态。 */
+  readonly onOpenCoding?: () => void
   readonly onSelectPanel: (panel: Exclude<SidebarPanel, "chat">) => void
   readonly onCreateProject: () => void
   readonly onSelectProject: (project: SidebarProject) => void
@@ -133,6 +139,19 @@ const VideoIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <rect x="2.6" y="6" width="13.2" height="12" rx="3" />
     <path d="M15.8 11.2l4.1-2.5a.9.9 0 0 1 1.4.8v4.9a.9.9 0 0 1-1.4.8l-4.1-2.5z" />
+  </svg>
+)
+
+const CodingIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.2 5.5l-2.4 13" />
+  </svg>
+)
+
+const WorkIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="3.5" y="7.5" width="17" height="12" rx="2.5" />
+    <path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3.5 12.5h17" />
   </svg>
 )
 
@@ -574,20 +593,33 @@ const MoonIcon = () => (
   </svg>
 )
 
-const ThemeFooter = () => {
-  const [hostname, setHostname] = createSignal("本机")
+const InfoIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 10.8v5.2M12 8h.01" />
+  </svg>
+)
+
+const ThemeFooter = (props: { readonly onOpenBootInfo: () => void }) => {
+  const [version, setVersion] = createSignal<string | null>(null)
   onMount(() => {
     void loadRuntimeInfo().then((info) => {
-      if (info.hostname) setHostname(info.hostname)
+      if (info.version) setVersion(info.version)
     })
   })
   // 按钮图标表示「点它之后会切换到的主题」：当前暗色→太阳（切浅色），当前浅色→月亮（切深色）
   const toggleTheme = (): void => setThemeMode(isDark() ? "light" : "dark")
   return (
-    <div class="sidebar-theme-foot" role="group" aria-label="设备与主题">
-      <span class="sidebar-theme-foot__device" title={hostname()}>
-        {hostname()}
-      </span>
+    <div class="sidebar-theme-foot" role="group" aria-label="版本与主题">
+      <button
+        type="button"
+        class="sidebar-theme-foot__version"
+        title="版本信息"
+        onClick={props.onOpenBootInfo}
+      >
+        <InfoIcon />
+        <span>{version() !== null ? `v${version()}` : "版本信息"}</span>
+      </button>
       <button
         type="button"
         class="sidebar-theme-foot__toggle"
@@ -634,42 +666,67 @@ export const Sidebar = (props: SidebarProps) => {
       <nav class="side-nav" aria-label="功能">
         <button
           type="button"
-          class="side-nav__item"
-          classList={{ "is-active": sceneActive("session") }}
+          class="side-nav__item side-nav__new-chat"
           onClick={props.onNewChat}
         >
           <NewChatIcon />
           <span>开始对话</span>
         </button>
-        <Show when={props.onOpenVideo}>
+        <div class="side-nav__group">
+          <span class="side-nav__label">常用功能</span>
           <button
             type="button"
             class="side-nav__item"
-            classList={{ "is-active": sceneActive("video") }}
-            onClick={() => props.onOpenVideo?.()}
+            classList={{ "is-active": sceneActive("session") }}
+            onClick={props.onOpenWork}
           >
-            <VideoIcon />
-            <span>视频创作</span>
+            <WorkIcon />
+            <span>开始工作</span>
           </button>
-        </Show>
-        <button
-          type="button"
-          class="side-nav__item"
-          classList={{ "is-active": sceneActive("task") }}
-          onClick={() => props.onSelectPanel("task")}
-        >
-          <TasksIcon />
-          <span>定时任务</span>
-        </button>
-        <button
-          type="button"
-          class="side-nav__item"
-          classList={{ "is-active": sceneActive("app") }}
-          onClick={() => props.onSelectPanel("agents")}
-        >
-          <CapabilityIcon />
-          <span>应用中心</span>
-        </button>
+          <Show when={props.onOpenCoding}>
+            <button
+              type="button"
+              class="side-nav__item"
+              classList={{ "is-active": sceneActive("coding") }}
+              onClick={() => props.onOpenCoding?.()}
+            >
+              <CodingIcon />
+              <span>编程开发</span>
+            </button>
+          </Show>
+          <Show when={props.onOpenVideo}>
+            <button
+              type="button"
+              class="side-nav__item"
+              classList={{ "is-active": sceneActive("video") }}
+              onClick={() => props.onOpenVideo?.()}
+            >
+              <VideoIcon />
+              <span>视频创作</span>
+            </button>
+          </Show>
+        </div>
+        <div class="side-nav__group side-nav__group--secondary">
+          <span class="side-nav__label">系统功能</span>
+          <button
+            type="button"
+            class="side-nav__item"
+            classList={{ "is-active": sceneActive("task") }}
+            onClick={() => props.onSelectPanel("task")}
+          >
+            <TasksIcon />
+            <span>定时任务</span>
+          </button>
+          <button
+            type="button"
+            class="side-nav__item"
+            classList={{ "is-active": sceneActive("app") }}
+            onClick={() => props.onSelectPanel("agents")}
+          >
+            <CapabilityIcon />
+            <span>应用管理</span>
+          </button>
+        </div>
       </nav>
 
       <Show when={SHOW_PROJECTS}>
@@ -776,7 +833,7 @@ export const Sidebar = (props: SidebarProps) => {
         </div>
       </section>
 
-      <ThemeFooter />
+      <ThemeFooter onOpenBootInfo={props.onOpenBootInfo} />
     </div>
   )
 }

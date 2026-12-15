@@ -1,0 +1,44 @@
+/* 版本信息弹窗：展示 /api/boot 的完整内容 */
+.boot-info {
+  width: min(32rem, calc(100vw - 3rem));
+}
+.boot-info__close {
+  margin-left: auto;
+}
+.boot-info__body {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0.25rem;
+}
+.boot-info__row {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
+}
+.boot-info__row:last-child {
+  border-bottom: 0;
+}
+.boot-info__key {
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+}
+.boot-info__value {
+  min-width: 0;
+  color: var(--fg);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.7188rem;
+  line-height: 1.5;
+  word-break: break-all;
+  user-select: text;
+}
+.boot-info__state {
+  padding: 0.75rem 0;
+  color: var(--fg-muted);
+  font-size: 0.7812rem;
+}
+.boot-info__state.is-error {
+  color: var(--tone-danger);
+}

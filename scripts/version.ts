@@ -172,6 +172,9 @@ const run = async (): Promise<void> => {
       ) as { version?: unknown }
       if (pkg.version !== semver) throw new Error(`package.json version=${pkg.version}，应为 ${semver}`)
       if (tauri.version !== semver) throw new Error(`tauri.conf.json version=${tauri.version}，应为 ${semver}`)
+      const cargoText = await Bun.file(new URL("../apps/desktop/src-tauri/Cargo.toml", import.meta.url)).text()
+      const cargoVersion = /^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m.exec(cargoText)?.[1]
+      if (cargoVersion !== semver) throw new Error(`Cargo.toml version=${cargoVersion}，应为 ${semver}`)
       console.log(`ok ${expected} (${semver})`)
       return
     }

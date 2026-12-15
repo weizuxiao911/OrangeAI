@@ -5,6 +5,21 @@
 
 ## Unreleased
 
+## 0.3.13（2026-12-15）
+
+本地打包 macOS arm64 安装包（`dist/橙子AI.dmg`），版本号由 0.3.12 递增至 0.3.13。0.3.13 尚未发布，补丁（三栏 `?nav=1`、顶栏标题显示会话标题）合入后按同一版本号原地重建 dmg。
+- 修复安装新 dmg 后界面仍显示旧版本号：托盘壳注入的 `APP_VERSION` 取自 `apps/desktop/src-tauri/Cargo.toml` 的 `package.version`，而版本同步脚本此前未覆盖该文件；`version:sync` 与 `version:check` 现在同步/校验 `Cargo.toml`。
+
+- 侧栏「开始对话」改为独立按钮，水平居中，并与下方功能区拉开间距；「开始对话」现为纯功能按钮：在当前场景开新对话，并把 URL 重置回 `/{场景}`（`/coding`、`/video`、`/task`、`/session`）。
+- 侧栏新增「开始工作」入口（会话场景 `/session`，会话 URL 为 `/session/{会话 ID}`），并新增「编程开发」入口（`/coding/{会话 ID}`，独立场景）：新增 `coding` 场景、`coding.mdx` 空态预设与服务端 `/coding` SPA 回退；进入场景默认选择「全栈开发」专家。
+- 侧栏「应用中心」更名为「应用管理」，导航按「常用功能 / 系统功能」两组展示，分组标题与「最近工作」统一为小号标签样式。
+- 对话顶栏标题改为优先显示会话标题（SDK 默认标题除外），不再固定显示场景名。
+- 工作区 URL 支持 `?nav=1` 三栏语义：`/work?nav=1` 表示左侧栏 + 对话面板 + 工作区同时展开；工作区打开时手动开合左侧栏会写回该参数，刷新、前进后退与分享链接均可复现。
+- 侧栏底部设备名改为版本信息入口（如 v0.3.13），点击弹出版本信息弹窗，完整展示 `/api/boot` 的返回内容；主题切换保留在右侧。
+- 根字号改为随视口平滑缩放（`clamp(14px, 10.857px + 0.3571vw, 20px)`）：iPad（~820–1180）下调、MacBook Air / MacBook（~1280–1728）保持原视觉、iMac（~2240+）上调，替换原来只在 1920 / 2560 跳档的固定 16px 方案；全站按 rem 布局，字体与布局一起等比适配。
+- 新增「全栈开发」专家：按 需求分析 → 原型 → PRD → SPEC → 编码 → 测试验收 → 集成部署 的流水线端到端交付，每阶段有明确产物（`docs/需求分析.md`、`docs/PRD.md`、`docs/SPEC.md`、`docs/验收报告.md`、`docs/发布说明.md`）。
+- 新增配套技能：`requirement-analysis`（需求分析）、`prd-writing`（PRD）、`tech-spec`（SPEC）、`coding-implementation`（编码开发）、`testing-acceptance`（测试验收）、`integration-deployment`（集成部署），原型阶段复用 `prototype-design`。
+
 ## 0.3.12（2026-12-15）
 
 本地打包 macOS arm64 安装包（`dist/橙子AI.dmg`），版本号由 0.3.11 递增至 0.3.12（0.3.11 已发布到 GitHub Releases，不可重用）。
