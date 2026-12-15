@@ -83,7 +83,7 @@ import {
   writeWorkbenchHash,
   writeWorkbenchState,
 } from "../../services/route"
-import { handleAgentEvent, reportInteraction, type CreateProjectArgs, type CreateProjectResult, type RefreshResult, type RefreshTarget, type UIActions } from "../../services/agentBridge"
+import { handleAgentEvent, markTabActive, recordCommandOrigin, reportInteraction, tabHeartbeat, type CreateProjectArgs, type CreateProjectResult, type RefreshResult, type RefreshTarget, type UIActions } from "../../services/agentBridge"
 import type { FileRequest } from "../Workbench/FileWorkbench"
 import "./Chatbot.css"
 
@@ -668,10 +668,12 @@ export const Chatbot = (props: ChatbotProps) => {
   createEffect(() => {
     props.onSessionsChange?.(sessions())
   })
-  // 浏览器标签页跟随当前项目工作区，不拼接产品后缀。
+  // 浏览器标签页标题：项目名 · 会话标题（缺一段时只显示另一段），不拼接产品后缀。
   createEffect(() => {
-    const label = selectedProject()?.label?.trim() ?? ""
-    document.title = label.length > 0 ? label : "橙子AI"
+    const project = selectedProject()?.label?.trim() ?? ""
+    const sessionTitle = displayableTitle(session()?.title) ?? ""
+    const parts = [project, sessionTitle].filter((part) => part.length > 0)
+    document.title = parts.length > 0 ? parts.join(" · ") : "橙子AI"
   })
   // 输入框状态按会话隔离：草稿在 drafts，附件在 attachmentDrafts。
   const [attachmentDrafts, setAttachmentDrafts] = createSignal<
@@ -2927,11 +2929,19 @@ export const Chatbot = (props: ChatbotProps) => {
     const flush = (): void => flushDraft()
     const onVisibility = (): void => {
       if (document.visibilityState === "hidden") flush()
+      else markTabActive()
     }
     window.addEventListener("pagehide", flush)
+    window.addEventListener("focus", markTabActive)
     document.addEventListener("visibilitychange", onVisibility)
+    markTabActive()
+    // 心跳让其它标签页知道本标签页仍打开、当前展示哪个会话（ui-command 定向用）。
+    tabHeartbeat(session()?.id)
+    const heartbeat = window.setInterval(() => tabHeartbeat(session()?.id), 10_000)
     onCleanup(() => {
+      window.clearInterval(heartbeat)
       window.removeEventListener("pagehide", flush)
+      window.removeEventListener("focus", markTabActive)
       document.removeEventListener("visibilitychange", onVisibility)
       flushDraft()
     })
@@ -3133,6 +3143,7 @@ export const Chatbot = (props: ChatbotProps) => {
             ...(skillMentions.length > 0 ? { skills: skillMentions } : {}),
             delivery,
           })
+          recordCommandOrigin(current.id)
           if (sent.delivery === "steer") appendRealUser(sent)
         }
         if (session()?.id === current.id) setAttachments([])
@@ -3163,6 +3174,7 @@ export const Chatbot = (props: ChatbotProps) => {
               }
             : undefined,
         )
+        recordCommandOrigin(current.id)
         appendRealUser(sent)
         if (session()?.id === current.id) setAttachments([])
       }

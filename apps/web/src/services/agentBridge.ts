@@ -8,6 +8,88 @@
  * back through `POST /api/rpc/ui-commands/report`.
  */
 
+const TAB_ID_KEY = "OrangeAI.tab.id.v1"
+const ACTIVE_TAB_KEY = "OrangeAI.tab.active.v1"
+const ORIGIN_KEY = "OrangeAI.tab.origin.v1"
+const ALIVE_PREFIX = "OrangeAI.tab.alive."
+/** 心跳超过该时长视为标签页已关闭。 */
+const ALIVE_TTL = 30_000
+
+/**
+ * 当前浏览器标签页的唯一 ID。
+ * 存在 sessionStorage：同一标签页刷新不变，新标签页各自生成。
+ */
+export const tabID = (): string => {
+  try {
+    const existing = sessionStorage.getItem(TAB_ID_KEY)
+    if (existing) return existing
+    const created = crypto.randomUUID()
+    sessionStorage.setItem(TAB_ID_KEY, created)
+    return created
+  } catch {
+    return "tab-unknown"
+  }
+}
+
+const readJSON = <T>(key: string): T | null => {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw === null ? null : (JSON.parse(raw) as T)
+  } catch {
+    return null
+  }
+}
+
+const writeJSON = (key: string, value: unknown): void => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // 存储不可用时退化为仅按焦点判断
+  }
+}
+
+/** 把本标签页记为最近活跃（获得焦点或重新可见时调用）。 */
+export const markTabActive = (): void => {
+  writeJSON(ACTIVE_TAB_KEY, { tabID: tabID(), ts: Date.now() })
+}
+
+/** 心跳：声明本标签页仍打开，以及它当前展示的会话。 */
+export const tabHeartbeat = (sessionID: string | undefined): void => {
+  writeJSON(ALIVE_PREFIX + tabID(), { ts: Date.now(), sessionID: sessionID ?? "" })
+}
+
+/** 记录本标签页发起了某会话的一轮运行：后续 ui-command 回到这里执行。 */
+export const recordCommandOrigin = (sessionID: string): void => {
+  writeJSON(ORIGIN_KEY, { tabID: tabID(), sessionID, ts: Date.now() })
+}
+
+/**
+ * ui-command 只由一个标签页执行：
+ * 1. 发起该轮运行的标签页仍打开且仍展示该会话 → 由它执行；
+ * 2. 否则回退：有焦点的标签页优先，没有焦点时取最近活跃的标签页；
+ * 3. 无法判断时返回 true，宁可执行也不丢命令。
+ */
+export const shouldHandleUICommand = (sessionID: string): boolean => {
+  if (typeof document === "undefined") return true
+  const mine = tabID()
+  const origin = readJSON<{ tabID?: unknown; sessionID?: unknown }>(ORIGIN_KEY)
+  if (origin && origin.sessionID === sessionID && typeof origin.tabID === "string") {
+    const alive = readJSON<{ ts?: unknown; sessionID?: unknown }>(ALIVE_PREFIX + origin.tabID)
+    if (
+      alive &&
+      typeof alive.ts === "number" &&
+      Date.now() - alive.ts < ALIVE_TTL &&
+      alive.sessionID === sessionID
+    ) {
+      return origin.tabID === mine
+    }
+  }
+  if (document.hasFocus()) return true
+  const active = readJSON<{ tabID?: unknown }>(ACTIVE_TAB_KEY)
+  if (!active || typeof active.tabID !== "string") return true
+  return active.tabID === mine
+}
+
 export interface CreateProjectArgs {
   readonly directory?: string
   readonly name?: string
@@ -118,6 +200,8 @@ export const handleAgentEvent = (event: { type: string; data?: Record<string, un
   if (command.sessionID === undefined || !actions.isCurrentSession(command.sessionID)) {
     return true
   }
+  // 多个标签页同时展示同一会话时，只让目标标签页执行，避免重复操作。
+  if (!shouldHandleUICommand(command.sessionID)) return true
   const args = command.args ?? {}
   switch (command.action) {
     case "open_workbench": {
