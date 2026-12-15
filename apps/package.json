@@ -1,6 +1,6 @@
 {
   "name": "OrangeAI",
-  "version": "0.3.11",
+  "version": "0.3.12",
   "private": true,
   "type": "module",
   "description": "Embedded OpenCode host and web workbench, organized as Bun workspaces.",
@@ -26,6 +26,6 @@
   },
   "dependencies": {
     "@larksuiteoapi/node-sdk": "^1.77.0",
-    "@opencode/plugin": "2.4.3"
+    "@opencode/plugin": "2.5.1"
   }
 }

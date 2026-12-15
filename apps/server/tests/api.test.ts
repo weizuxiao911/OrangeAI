@@ -58,8 +58,8 @@ describe("embedded OpenCode V2 service", () => {
   }, 30_000)
 
   test("contract covers all official V2 operations", () => {
-    expect(contract.operationCount).toBe(200)
-    expect(operations).toHaveLength(200)
+    expect(contract.operationCount).toBe(215)
+    expect(operations).toHaveLength(contract.operationCount)
     const missing = operations
       .filter((operation) => operation.sdk !== null)
       .filter((operation) => typeof resolveHostMethod(host, operation.sdk!) !== "function")
@@ -67,11 +67,9 @@ describe("embedded OpenCode V2 service", () => {
     expect(missing).toEqual([])
     expect(operations.filter((operation) => operation.sdk === null).map((operation) => operation.id).sort())
       .toEqual([
-        "experimental.blob.content",
-        "experimental.blob.create",
-        "experimental.blob.list",
-        "experimental.blob.remove",
-        "experimental.blob.update",
+        "experimental.automation.update",
+        "experimental.generate.speech",
+        "experimental.generate.transcription",
         "experimental.machine.link",
         "experimental.mcp.client",
         "experimental.persistentPty.connect",
@@ -282,7 +280,7 @@ describe("embedded OpenCode V2 service", () => {
     const spec = await fetch(`${address}/openapi.json`)
     expect(spec.status).toBe(200)
     const document = (await spec.json()) as { paths: Record<string, unknown> }
-    expect(Object.keys(document.paths)).toHaveLength(161)
+    expect(Object.keys(document.paths)).toHaveLength(173)
 
     const health = await fetch(`${address}/health`)
     expect(health.status).toBe(200)
@@ -311,7 +309,7 @@ describe("embedded OpenCode V2 service", () => {
       // 测试 fixture 无 opencode.json，给空串由 web 降级
       ai: { agent: "", model: "" },
     })
-    expect(contract.operationCount).toBe(200)
+    expect(contract.operationCount).toBe(215)
   })
 
   test("returns an explicit transport limitation for raw WebSocket routes", async () => {

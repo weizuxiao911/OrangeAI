@@ -1,6 +1,6 @@
 # server — 嵌入式 Agent Runtime Server
 
-基于 OpenCode SDK 的单进程服务：Fastify 对外暴露完整 OpenCode V2 HTTP/SSE 契约（200 operation），同时托管 webapp 静态产物。无 `opencode serve`、无子进程、无预装要求。代码边界与文件入口见 [`AGENTS.md`](AGENTS.md)。
+基于 OpenCode SDK 的单进程服务：Fastify 对外暴露完整 OpenCode V2 HTTP/SSE 契约（215 operation），同时托管 webapp 静态产物。无 `opencode serve`、无子进程、无预装要求。代码边界与文件入口见 [`AGENTS.md`](AGENTS.md)。
 
 ## 运行
 
@@ -37,4 +37,4 @@ server 代码只读这些变量，不按自身位置相对推导。HOME 保持�
 
 1. 契约以 `src/contract/openapi.json` 为唯一事实源。
 2. 出厂模板只读，不写回 `resources/`；用户数据落应用根。
-3. 新增路由须验证 200 operation 全量注册与官方 client 可调用。
+3. 新增路由须验证 215 operation 全量注册与官方 client 可调用。

@@ -33,7 +33,7 @@ bun run webapp:build   # 涉及 webapp 时
 
 - `typecheck` 通过；
 - server tests 全部通过；
-- 200 个 operation 契约检查通过；
+- 215 个 operation 契约检查通过；
 - UI 改动用实际页面或截图确认，不只看编译通过。
 
 ## 3. 分支与推送
@@ -92,9 +92,9 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 
 ## 6. 当前基线（2026-12-13）
 
-- 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.4.3。
-- 版本：macOS `0.3.11`（`000.003.011`），事实源 `scripts/versions/macos.json`；Windows `0.3.0`（`000.003.000`），事实源 `scripts/versions/windows.json`。两平台版本线各自独立。
-- OpenCode V2 契约：200 operations 全部注册；机器可读统计 191 supported + 9 unsupported，功能口径 192 可用 + 8 个显式 501（差额是 `pty.connect`，由 Fastify 边缘 WebSocket 桥接）。其余 3 个 raw WebSocket operation 与 5 个 SDK 尚未实现的 `experimental.blob.*` 写操作显式 501。
+- 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.5.1。
+- 版本：macOS `0.3.12`（`000.003.012`），事实源 `scripts/versions/macos.json`；Windows `0.3.0`（`000.003.000`），事实源 `scripts/versions/windows.json`。两平台版本线各自独立。
+- OpenCode V2 契约：215 operations 全部注册；机器可读统计 208 supported + 7 unsupported，功能口径 209 可用 + 6 个显式 501（差额是 `pty.connect`，由 Fastify 边缘 WebSocket 桥接）。其余 3 个 raw WebSocket operation 与 3 个 SDK 未提供客户端方法的 operation（`experimental.automation.update` / `experimental.generate.speech` / `experimental.generate.transcription`）显式 501。
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
 - 默认专家：橙子助理。

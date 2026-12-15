@@ -616,6 +616,29 @@ export const operations: readonly OperationContract[] = [
     "summary": "Get automation"
   },
   {
+    "id": "experimental.automation.update",
+    "method": "PATCH",
+    "path": "/api/experimental/automation/{automationID}",
+    "sdk": null,
+    "unsupported": "The installed @opencode/sdk does not expose experimental.automation.update on the embedded client.",
+    "pathParams": [
+      "automationID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Update automation"
+  },
+  {
     "id": "experimental.automation.delete",
     "method": "DELETE",
     "path": "/api/experimental/automation/{automationID}",
@@ -682,15 +705,41 @@ export const operations: readonly OperationContract[] = [
     "summary": "Resume automation"
   },
   {
+    "id": "experimental.automation.run",
+    "method": "POST",
+    "path": "/api/experimental/automation/{automationID}/run",
+    "sdk": "experimental.automation.run",
+    "pathParams": [
+      "automationID"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Run automation now"
+  },
+  {
     "id": "experimental.blob.list",
     "method": "GET",
     "path": "/api/experimental/blob",
-    "sdk": null,
-    "unsupported": "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; list is not implemented by the embedded host.",
+    "sdk": "experimental.blob.list",
     "pathParams": [],
     "query": [
       {
         "name": "sessionID",
+        "required": false,
+        "kind": "string"
+      },
+      {
+        "name": "mime",
         "required": false,
         "kind": "string"
       },
@@ -722,8 +771,7 @@ export const operations: readonly OperationContract[] = [
     "id": "experimental.blob.create",
     "method": "POST",
     "path": "/api/experimental/blob",
-    "sdk": null,
-    "unsupported": "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; create is not implemented by the embedded host.",
+    "sdk": "experimental.blob.create",
     "pathParams": [],
     "query": [
       {
@@ -777,8 +825,7 @@ export const operations: readonly OperationContract[] = [
     "id": "experimental.blob.update",
     "method": "PATCH",
     "path": "/api/experimental/blob/{blobID}",
-    "sdk": null,
-    "unsupported": "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; update is not implemented by the embedded host.",
+    "sdk": "experimental.blob.update",
     "pathParams": [
       "blobID"
     ],
@@ -800,8 +847,7 @@ export const operations: readonly OperationContract[] = [
     "id": "experimental.blob.remove",
     "method": "DELETE",
     "path": "/api/experimental/blob/{blobID}",
-    "sdk": null,
-    "unsupported": "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; remove is not implemented by the embedded host.",
+    "sdk": "experimental.blob.remove",
     "pathParams": [
       "blobID"
     ],
@@ -823,8 +869,7 @@ export const operations: readonly OperationContract[] = [
     "id": "experimental.blob.content",
     "method": "GET",
     "path": "/api/experimental/blob/{blobID}/content",
-    "sdk": null,
-    "unsupported": "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; content is not implemented by the embedded host.",
+    "sdk": "experimental.blob.content",
     "pathParams": [
       "blobID"
     ],
@@ -1131,6 +1176,27 @@ export const operations: readonly OperationContract[] = [
     "summary": "Generate images"
   },
   {
+    "id": "experimental.generate.speech",
+    "method": "POST",
+    "path": "/api/experimental/generate/speech",
+    "sdk": null,
+    "unsupported": "The installed @opencode/sdk does not expose experimental.generate.speech on the embedded client.",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "binary",
+    "wrapData": false,
+    "tags": [
+      "generate"
+    ],
+    "summary": "Generate speech"
+  },
+  {
     "id": "experimental.generate.text",
     "method": "POST",
     "path": "/api/experimental/generate/text",
@@ -1149,6 +1215,27 @@ export const operations: readonly OperationContract[] = [
       "generate"
     ],
     "summary": "Generate text"
+  },
+  {
+    "id": "experimental.generate.transcription",
+    "method": "POST",
+    "path": "/api/experimental/generate/transcription",
+    "sdk": null,
+    "unsupported": "The installed @opencode/sdk does not expose experimental.generate.transcription on the embedded client.",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "generate"
+    ],
+    "summary": "Transcribe audio"
   },
   {
     "id": "experimental.generate.video.create",
@@ -1345,6 +1432,111 @@ export const operations: readonly OperationContract[] = [
     "summary": "Remove a machine"
   },
   {
+    "id": "experimental.machine.update",
+    "method": "POST",
+    "path": "/api/experimental/machine/{name}/update",
+    "sdk": "experimental.machine.update",
+    "pathParams": [
+      "name"
+    ],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Update a machine's worker"
+  },
+  {
+    "id": "experimental.machine.file.list",
+    "method": "GET",
+    "path": "/api/experimental/machine/file/list",
+    "sdk": "experimental.machine.file.list",
+    "pathParams": [],
+    "query": [
+      {
+        "name": "path",
+        "required": true,
+        "kind": "string"
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "List a machine directory"
+  },
+  {
+    "id": "experimental.machine.file.read",
+    "method": "GET",
+    "path": "/api/experimental/machine/file/read",
+    "sdk": "experimental.machine.file.read",
+    "pathParams": [],
+    "query": [
+      {
+        "name": "path",
+        "required": true,
+        "kind": "string"
+      },
+      {
+        "name": "ticket",
+        "required": false,
+        "kind": "string"
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "binary",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Read a machine file"
+  },
+  {
+    "id": "experimental.machine.file.ticket",
+    "method": "POST",
+    "path": "/api/experimental/machine/file/ticket",
+    "sdk": "experimental.machine.file.ticket",
+    "pathParams": [],
+    "query": [
+      {
+        "name": "path",
+        "required": true,
+        "kind": "string"
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Create a machine file URL"
+  },
+  {
     "id": "experimental.machine.link",
     "method": "GET",
     "path": "/api/experimental/machine/link",
@@ -1422,6 +1614,64 @@ export const operations: readonly OperationContract[] = [
       "mcp"
     ],
     "summary": "Remove MCP server"
+  },
+  {
+    "id": "experimental.mcp.app.call",
+    "method": "POST",
+    "path": "/api/experimental/mcp/{server}/app/call",
+    "sdk": "experimental.mcp.app.call",
+    "pathParams": [
+      "server"
+    ],
+    "query": [
+      {
+        "name": "location",
+        "required": false,
+        "kind": "object",
+        "deepObject": true
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": false,
+    "tags": [
+      "mcp"
+    ],
+    "summary": "Call MCP tool from an MCP App"
+  },
+  {
+    "id": "experimental.mcp.app.resource",
+    "method": "POST",
+    "path": "/api/experimental/mcp/{server}/app/resource",
+    "sdk": "experimental.mcp.app.resource",
+    "pathParams": [
+      "server"
+    ],
+    "query": [
+      {
+        "name": "location",
+        "required": false,
+        "kind": "object",
+        "deepObject": true
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": false,
+    "tags": [
+      "mcp"
+    ],
+    "summary": "Read MCP App resource"
   },
   {
     "id": "experimental.mcp.connect",
@@ -1927,6 +2177,154 @@ export const operations: readonly OperationContract[] = [
       "experimental"
     ],
     "summary": "Pause all notifications"
+  },
+  {
+    "id": "experimental.secret.list",
+    "method": "GET",
+    "path": "/api/experimental/secret",
+    "sdk": "experimental.secret.list",
+    "pathParams": [],
+    "query": [
+      {
+        "name": "projectID",
+        "required": false,
+        "kind": "string"
+      },
+      {
+        "name": "scope",
+        "required": false,
+        "kind": "string"
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "List environment secrets"
+  },
+  {
+    "id": "experimental.secret.set",
+    "method": "PUT",
+    "path": "/api/experimental/secret",
+    "sdk": "experimental.secret.set",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "json",
+      "required": true
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Set environment secret"
+  },
+  {
+    "id": "experimental.secret.remove",
+    "method": "DELETE",
+    "path": "/api/experimental/secret",
+    "sdk": "experimental.secret.remove",
+    "pathParams": [],
+    "query": [
+      {
+        "name": "name",
+        "required": true,
+        "kind": "string"
+      },
+      {
+        "name": "scope",
+        "required": true,
+        "kind": "string"
+      },
+      {
+        "name": "projectID",
+        "required": false,
+        "kind": "string"
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 204,
+    "response": "empty",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Remove environment secret"
+  },
+  {
+    "id": "experimental.session.contextRaw",
+    "method": "GET",
+    "path": "/api/experimental/session/{sessionID}/context/raw",
+    "sdk": "experimental.session.contextRaw",
+    "pathParams": [
+      "sessionID"
+    ],
+    "query": [
+      {
+        "name": "includePrompt",
+        "required": false,
+        "kind": "string"
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "session"
+    ],
+    "summary": "Get ordered raw session context index"
+  },
+  {
+    "id": "experimental.session.contextUsage",
+    "method": "GET",
+    "path": "/api/experimental/session/{sessionID}/context/usage",
+    "sdk": "experimental.session.contextUsage",
+    "pathParams": [
+      "sessionID"
+    ],
+    "query": [
+      {
+        "name": "topItems",
+        "required": false,
+        "kind": "string"
+      },
+      {
+        "name": "includeText",
+        "required": false,
+        "kind": "string"
+      }
+    ],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": true,
+    "tags": [
+      "session"
+    ],
+    "summary": "Get session context usage"
   },
   {
     "id": "experimental.session.export",
@@ -5220,9 +5618,9 @@ export const errorStatus: Readonly<Record<string, number>> = {
 
 export const contract = {
   openapi: "3.1.0",
-  operationCount: 200,
-  supportedCount: 191,
-  unsupportedCount: 9,
-  sdkVersion: "2.4.3",
+  operationCount: 215,
+  supportedCount: 208,
+  unsupportedCount: 7,
+  sdkVersion: "2.5.1",
   apiVersion: "v2",
 } as const

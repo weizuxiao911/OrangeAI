@@ -5,6 +5,15 @@
 
 ## Unreleased
 
+## 0.3.12（2026-12-15）
+
+本地打包 macOS arm64 安装包（`dist/橙子AI.dmg`），版本号由 0.3.11 递增至 0.3.12（0.3.11 已发布到 GitHub Releases，不可重用）。
+
+- `@opencode/sdk` / `@opencode/client` / `@opencode/core` / `@opencode/plugin` 从 2.4.3 升级到 2.5.1。
+- 官方 OpenAPI 契约由 200 operations 更新到 215 operations（新增 15 个 experimental operation）；`experimental.blob.*` 的 list/create/update/remove/content 在 2.5.1 已实现，移除旧的 501 限制。
+- 显式 501 的 operation 调整为 7 个：3 个 raw WebSocket（persistentPty.connect / mcp.client / machine.link）、`pty.connect` 契约未支持、3 个 SDK 未提供客户端方法（automation.update / generate.speech / generate.transcription）；pty.connect 仍由 Fastify 边缘桥接，功能口径 209 可用 + 6 个显式 501。
+- 同步 README、docs/DESIGN.md、docs/MAINTENANCE.md 的版本与契约统计基线，并更新契约测试断言。
+
 ## 0.3.11（2026-12-15）
 
 本地打包 macOS arm64 安装包（`dist/橙子AI.dmg`），版本号由 0.3.10 递增至 0.3.11（0.3.10 已发布到 GitHub Releases，不可重用）。

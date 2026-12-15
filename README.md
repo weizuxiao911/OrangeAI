@@ -17,7 +17,7 @@
 - 专家、技能、插件、连接器都是普通文件（`agents/*.md`、`skills/*/SKILL.md`、`plugins/`、`opencode.json`），可版本化、可分享。
 - 数据留在本机：只监听 `127.0.0.1:34096`，除模型请求外不经过第三方。
 
-底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整注册 OpenCode V2 契约的 200 个 operation（机器可读统计 191 supported + 9 unsupported，功能口径 192 可用 + 8 个显式 501；差额是 `pty.connect`，由边缘 WebSocket 桥接实现），兼容 OpenCode 的客户端可直接接入。
+底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整注册 OpenCode V2 契约的 215 个 operation（机器可读统计 208 supported + 7 unsupported，功能口径 209 可用 + 6 个显式 501；差额是 `pty.connect`，由边缘 WebSocket 桥接实现），兼容 OpenCode 的客户端可直接接入。
 
 ## 功能
 
@@ -182,7 +182,7 @@ bash scripts/build-desktop.sh   # 本地只产出 dist/橙子AI.dmg
 ```text
 一个 Bun 进程
   ├─ Fastify  :34096（唯一监听层）
-  ├─ /api/*    → 内嵌 @opencode/sdk（200 个官方 operation）
+  ├─ /api/*    → 内嵌 @opencode/sdk（215 个官方 operation）
   ├─ /api/event、session.log → SSE
   ├─ /openapi.json
   └─ /*        → apps/web/dist（SolidJS）

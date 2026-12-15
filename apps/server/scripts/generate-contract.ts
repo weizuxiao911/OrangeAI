@@ -47,16 +47,12 @@ const SDK_METHOD_OVERRIDES: Readonly<Record<string, string>> = {
  * explicitly unavailable until the UI adds a WebSocket-capable edge.
  */
 const UNSUPPORTED: Readonly<Record<string, string>> = {
-  "experimental.blob.list":
-    "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; list is not implemented by the embedded host.",
-  "experimental.blob.create":
-    "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; create is not implemented by the embedded host.",
-  "experimental.blob.update":
-    "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; update is not implemented by the embedded host.",
-  "experimental.blob.remove":
-    "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; remove is not implemented by the embedded host.",
-  "experimental.blob.content":
-    "The installed @opencode/sdk 2.4.3 exposes only experimental.blob.get; content is not implemented by the embedded host.",
+  "experimental.automation.update":
+    "The installed @opencode/sdk does not expose experimental.automation.update on the embedded client.",
+  "experimental.generate.speech":
+    "The installed @opencode/sdk does not expose experimental.generate.speech on the embedded client.",
+  "experimental.generate.transcription":
+    "The installed @opencode/sdk does not expose experimental.generate.transcription on the embedded client.",
   "pty.connect":
     "WebSocket upgrade is not exposed by the in-memory @opencode/sdk host. Use pty.connect.token with a WebSocket-capable edge.",
   "experimental.persistentPty.connect":
