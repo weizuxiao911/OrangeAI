@@ -459,24 +459,36 @@
 
 .file-workbench__preview-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.625rem;
   padding: 0.625rem 0.875rem;
   border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 6%, transparent);
 }
 
-.file-workbench__preview-head strong {
+/* 文件名 + 路径单行显示：超出宽度时横向滚动，不换行、不撑高表头。 */
+.file-workbench__preview-title {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: 0.625rem;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+
+.file-workbench__preview-title strong {
+  flex: none;
   color: var(--fg);
   font-size: 0.8125rem;
   font-weight: 650;
 }
 
-.file-workbench__preview-head span {
-  overflow: hidden;
+.file-workbench__preview-title span {
+  flex: none;
   color: var(--fg-faint);
   font-size: 0.6875rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .file-workbench__actions {
@@ -541,17 +553,134 @@
   overflow: hidden;
 }
 
+.file-workbench__docx-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .file-workbench__docx-host {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   padding: 1rem;
   background: #e9e9e9;
 }
 
+/* 批注开关关闭时同时隐藏引用标记与弹层。 */
+.file-workbench__docx-host.comments-hidden .docx-comment-ref,
+.file-workbench__docx-host.comments-hidden .docx-comment-popover {
+  display: none !important;
+}
+
+.file-workbench__comments {
+  flex: none;
+  width: min(20rem, 42%);
+  min-height: 0;
+  overflow: auto;
+  border-left: 1px solid color-mix(in srgb, var(--tone-brown) 14%, transparent);
+  background: color-mix(in srgb, var(--tone-white) 55%, transparent);
+}
+
+.file-workbench__comments table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+}
+
+.file-workbench__comments th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.5rem 0.625rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 14%, transparent);
+  background: color-mix(in srgb, var(--tone-white) 92%, transparent);
+  color: var(--fg-muted);
+  font-weight: 500;
+  text-align: left;
+}
+
+.file-workbench__comments td {
+  padding: 0.5rem 0.625rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 10%, transparent);
+  vertical-align: top;
+}
+
+.file-workbench__comments tbody tr {
+  cursor: pointer;
+}
+
+.file-workbench__comments tbody tr:hover {
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
+}
+
+.file-workbench__comments-index {
+  width: 2rem;
+  color: var(--fg-faint);
+}
+
+.file-workbench__comments-meta {
+  color: var(--fg-muted);
+  font-size: 0.6875rem;
+}
+
+.file-workbench__comments-text {
+  margin-top: 0.125rem;
+  color: var(--fg);
+  white-space: pre-wrap;
+}
+
 .file-workbench__docx-host .docx-wrapper {
   padding: 0;
   background: transparent;
+  /* 缩放：zoom 参与布局，滚动区域随比例变化（--docx-zoom 由预览工具栏写入）。 */
+  zoom: var(--docx-zoom, 1);
+}
+
+/* docx 批注：💬 引用标记 + 悬停/点击弹层（docx-preview 默认样式几乎不可见）。 */
+.file-workbench__docx-host .docx-comment-ref {
+  margin-left: 0.125rem;
+  padding: 0 0.2em;
+  border-radius: 0.3em;
+  background: #fdf0d7;
+  color: #a76a12;
+  cursor: pointer;
+  font-size: 0.7em;
+  line-height: 1.2;
+  vertical-align: super;
+}
+
+.file-workbench__docx-host .docx-comment-ref:hover {
+  background: #f8e3bb;
+}
+
+.file-workbench__docx-host .docx-comment-popover {
+  max-width: 22rem;
+  padding: 0.5rem 0.6875rem;
+  border: 1px solid #ddd3c4;
+  border-radius: 0.5rem;
+  background: #fffbeb;
+  box-shadow: 0 0.5rem 1.25rem rgb(0 0 0 / 16%);
+  color: #3f3222;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.file-workbench__docx-host .docx-comment-ref:hover ~ .docx-comment-popover,
+.file-workbench__docx-host .docx-comment-popover.is-open {
+  display: block;
+}
+
+.file-workbench__docx-host .docx-comment-author {
+  color: #6b5530;
+  font-weight: 600;
+}
+
+.file-workbench__docx-host .docx-comment-date {
+  margin-bottom: 0.25rem;
+  color: #9a8b74;
+  font-size: 0.75rem;
 }
 
 .file-workbench__pptx-host {

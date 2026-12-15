@@ -69,7 +69,7 @@
   color: var(--accent-active);
 }
 
-/* 开始对话：独立的主操作按钮，水平居中，与下方功能区拉开距离 */
+/* 开始对话：主题色主操作按钮，水平居中，与下方功能区拉开距离 */
 .side-nav__new-chat {
   align-self: center;
   width: auto;
@@ -77,6 +77,28 @@
   justify-content: center;
   margin: 0.25rem 0 1rem;
   padding: 0 1.125rem;
+  color: #fff;
+  background: var(--accent);
+  box-shadow:
+    0 0.375rem 0.875rem -0.375rem color-mix(in srgb, var(--accent) 52%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 22%, transparent);
+  transition: background 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+.side-nav__new-chat:hover {
+  color: #fff;
+  background: var(--accent-hover);
+  box-shadow:
+    0 0.5rem 1rem -0.375rem color-mix(in srgb, var(--accent) 58%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 24%, transparent);
+}
+.side-nav__new-chat:active {
+  background: var(--accent-active);
+  transform: translateY(0.0625rem);
+}
+/* 暗色主题下主题色更亮，改用深色字保证对比度 */
+html[data-theme="dark"] .side-nav__new-chat,
+html[data-theme="dark"] .side-nav__new-chat:hover {
+  color: #2a1608;
 }
 
 .side-section {

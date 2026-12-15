@@ -13,6 +13,19 @@ export interface CreateProjectArgs {
   readonly name?: string
 }
 
+export interface RenameProjectArgs {
+  /** 省略时由界面解析为当前会话的工作目录。 */
+  readonly directory?: string
+  readonly name: string
+}
+
+export interface RenameProjectResult {
+  readonly ok: boolean
+  readonly directory?: string
+  readonly name?: string
+  readonly error?: string
+}
+
 export interface CreateProjectResult {
   readonly ok: boolean
   readonly projectID?: string
@@ -38,6 +51,8 @@ export interface UIActions {
   readonly openFile: (path: string, directory?: string) => void
   readonly openSession: (sessionID: string) => void
   readonly createProject: (args: CreateProjectArgs) => Promise<CreateProjectResult>
+  /** 重命名【最近工作】里某个目录的显示名（按目录全局生效）。 */
+  readonly renameProject: (args: RenameProjectArgs) => Promise<RenameProjectResult>
   readonly refresh: (target: RefreshTarget) => Promise<RefreshResult>
   readonly refreshWorkspace: () => void
 }
@@ -132,6 +147,23 @@ export const handleAgentEvent = (event: { type: string; data?: Record<string, un
           ...(name.length > 0 ? { name } : {}),
         }),
       )
+        .then((result) => reportResult(command, "project", { ...result }))
+        .catch((error) =>
+          reportResult(command, "project", {
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        )
+      break
+    }
+    case "rename_project": {
+      const directory = typeof args.directory === "string" ? args.directory.trim() : ""
+      const name = typeof args.name === "string" ? args.name.trim() : ""
+      if (name.length === 0) {
+        void reportResult(command, "project", { ok: false, error: "name 不能为空" })
+        break
+      }
+      Promise.resolve(actions.renameProject({ ...(directory.length > 0 ? { directory } : {}), name }))
         .then((result) => reportResult(command, "project", { ...result }))
         .catch((error) =>
           reportResult(command, "project", {

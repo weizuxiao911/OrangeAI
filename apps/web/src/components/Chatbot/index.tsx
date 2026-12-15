@@ -262,6 +262,16 @@ const attachmentBase64 = (uri: string): string => {
 const projectLabel = (canonical: string): string =>
   canonical.split("/").filter(Boolean).pop() ?? canonical
 
+/** 自动生成的 8 位十六进制目录名：空项目名时的默认命名（如 5a8273ab）。 */
+const GENERATED_DIR_NAME = /^[0-9a-f]{8}$/i
+
+/** 可展示的会话标题：空标题与 SDK 默认标题（"New session - …"）返回 undefined。 */
+const displayableTitle = (title: string | undefined): string | undefined => {
+  const value = title?.trim()
+  if (!value || /^new session/i.test(value)) return undefined
+  return value
+}
+
 const MODEL_STORAGE_KEY = "OrangeAI.model.v1"
 const AGENT_STORAGE_KEY = "OrangeAI.agent.v1"
 const PROJECT_STORAGE_KEY = "OrangeAI.project.v1"
@@ -718,12 +728,8 @@ export const Chatbot = (props: ChatbotProps) => {
             ? "app"
             : "session"
   const [scene, setScene] = createSignal<Scene>(sceneFromURL())
-  /** 顶栏展示用标题：会话有真实标题时优先于场景名；SDK 默认标题（"New session - …"）不展示。 */
-  const sessionDisplayTitle = (): string | undefined => {
-    const title = session()?.title?.trim()
-    if (!title || /^new session/i.test(title)) return undefined
-    return title
-  }
+  /** 顶栏展示用标题：会话有真实标题时优先于场景名；SDK 默认标题不展示。 */
+  const sessionDisplayTitle = (): string | undefined => displayableTitle(session()?.title)
   // /video/:id 的会话 id。视频创作把自己渲染成右侧工作区的具象化编辑器。
   const [videoSessionID, setVideoSessionID] = createSignal<string | undefined>(
     videoLocationFromURL().sessionID,
@@ -1052,6 +1058,26 @@ export const Chatbot = (props: ChatbotProps) => {
           .catch(() => toast("会话不存在"))
     },
     createProject: (args) => createProjectForAgent(args),
+    renameProject: (args) => {
+      const directory = args.directory ?? currentWorkDirectory() ?? workspaceDirectory()
+      if (directory === undefined) {
+        return Promise.resolve({ ok: false, error: "无法确定要重命名的目录" })
+      }
+      const needle = normalizeDir(directory)
+      const project = recentWorkProjects().find((item) => normalizeDir(item.canonical) === needle)
+      if (!project) {
+        return Promise.resolve({
+          ok: false,
+          error: `最近工作里没有目录 ${directory}`,
+        })
+      }
+      return renameRecentProject(project, args.name)
+        .then(() => ({ ok: true, directory: project.canonical, name: args.name }))
+        .catch((error: unknown) => ({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        }))
+    },
     refresh: (target) => refreshForAgent(target),
     refreshWorkspace: () => setWorkspaceRefreshNonce((value) => value + 1),
   }
@@ -1796,7 +1822,13 @@ export const Chatbot = (props: ChatbotProps) => {
     return [...byDirectory.entries()]
       .filter(([, info]) => (info.metadata as Record<string, unknown> | undefined)?.workHidden !== true)
       .map(([directory, info]) => {
-        const label = labelByDirectory.get(normalizeDir(directory))?.label ?? projectLabelFor(directory)
+        const baseLabel = projectLabelFor(directory)
+        // 8 位 hash 目录名视为未命名项目：用该目录最新会话的标题代替，随标题自动更新。
+        const autoLabel =
+          GENERATED_DIR_NAME.test(baseLabel)
+            ? displayableTitle(info.title) ?? baseLabel
+            : baseLabel
+        const label = labelByDirectory.get(normalizeDir(directory))?.label ?? autoLabel
         return {
           id: info.projectID,
           canonical: directory,

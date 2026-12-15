@@ -250,6 +250,63 @@ export default Plugin.define({
       })
 
       editor.add({
+        name: "rename_project",
+        description:
+          "重命名【最近工作】里某个项目目录的显示名（写入该目录所有会话的 metadata，全局生效）。directory 省略时用当前会话的工作目录。",
+        input: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            directory: { type: "string" },
+          },
+          required: ["name"],
+          additionalProperties: false,
+        },
+        options: { namespace: "ui", codemode: true },
+        execute: async (input, context) => {
+          const raw = input as { name?: string; directory?: string }
+          const name = typeof raw.name === "string" ? raw.name.trim() : ""
+          if (name.length === 0) throw new Error("name 不能为空")
+          const args: Record<string, unknown> = { name }
+          if (typeof raw.directory === "string" && raw.directory.trim().length > 0) {
+            args.directory = expandHome(raw.directory.trim())
+          }
+          const id = newID("cmd")
+          const result = await new Promise<Record<string, unknown>>((resolve) => {
+            const timer = setTimeout(() => {
+              pending.delete(id)
+              resolve({ ok: false, error: "webapp 未在 30 秒内响应，请确认页面已打开" })
+            }, 30_000)
+            pending.set(id, (data) => {
+              clearTimeout(timer)
+              resolve(data)
+            })
+            void registration!.events
+              .emit("command", {
+                id,
+                action: "rename_project",
+                args,
+                sessionID: context.sessionID,
+              })
+              .catch((error) => {
+                clearTimeout(timer)
+                pending.delete(id)
+                resolve({
+                  ok: false,
+                  error: error instanceof Error ? error.message : String(error),
+                })
+              })
+          })
+          if (result.ok !== true) {
+            throw new Error(`重命名最近工作失败：${String(result.error ?? "未知错误")}`)
+          }
+          return {
+            content: `已将「${String(result.directory ?? "")}」在【最近工作】中重命名为「${String(result.name ?? name)}」。`,
+          }
+        },
+      })
+
+      editor.add({
         name: "refresh",
         description:
           "刷新 webapp 的项目列表和/或最近会话列表（服务端主动驱动，不需要用户点按钮）。target 省略时全部刷新。",

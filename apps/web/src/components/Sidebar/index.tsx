@@ -670,7 +670,7 @@ export const Sidebar = (props: SidebarProps) => {
           onClick={props.onNewChat}
         >
           <NewChatIcon />
-          <span>开始对话</span>
+          <span>新建对话</span>
         </button>
         <div class="side-nav__group">
           <span class="side-nav__label">常用功能</span>

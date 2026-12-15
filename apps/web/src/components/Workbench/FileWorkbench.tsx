@@ -18,6 +18,16 @@ interface FileEntry {
   readonly type: string
 }
 
+/** docx 批注条目：从渲染结果里抽取，供批注列表展示与定位。 */
+interface DocxCommentEntry {
+  readonly index: number
+  readonly author: string
+  readonly date: string
+  readonly text: string
+  readonly ref: HTMLElement
+  readonly popover: HTMLElement | undefined
+}
+
 interface MenuState {
   readonly entry: FileEntry
   /** 视口坐标，菜单左上角对齐于此。 */
@@ -263,6 +273,35 @@ const isPdf = (path: string): boolean => PDF_EXTENSIONS.has(extensionOf(path))
 const isCsv = (path: string): boolean => CSV_EXTENSIONS.has(extensionOf(path))
 const isPreviewArchive = (path: string): boolean => PREVIEW_ARCHIVE_EXTENSIONS.has(extensionOf(path))
 const isDocx = (path: string): boolean => extensionOf(path) === "docx"
+
+/** docx 预览缩放：与 PreviewModal 相同的步进与上下限风格。 */
+const DOCX_MIN_SCALE = 0.5
+const DOCX_MAX_SCALE = 3
+const DOCX_SCALE_STEP = 0.25
+
+/** 从 docx 渲染结果抽取批注：引用标记与弹层是相邻兄弟节点。 */
+const collectDocxComments = (host: HTMLElement): DocxCommentEntry[] =>
+  Array.from(host.querySelectorAll<HTMLElement>(".docx-comment-ref")).map((ref, index) => {
+    const next = ref.nextElementSibling
+    const popover = next instanceof HTMLElement && next.classList.contains("docx-comment-popover") ? next : undefined
+    const author = popover?.querySelector(".docx-comment-author")?.textContent?.trim() ?? ""
+    const date = popover?.querySelector(".docx-comment-date")?.textContent?.trim() ?? ""
+    const body = popover?.cloneNode(true)
+    if (body instanceof HTMLElement) {
+      body.querySelectorAll(".docx-comment-author, .docx-comment-date").forEach((node) => node.remove())
+    }
+    const text = body instanceof HTMLElement ? (body.textContent ?? "").trim() : ""
+    return { index: index + 1, author, date, text, ref, popover }
+  })
+
+/** 定位并展开某条批注的弹层。 */
+const focusDocxComment = (entry: DocxCommentEntry): void => {
+  entry.ref.scrollIntoView({ block: "center" })
+  entry.ref.ownerDocument
+    .querySelectorAll(".docx-comment-popover.is-open")
+    .forEach((node) => node.classList.remove("is-open"))
+  entry.popover?.classList.add("is-open")
+}
 const isPptx = (path: string): boolean => extensionOf(path) === "pptx"
 const isSpreadsheet = (path: string): boolean => {
   const ext = extensionOf(path)
@@ -630,6 +669,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [sheetData, setSheetData] = createSignal<SpreadsheetData | undefined>(undefined)
   const [listWidth, setListWidth] = createSignal<number | null>(readListWidth())
   const [listResizing, setListResizing] = createSignal(false)
+  const [docxComments, setDocxComments] = createSignal<readonly DocxCommentEntry[]>([])
+  const [showDocxComments, setShowDocxComments] = createSignal(true)
+  const [docxScale, setDocxScale] = createSignal(1)
   let objectURL: string | undefined
   let docxHost: HTMLDivElement | undefined
   let pptxHost: HTMLDivElement | undefined
@@ -656,6 +698,14 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     spreadsheet = undefined
   })
 
+  const applyDocxScale = (value: number): void => {
+    const next = Math.round(Math.min(DOCX_MAX_SCALE, Math.max(DOCX_MIN_SCALE, value)) * 100) / 100
+    setDocxScale(next)
+    docxHost?.style.setProperty("--docx-zoom", String(next))
+  }
+  const zoomDocx = (delta: number): void => applyDocxScale(docxScale() + delta)
+  const resetDocxZoom = (): void => applyDocxScale(1)
+
   const resetPreview = (): void => {
     setMode("read")
     setPreview("")
@@ -669,6 +719,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     setArchiveRows([])
     setHexPreview("")
     docxBuffer = undefined
+    setDocxComments([])
+    applyDocxScale(1)
     pptxBuffer = undefined
     spreadsheet = undefined
     releaseMedia()
@@ -889,7 +941,10 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         ignoreWidth: false,
         ignoreHeight: false,
         useBase64URL: true,
+        // 开启批注：标注被批注的文本范围，悬停批注引用显示作者 / 日期 / 内容。
+        renderComments: true,
       })
+      setDocxComments(collectDocxComments(host))
     } catch (cause) {
       setPreviewError(cause instanceof Error ? cause.message : "docx 渲染失败")
     }
@@ -1990,9 +2045,31 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
               {(file) => (
                 <>
                   <header class="file-workbench__preview-head">
-                    <strong>{baseName(file().path)}</strong>
-                    <span>{file().path}</span>
+                    <div class="file-workbench__preview-title" title={file().path}>
+                      <strong>{baseName(file().path)}</strong>
+                      <span>{file().path}</span>
+                    </div>
                     <div class="file-workbench__actions">
+                      <Show when={kind() === "docx"}>
+                        <button type="button" class="file-workbench__action" title="缩小" aria-label="缩小" onClick={() => zoomDocx(-DOCX_SCALE_STEP)}>
+                          −
+                        </button>
+                        <button type="button" class="file-workbench__action" title="重置为 100%" onClick={resetDocxZoom}>
+                          {Math.round(docxScale() * 100)}%
+                        </button>
+                        <button type="button" class="file-workbench__action" title="放大" aria-label="放大" onClick={() => zoomDocx(DOCX_SCALE_STEP)}>
+                          +
+                        </button>
+                      </Show>
+                      <Show when={kind() === "docx" && docxComments().length > 0}>
+                        <button
+                          type="button"
+                          class="file-workbench__action"
+                          onClick={() => setShowDocxComments((value) => !value)}
+                        >
+                          {showDocxComments() ? `隐藏批注（${docxComments().length}）` : `显示批注（${docxComments().length}）`}
+                        </button>
+                      </Show>
                       <Show when={externalEditable()}>
                         <button type="button" class="file-workbench__action" onClick={() => void openExternal()}>
                           用 WPS/Office 编辑
@@ -2087,12 +2164,63 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                         </div>
                       </Show>
                       <Show when={kind() === "docx"}>
-                        <div
-                          class="file-workbench__docx-host"
-                          ref={(element) => {
-                            docxHost = element
-                          }}
-                        />
+                        <div class="file-workbench__docx-body">
+                          <div
+                            class="file-workbench__docx-host"
+                            classList={{ "comments-hidden": !showDocxComments() }}
+                            ref={(element) => {
+                              docxHost = element
+                              if (element.dataset.commentsBound === "1") return
+                              element.dataset.commentsBound = "1"
+                              // 批注引用点击固定/收起弹层：docx-preview 只内置了 hover 显示。
+                              element.addEventListener("click", (event) => {
+                                const target = event.target as HTMLElement
+                                const closeAll = (): void => {
+                                  element
+                                    .querySelectorAll(".docx-comment-popover.is-open")
+                                    .forEach((node) => node.classList.remove("is-open"))
+                                }
+                                const ref = target.closest(".docx-comment-ref")
+                                if (!ref) {
+                                  closeAll()
+                                  return
+                                }
+                                const popover = ref.nextElementSibling as HTMLElement | null
+                                const wasOpen = popover?.classList.contains("is-open") === true
+                                closeAll()
+                                if (popover && !wasOpen) popover.classList.add("is-open")
+                              })
+                            }}
+                          />
+                          <Show when={showDocxComments() && docxComments().length > 0}>
+                            <aside class="file-workbench__comments" aria-label="批注列表">
+                              <table>
+                                <thead>
+                                  <tr>
+                                    <th>#</th>
+                                    <th>批注（{docxComments().length}）</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  <For each={docxComments()}>
+                                    {(entry) => (
+                                      <tr title="定位到批注位置" onClick={() => focusDocxComment(entry)}>
+                                        <td class="file-workbench__comments-index">{entry.index}</td>
+                                        <td>
+                                          <div class="file-workbench__comments-meta">
+                                            {entry.author}
+                                            {entry.date.length > 0 ? ` · ${entry.date}` : ""}
+                                          </div>
+                                          <div class="file-workbench__comments-text">{entry.text}</div>
+                                        </td>
+                                      </tr>
+                                    )}
+                                  </For>
+                                </tbody>
+                              </table>
+                            </aside>
+                          </Show>
+                        </div>
                       </Show>
                       <Show when={kind() === "pptx"}>
                         <div
