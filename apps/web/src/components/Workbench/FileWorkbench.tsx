@@ -3,6 +3,7 @@ import { Portal } from "solid-js/web"
 import { api, type VcsDiffFile } from "../../services/api"
 import { joinPath, pathKey } from "../../services/workspacePaths"
 import { Markdown, type MarkdownRendererProps } from "../Markdown"
+import { openPreview } from "../PreviewModal"
 import { MermaidBlock } from "./MermaidBlock"
 import { ChangesList } from "./ChangesList"
 import { FileDiffView } from "./FileDiffView"
@@ -2142,9 +2143,20 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
 
                     <Show when={mode() === "read" || !editable()}>
                       <Show when={kind() === "image" && mediaURL().length > 0}>
-                        <div class="file-workbench__image">
+                        <button
+                          type="button"
+                          class="file-workbench__image"
+                          title="点击预览大图"
+                          onClick={() =>
+                            openPreview({
+                              kind: "image",
+                              src: mediaURL(),
+                              name: baseName(file().path),
+                            })
+                          }
+                        >
                           <img src={mediaURL()} alt={baseName(file().path)} />
-                        </div>
+                        </button>
                       </Show>
                       <Show when={kind() === "pdf" && mediaURL().length > 0}>
                         <iframe
@@ -2262,6 +2274,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             softBreaks={true}
                             baseDirectory={markdownBase()}
                             onOpenFile={openMarkdownLink}
+                            onOpenImage={(src, name) => openPreview({ kind: "image", src, name })}
                           />
                         </div>
                       </Show>

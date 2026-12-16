@@ -760,8 +760,14 @@
   align-items: center;
   justify-content: center;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
   padding: 1.125rem;
   overflow: hidden;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  appearance: none;
 }
 
 .file-workbench__image img {
@@ -770,6 +776,11 @@
   object-fit: contain;
   border-radius: 0.5rem;
   box-shadow: 0 0.75rem 1.875rem -1.125rem color-mix(in srgb, var(--tone-ink) 30%, transparent);
+  transition: transform 0.15s ease;
+}
+
+.file-workbench__image:hover img {
+  transform: scale(1.015);
 }
 
 .file-workbench__media {
