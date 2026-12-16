@@ -190,6 +190,38 @@ const escapeHtml = (text: string): string =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
 
+/** 把高亮 HTML 按行拆开并补齐跨行标签：每行都是可独立渲染的合法片段。 */
+const splitHtmlLines = (html: string): string[] => {
+  const lines: string[] = []
+  const stack: string[] = []
+  let current = ""
+  for (const token of html.split(/(<[^>]+>)/)) {
+    if (token.startsWith("<")) {
+      if (/^<\//.test(token)) {
+        if (stack.length > 0) stack.pop()
+      } else if (!/\/>$/.test(token)) {
+        stack.push(token)
+      }
+      current += token
+      continue
+    }
+    const parts = token.split("\n")
+    parts.forEach((part, index) => {
+      if (index > 0) {
+        const closers = [...stack]
+          .reverse()
+          .map((tag) => `</${/^<\s*([A-Za-z0-9-]+)/.exec(tag)?.[1] ?? "span"}>`)
+          .join("")
+        lines.push(current + closers)
+        current = stack.join("")
+      }
+      current += part
+    })
+  }
+  lines.push(current)
+  return lines
+}
+
 const tarString = (block: Uint8Array, start: number, length: number): string => {
   const slice = block.subarray(start, start + length)
   const end = slice.findIndex((byte) => byte === 0)
@@ -2126,12 +2158,26 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                       <Show
                         when={kind() === "xlsx"}
                         fallback={
-                          <textarea
-                            class="file-workbench__editor"
-                            spellcheck={false}
-                            value={draft()}
-                            onInput={(event) => setDraft(event.currentTarget.value)}
-                          />
+                          <div class="file-workbench__editor-wrap">
+                            <div class="file-workbench__gutter" aria-hidden="true">
+                              <For each={draft().split("\n")}>
+                                {(_line, index) => <div>{index() + 1}</div>}
+                              </For>
+                            </div>
+                            <textarea
+                              class="file-workbench__editor"
+                              spellcheck={false}
+                              wrap="off"
+                              value={draft()}
+                              onScroll={(event) => {
+                                const gutter = event.currentTarget
+                                  .closest(".file-workbench__editor-wrap")
+                                  ?.querySelector<HTMLElement>(".file-workbench__gutter")
+                                if (gutter) gutter.scrollTop = event.currentTarget.scrollTop
+                              }}
+                              onInput={(event) => setDraft(event.currentTarget.value)}
+                            />
+                          </div>
                         }
                       >
                         <div
@@ -2294,9 +2340,16 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                         </Show>
                       </Show>
                       <Show when={kind() === "text"}>
-                        <pre class="file-workbench__code">
-                          <code innerHTML={highlighted() || escapeHtml(renderedText())} />
-                        </pre>
+                        <div class="file-workbench__code">
+                          <For each={splitHtmlLines(highlighted() || escapeHtml(renderedText()))}>
+                            {(line, index) => (
+                              <div class="file-workbench__code-line">
+                                <span class="file-workbench__code-no" aria-hidden="true">{index() + 1}</span>
+                                <code class="file-workbench__code-text" innerHTML={line} />
+                              </div>
+                            )}
+                          </For>
+                        </div>
                       </Show>
                     </Show>
                   </Show>

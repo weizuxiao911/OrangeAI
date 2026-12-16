@@ -531,10 +531,37 @@
   cursor: default;
 }
 
-.file-workbench__editor {
+/* 代码编辑器：左侧行号栏 + 文本域。行号与文本同字号、同行高、同内边距，
+   关闭自动换行后一行文本对应一行行号，垂直滚动时行号栏同步滚动。 */
+.file-workbench__editor-wrap {
+  display: flex;
   flex: 1;
   min-height: 0;
   width: 100%;
+  overflow: hidden;
+}
+
+.file-workbench__gutter {
+  flex: none;
+  overflow: hidden;
+  padding: 0.875rem 0.5rem 0.875rem 0.875rem;
+  color: color-mix(in srgb, var(--fg-muted) 45%, transparent);
+  font-family: var(--mono);
+  font-size: 0.7812rem;
+  line-height: 1.65;
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+}
+
+.file-workbench__gutter div {
+  min-width: 2ch;
+}
+
+.file-workbench__editor {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   resize: none;
   border: 0;
   outline: none;
@@ -545,6 +572,8 @@
   font-size: 0.7812rem;
   line-height: 1.65;
   tab-size: 2;
+  white-space: pre;
+  overflow: auto;
 }
 
 .file-workbench__sheet-host {
@@ -745,11 +774,32 @@
   min-height: 0;
   margin: 0;
   overflow: auto;
-  padding: 0.875rem;
+  padding: 0.875rem 0.875rem 0.875rem 0;
   color: var(--fg-muted);
   font-family: var(--mono);
   font-size: 0.75rem;
   line-height: 1.6;
+}
+
+/* 代码预览行：行号列固定，代码列独占剩余宽度；自动换行只在代码列内进行，
+   续行与代码列对齐，不压到行号下面。 */
+.file-workbench__code-line {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.75rem;
+  align-items: start;
+}
+
+.file-workbench__code-no {
+  min-width: 2ch;
+  padding-left: 0.875rem;
+  color: color-mix(in srgb, var(--fg-muted) 45%, transparent);
+  text-align: right;
+  user-select: none;
+}
+
+.file-workbench__code-text {
+  min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
