@@ -106,10 +106,9 @@
   align-items: center;
   gap: 0.375rem;
   height: 1.625rem;
-  padding: 0 0.5625rem;
-  border-radius: 0.5625rem;
-  background: color-mix(in srgb, var(--tone-white) 56%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 78%, transparent);
+  padding: 0 0.375rem;
+  border-radius: 0.4375rem;
+  background: transparent;
   color: var(--fg-muted);
   font-size: 0.6562rem;
   font-weight: 600;
@@ -118,8 +117,9 @@
     background 0.14s ease,
     color 0.14s ease;
 }
+/* 状态与用量直接融入顶栏，只在交互时给一层很浅的反馈。 */
 .topbar__info:hover {
-  background: color-mix(in srgb, var(--tone-white) 86%, transparent);
+  background: color-mix(in srgb, var(--tone-ink) 5%, transparent);
   color: var(--fg);
 }
 .topbar__info svg {
@@ -141,7 +141,6 @@
   opacity: 0.6;
 }
 .topbar__info--status.is-live {
-  background: color-mix(in srgb, var(--tone-surface) 82%, transparent);
   color: var(--accent-active);
 }
 .topbar__info--status.is-live .topbar__info-dot {
@@ -153,6 +152,195 @@
 .topbar__info-time {
   font-variant-numeric: tabular-nums;
   opacity: 0.8;
+}
+
+/* 顶栏用量：输入/输出/推理分项 + 上下文用量浮层 */
+.topbar__usage {
+  position: relative;
+  display: inline-flex;
+}
+.topbar__usage-pct {
+  font-variant-numeric: tabular-nums;
+}
+.topbar__usage-window {
+  padding-left: 0.3125rem;
+  border-left: 1px solid color-mix(in srgb, var(--fg-muted) 20%, transparent);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.topbar__ring {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  fill: none;
+  stroke-width: 2;
+}
+.topbar__ring-track {
+  stroke: color-mix(in srgb, var(--fg-muted) 18%, transparent);
+}
+.topbar__ring-fill {
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.3s ease, stroke 0.3s ease;
+}
+.topbar__info--usage.is-open {
+  background: color-mix(in srgb, var(--tone-ink) 5%, transparent);
+  color: var(--fg);
+}
+.topbar__usage-pop {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 41;
+  width: min(21rem, calc(100vw - 1.5rem));
+  padding: 0.875rem 0.9375rem 0.75rem;
+  border-radius: 0.875rem;
+  border: 1px solid color-mix(in srgb, var(--tone-ink) 8%, transparent);
+  background: var(--tone-surface);
+  box-shadow: 0 1rem 2.5rem -1rem rgba(60, 42, 24, 0.35);
+  color: var(--fg);
+  font-size: 0.7188rem;
+  font-weight: 400;
+  white-space: normal;
+  text-align: left;
+  max-height: calc(100vh - 6rem);
+  overflow: auto;
+  animation: usage-pop-in 0.16s ease-out both;
+}
+@keyframes usage-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem);
+  }
+}
+.topbar__usage-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.375rem;
+}
+.topbar__usage-head strong {
+  font-size: 0.75rem;
+}
+.topbar__usage-head .grow {
+  flex: 1;
+}
+.topbar__usage-action {
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.3125rem;
+  color: var(--fg-muted);
+  font-size: 0.6562rem;
+  font-weight: 600;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.topbar__usage-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tone-ink) 6%, transparent);
+  color: var(--fg);
+}
+.topbar__usage-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.topbar__usage-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.topbar__usage-percent {
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+.topbar__usage-count {
+  color: var(--fg-muted);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+.topbar__usage-bar {
+  display: flex;
+  height: 0.5rem;
+  margin: 0.5rem 0 0.625rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone-ink) 8%, transparent);
+  overflow: hidden;
+}
+.topbar__usage-seg {
+  height: 100%;
+  min-width: 0.125rem;
+}
+.topbar__usage-group {
+  margin: 0.5rem 0 0.3125rem;
+  color: var(--fg-faint);
+  font-size: 0.6562rem;
+  font-weight: 600;
+}
+.topbar__usage-legend {
+  display: grid;
+  gap: 0.3125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* 缓存命中是比例而非数值：中间用一条比例条表达。 */
+.topbar__usage-item--ratio .topbar__usage-label {
+  flex: none;
+}
+.topbar__usage-ratio {
+  flex: 1;
+  min-width: 2.5rem;
+  height: 0.25rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone-ink) 8%, transparent);
+  overflow: hidden;
+}
+.topbar__usage-ratio span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #22c55e;
+  transition: width 0.3s ease;
+}
+.topbar__usage-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+}
+.topbar__usage-dot {
+  flex: none;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+}
+.topbar__usage-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar__usage-value {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.topbar__usage-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.625rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--tone-ink) 7%, transparent);
+}
+.topbar__usage-action--primary {
+  background: var(--accent);
+  color: var(--tone-white);
+}
+.topbar__usage-action--primary:hover:not(:disabled) {
+  background: var(--accent-active);
+  color: var(--tone-white);
+}
+.topbar__usage-empty {
+  padding: 1rem 0;
+  color: var(--fg-faint);
+  font-size: 0.6875rem;
+  text-align: center;
 }
 
 .topbar__task-new {
@@ -732,7 +920,8 @@
     padding: 0 1rem;
   }
   /* 窄窗口先隐藏用量徽标，状态徽标保留 */
-  .topbar__info--usage {
+  .topbar__info--usage,
+  .topbar__usage {
     display: none;
   }
   .chat-scroll {

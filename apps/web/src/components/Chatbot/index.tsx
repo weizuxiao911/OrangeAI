@@ -10,7 +10,7 @@ import type {
   SessionMessageInfo,
   SkillInfo,
 } from "@opencode/client"
-import { ApiError, api, setApiDirectory, subscribeEvents, type PromptInboxUser, type ServerEvent } from "../../services/api"
+import { ApiError, api, setApiDirectory, subscribeEvents, type ContextUsageInfo, type PromptInboxUser, type ServerEvent } from "../../services/api"
 import { clearAttachments, loadAttachments, saveAttachments } from "../../services/attachmentStore"
 import { loadPresetDoc, presetKeyForPath, type PresetKey } from "../../services/presetDoc"
 import { Chat, openImagePreview } from "./Chat"
@@ -2334,6 +2334,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const finishRun = () => {
     resetEsc()
     setSending(false)
+    refreshContextUsage()
   }
 
   onMount(() => {
@@ -2497,6 +2498,10 @@ export const Chatbot = (props: ChatbotProps) => {
     const controller = new AbortController()
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return
+      if (event.key === "Escape" && contextOpen()) {
+        setContextOpen(false)
+        return
+      }
       // ESC 中断只在对话输入框内处理（见 textarea 的 onKeyDown），
       // 避免与 modal / 菜单的 ESC 取消叠加。
       const meta = event.metaKey || event.ctrlKey
@@ -4405,14 +4410,164 @@ export const Chatbot = (props: ChatbotProps) => {
     return "idle"
   })
 
-  /** 顶栏用量徽标：本会话 token 总计，简洁显示（1.2M / 45K / 900）。 */
-  const topbarTokens = (): string => {
-    const tokens = session()?.tokens
-    if (!tokens) return "—"
-    const total = (tokens.input ?? 0) + (tokens.output ?? 0) + (tokens.reasoning ?? 0)
-    if (total >= 1_000_000) return `${(total / 1_000_000).toFixed(1)}M`
-    if (total >= 1_000) return `${(total / 1_000).toFixed(0)}K`
-    return String(total)
+  /** token 数压缩显示：1.2M / 45.3K / 900。 */
+  const compactTokens = (value: number): string => {
+    if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
+    if (value >= 100_000) return `${(value / 1_000).toFixed(0)}K`
+    if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`
+    return String(value)
+  }
+
+  // 上下文用量浮层：打开时按当前会话拉取一次，可手动刷新。
+  const [contextOpen, setContextOpen] = createSignal(false)
+  const [contextUsage, setContextUsage] = createSignal<ContextUsageInfo | null>(null)
+  const [contextLoading, setContextLoading] = createSignal(false)
+  const [contextError, setContextError] = createSignal("")
+  const loadContextUsage = (): void => {
+    const current = session()
+    if (!current) return
+    setContextLoading(true)
+    setContextError("")
+    api
+      .contextUsage(current.id)
+      .then((info) => setContextUsage(info))
+      .catch((cause: unknown) =>
+        setContextError(cause instanceof Error ? cause.message : "加载上下文用量失败"),
+      )
+      .finally(() => setContextLoading(false))
+  }
+  /** 静默刷新（徽标圆环用）：不触发浮层的加载态。 */
+  const refreshContextUsage = (): void => {
+    const current = session()
+    if (!current) return
+    api
+      .contextUsage(current.id)
+      .then((info) => setContextUsage(info))
+      .catch(() => undefined)
+  }
+  createEffect(() => {
+    const current = session()?.id
+    setContextUsage(null)
+    if (current) refreshContextUsage()
+  })
+  let usageAnchor: HTMLDivElement | undefined
+  let usagePopover: HTMLDivElement | undefined
+  // 点击弹窗与触发按钮之外的任何位置都关闭（真实指针事件，不依赖遮罩层）。
+  onMount(() => {
+    const onPointerDown = (event: PointerEvent): void => {
+      if (!contextOpen()) return
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (usagePopover?.contains(target) || usageAnchor?.contains(target)) return
+      setContextOpen(false)
+    }
+    document.addEventListener("pointerdown", onPointerDown, true)
+    onCleanup(() => document.removeEventListener("pointerdown", onPointerDown, true))
+  })
+  const [compacting, setCompacting] = createSignal(false)
+  /** 上下文压缩：与服务端 /compact 命令一致，生成摘要并腾出窗口空间。 */
+  const compactContext = async (): Promise<void> => {
+    const current = session()
+    if (!current || compacting()) return
+    setCompacting(true)
+    try {
+      await api.compactSession(current.id)
+      setContextOpen(false)
+      toast("已提交上下文压缩")
+      void refreshInbox(current.id)
+    } catch (error) {
+      toast(friendlyError(error, "压缩失败"))
+    } finally {
+      setCompacting(false)
+    }
+  }
+  const toggleContextPopover = (): void => {
+    if (contextOpen()) {
+      setContextOpen(false)
+      return
+    }
+    setContextOpen(true)
+    setContextUsage(null)
+    loadContextUsage()
+  }
+  /** 上下文窗口上限：优先服务端测得值，缺失时回退到当前模型的配置上限。 */
+  const contextLimit = (): number => {
+    const limit = contextUsage()?.window.limit ?? 0
+    if (limit > 0) return limit
+    return selected()?.limit.context ?? 0
+  }
+  const CONTEXT_BUCKETS: Readonly<Record<string, { label: string; color: string }>> = {
+    baseline: { label: "系统提示词", color: "#8b7cf6" },
+    chat: { label: "对话消息", color: "#4f9cf9" },
+    shell: { label: "Shell 命令", color: "#f59e0b" },
+    files: { label: "文件内容", color: "#10b981" },
+    media: { label: "媒体附件", color: "#ec4899" },
+    reasoning: { label: "推理", color: "#a78bfa" },
+    compaction: { label: "上下文压缩", color: "#94a3b8" },
+    skills: { label: "技能", color: "#14b8a6" },
+    agents: { label: "子智能体", color: "#f97316" },
+    agents_global: { label: "全局智能体", color: "#fb923c" },
+    agents_local: { label: "项目智能体", color: "#fdba74" },
+    mcp: { label: "MCP 工具", color: "#e11d48" },
+    cm_catalog: { label: "工具目录", color: "#64748b" },
+    notices: { label: "提示信息", color: "#a1a1aa" },
+    codemode: { label: "代码模式", color: "#0ea5e9" },
+  }
+  const bucketLabel = (id: string): string => CONTEXT_BUCKETS[id]?.label ?? id
+  const bucketColor = (id: string): string => CONTEXT_BUCKETS[id]?.color ?? "#cbd5e1"
+  /** 进度条分段：各分桶按窗口上限占比，分桶之外的已测差额归入「其它」。 */
+  const contextSegments = createMemo(() => {
+    const usage = contextUsage()
+    const limit = contextLimit()
+    if (!usage || limit <= 0) return []
+    const buckets = usage.buckets.filter((bucket) => bucket.tokens > 0)
+    const total = buckets.reduce((sum, bucket) => sum + bucket.tokens, 0)
+    const segments = buckets
+      .slice()
+      .sort((left, right) => right.tokens - left.tokens)
+      .map((bucket) => ({
+        id: bucket.id,
+        label: bucketLabel(bucket.id),
+        color: bucketColor(bucket.id),
+        tokens: bucket.tokens,
+        width: Math.min(100, (bucket.tokens / limit) * 100),
+      }))
+    const other = Math.max(0, usage.window.measured - total)
+    if (other > 0) {
+      segments.push({ id: "other", label: "其它", color: "#cbd5e1", tokens: other, width: (other / limit) * 100 })
+    }
+    return segments
+  })
+  /** 上下文占用比例 0–1，用于顶栏圆环。 */
+  const contextRatio = (): number => {
+    const limit = contextLimit()
+    if (limit <= 0) return 0
+    return Math.min(1, (contextUsage()?.window.measured ?? 0) / limit)
+  }
+  const RING_RADIUS = 6
+  const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+  const ringColor = (): string => {
+    const ratio = contextRatio()
+    if (ratio >= 0.85) return "#ef4444"
+    if (ratio >= 0.6) return "#f59e0b"
+    return "var(--accent)"
+  }
+  /** 本次请求的缓存命中率：命中读取 /（命中读取 + 新增输入）。 */
+  const cacheHitRate = (): number => {
+    const last = contextUsage()?.cache.last
+    if (!last) return 0
+    const total = last.cacheRead + last.input
+    return total > 0 ? last.cacheRead / total : 0
+  }
+  const contextBuckets = createMemo(() =>
+    [...(contextUsage()?.buckets ?? [])]
+      .filter((bucket) => bucket.tokens > 0)
+      .sort((left, right) => right.tokens - left.tokens),
+  )
+  const contextPercent = (): string => {
+    const limit = contextLimit()
+    if (limit <= 0) return "—"
+    return `${Math.min(100, ((contextUsage()?.window.measured ?? 0) / limit) * 100).toFixed(2)}%`
   }
 
   /** 当前会话本次运行的毫秒数；无运行返回 0。 */
@@ -4758,18 +4913,190 @@ export const Chatbot = (props: ChatbotProps) => {
               </span>
               <span class="topbar__info-time">{elapsedLabel()}</span>
             </button>
-            <button
-              type="button"
-              class="topbar__info topbar__info--usage"
-              title="查看用量概览（/usage）"
-              aria-label="用量概览"
-              onClick={() => openInfo("usage")}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 19V9M10 19V5M16 19v-7M22 19H2" />
-              </svg>
-              <span class="topbar__info-label">{topbarTokens()}</span>
-            </button>
+            <div class="topbar__usage" ref={(element) => (usageAnchor = element)}>
+              <button
+                type="button"
+                class="topbar__info topbar__info--usage"
+                classList={{ "is-open": contextOpen() }}
+                title="查看上下文用量"
+                aria-label={`上下文用量 ${contextPercent()}`}
+                aria-expanded={contextOpen()}
+                onClick={toggleContextPopover}
+              >
+                <svg class="topbar__ring" viewBox="0 0 16 16" aria-hidden="true">
+                  <circle class="topbar__ring-track" cx="8" cy="8" r={RING_RADIUS} />
+                  <circle
+                    class="topbar__ring-fill"
+                    cx="8"
+                    cy="8"
+                    r={RING_RADIUS}
+                    transform="rotate(-90 8 8)"
+                    style={{
+                      "stroke-dasharray": `${RING_CIRCUMFERENCE}`,
+                      "stroke-dashoffset": `${RING_CIRCUMFERENCE * (1 - contextRatio())}`,
+                      stroke: ringColor(),
+                    }}
+                  />
+                </svg>
+                <Show
+                  when={contextUsage()}
+                  fallback={<span class="topbar__usage-window">…</span>}
+                >
+                  <span class="topbar__usage-pct" title="上下文已用占比">
+                    {contextPercent()}
+                  </span>
+                  <span class="topbar__usage-window" title="已使用 / 窗口大小">
+                    已使用 {compactTokens(contextUsage()!.window.measured)} /{" "}
+                    {contextLimit() > 0 ? compactTokens(contextLimit()) : "?"}
+                  </span>
+                </Show>
+              </button>
+              <Show when={contextOpen()}>
+                <div
+                  class="topbar__usage-pop"
+                  role="dialog"
+                  aria-label="上下文用量"
+                  ref={(element) => (usagePopover = element)}
+                >
+                  <header class="topbar__usage-head">
+                    <strong>上下文用量</strong>
+                    <span class="grow" />
+                    <button
+                      type="button"
+                      class="topbar__usage-action"
+                      disabled={contextLoading()}
+                      onClick={() => loadContextUsage()}
+                    >
+                      {contextLoading() ? "统计中…" : "刷新"}
+                    </button>
+                    <button type="button" class="topbar__usage-action" onClick={() => setContextOpen(false)}>
+                      关闭
+                    </button>
+                  </header>
+                  <Show
+                    when={contextUsage()}
+                    fallback={
+                      <div class="topbar__usage-empty">
+                        {contextLoading() ? "正在统计上下文…" : contextError() || "暂无上下文数据"}
+                      </div>
+                    }
+                  >
+                    {(usage) => (
+                      <>
+                        <div class="topbar__usage-summary">
+                          <strong class="topbar__usage-percent">{contextPercent()}</strong>
+                          <span class="topbar__usage-count">
+                            已使用 {compactTokens(usage().window.measured)} /{" "}
+                            {contextLimit() > 0 ? compactTokens(contextLimit()) : "未知上限"}
+                          </span>
+                        </div>
+                        <div class="topbar__usage-bar" role="img" aria-label="上下文占用分桶">
+                          <For each={contextSegments()}>
+                            {(segment) => (
+                              <span
+                                class="topbar__usage-seg"
+                                style={{ width: `${segment.width}%`, background: segment.color }}
+                                title={`${segment.label} ${compactTokens(segment.tokens)}`}
+                              />
+                            )}
+                          </For>
+                        </div>
+                        <div class="topbar__usage-group">本轮请求</div>
+                        <ul class="topbar__usage-legend">
+                          <li class="topbar__usage-item">
+                            <span class="topbar__usage-dot" style={{ background: "#4f9cf9" }} />
+                            <span class="topbar__usage-label">输入</span>
+                            <span class="topbar__usage-value">
+                              {compactTokens(usage().cache.last.input)}
+                            </span>
+                          </li>
+                          <li class="topbar__usage-item">
+                            <span class="topbar__usage-dot" style={{ background: "#22c55e" }} />
+                            <span class="topbar__usage-label">缓存</span>
+                            <span class="topbar__usage-value">
+                              {compactTokens(usage().cache.last.cacheRead)}
+                            </span>
+                          </li>
+                          <Show when={usage().cache.last.cacheWrite > 0}>
+                            <li class="topbar__usage-item">
+                              <span class="topbar__usage-dot" style={{ background: "#f59e0b" }} />
+                              <span class="topbar__usage-label">缓存写入</span>
+                              <span class="topbar__usage-value">
+                                {compactTokens(usage().cache.last.cacheWrite)}
+                              </span>
+                            </li>
+                          </Show>
+                          <li class="topbar__usage-item">
+                            <span class="topbar__usage-dot" style={{ background: "#10b981" }} />
+                            <span class="topbar__usage-label">输出</span>
+                            <span class="topbar__usage-value">
+                              {compactTokens(usage().window.lastOutput)}
+                            </span>
+                          </li>
+                          <li class="topbar__usage-item">
+                            <span class="topbar__usage-dot" style={{ background: "#a78bfa" }} />
+                            <span class="topbar__usage-label">推理</span>
+                            <span class="topbar__usage-value">
+                              {compactTokens(usage().window.lastReasoning)}
+                            </span>
+                          </li>
+                          <li class="topbar__usage-item topbar__usage-item--ratio">
+                            <span class="topbar__usage-dot" style={{ background: "#22c55e" }} />
+                            <span class="topbar__usage-label">缓存命中</span>
+                            <span
+                              class="topbar__usage-ratio"
+                              role="img"
+                              aria-label={`缓存命中 ${(cacheHitRate() * 100).toFixed(2)}%`}
+                            >
+                              <span style={{ width: `${cacheHitRate() * 100}%` }} />
+                            </span>
+                            <span class="topbar__usage-value">
+                              {(cacheHitRate() * 100).toFixed(2)}%
+                            </span>
+                          </li>
+                        </ul>
+                        <div class="topbar__usage-group">上下文构成</div>
+                        <ul class="topbar__usage-legend">
+                          <For each={contextBuckets()}>
+                            {(bucket) => (
+                              <li class="topbar__usage-item">
+                                <span
+                                  class="topbar__usage-dot"
+                                  style={{ background: bucketColor(bucket.id) }}
+                                />
+                                <span class="topbar__usage-label">{bucketLabel(bucket.id)}</span>
+                                <span class="topbar__usage-value">~{compactTokens(bucket.tokens)}</span>
+                              </li>
+                            )}
+                          </For>
+                        </ul>
+                        <footer class="topbar__usage-foot">
+                          <button
+                            type="button"
+                            class="topbar__usage-action topbar__usage-action--primary"
+                            title="生成摘要并压缩上下文，腾出窗口空间"
+                            disabled={compacting()}
+                            onClick={() => void compactContext()}
+                          >
+                            {compacting() ? "压缩中…" : "立即压缩"}
+                          </button>
+                          <button
+                            type="button"
+                            class="topbar__usage-action"
+                            onClick={() => {
+                              setContextOpen(false)
+                              openInfo("usage")
+                            }}
+                          >
+                            用量概览 →
+                          </button>
+                        </footer>
+                      </>
+                    )}
+                  </Show>
+                </div>
+              </Show>
+            </div>
           </Show>
           <Show
             when={

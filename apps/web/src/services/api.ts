@@ -26,6 +26,37 @@ export interface PtyInfo {
   readonly exitCode?: number
 }
 
+/** 上下文用量分桶：id 见 SessionContextUsage.BucketID。 */
+export interface ContextUsageBucket {
+  readonly id: string
+  readonly tokens: number
+  readonly count: number
+}
+
+/** `GET /api/experimental/session/{id}/context/usage` 的返回（上下文占用与分桶）。 */
+export interface ContextUsageInfo {
+  readonly sessionID: string
+  readonly throughSeq: number
+  readonly compacted: boolean
+  readonly compactionCount: number
+  readonly estimatedTotal: number
+  readonly window: {
+    readonly measured: number
+    readonly limit: number
+    readonly compactionTrigger?: number
+    readonly reserve?: number
+    readonly lastOutput: number
+    readonly lastReasoning: number
+    readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string }
+  }
+  readonly cache: {
+    readonly last: { readonly input: number; readonly cacheRead: number; readonly cacheWrite: number }
+    readonly session: { readonly input: number; readonly cacheRead: number; readonly cacheWrite: number }
+    readonly misses: number
+  }
+  readonly buckets: readonly ContextUsageBucket[]
+}
+
 /** `GET /api/experimental/session/stats` 的返回（本地会话用量汇总）。 */
 export interface SessionStatsInfo {
   readonly range: { readonly from: number; readonly to: number }
@@ -470,6 +501,10 @@ export const api = {
     request<{ data: SessionMessageInfo[] }>(`/api/session/${encodeURIComponent(sessionID)}/message`),
   sessionInfo: (sessionID: string) =>
     dataOf<SessionInfo>(`/api/session/${encodeURIComponent(sessionID)}`),
+  contextUsage: (sessionID: string) =>
+    dataOf<ContextUsageInfo>(
+      `/api/experimental/session/${encodeURIComponent(sessionID)}/context/usage`,
+    ),
   inbox: (sessionID: string) =>
     dataOf<SessionInboxInfo[]>(`/api/session/${encodeURIComponent(sessionID)}/inbox`),
   cancelInbox: (sessionID: string, inboxID: string) =>

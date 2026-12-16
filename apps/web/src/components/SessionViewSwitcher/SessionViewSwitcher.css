@@ -11,6 +11,7 @@
   flex: none;
 }
 
+/* 子会话入口与顶栏融合：无背景框，只用颜色和状态点表达。 */
 .session-view__children,
 .session-view__back {
   display: inline-flex;
@@ -18,10 +19,9 @@
   align-items: center;
   gap: 0.375rem;
   height: 1.625rem;
-  padding: 0 0.625rem;
-  border-radius: 62.4375rem;
-  background: color-mix(in srgb, var(--tone-white) 56%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 78%, transparent);
+  padding: 0 0.375rem;
+  border-radius: 0.4375rem;
+  background: transparent;
   color: var(--fg-muted);
   font-size: 0.6875rem;
   font-weight: 600;
@@ -33,17 +33,15 @@
 
 .session-view__children:hover,
 .session-view__back:hover {
-  background: color-mix(in srgb, var(--tone-white) 82%, transparent);
+  background: color-mix(in srgb, var(--tone-ink) 5%, transparent);
   color: var(--fg);
 }
 
 .session-view__children[data-state="working"] {
-  background: color-mix(in srgb, var(--tone-surface) 80%, transparent);
   color: var(--accent-active);
 }
 
 .session-view__children[data-state="asking"] {
-  background: color-mix(in srgb, var(--tone-surface) 92%, transparent);
   color: var(--tone-warn);
 }
 
