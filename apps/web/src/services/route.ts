@@ -7,15 +7,15 @@
  *   /{scene}/{sessionID}/work?path=X 对话面板 + 工作区打开 X（目录或文件绝对路径）
  *   /{scene}/{sessionID}/work?nav=1  三栏：左侧栏 + 对话面板 + 工作区
  *
- * scene ∈ session | task | video | coding | agents | skills | plugins | mcps
+ * scene ∈ session | task | video | coding | game | testing | agents | skills | plugins | mcps
  * 服务端 SPA fallback 对白名单路径返回 index.html（server.ts setNotFoundHandler），
  * 不触碰 200 个 operation 契约。工作区开合用 replaceState，不污染历史栈。
  */
 
-export type Scene = "session" | "task" | "video" | "coding" | "agents" | "skills" | "plugins" | "mcps"
+export type Scene = "session" | "task" | "video" | "coding" | "game" | "testing" | "agents" | "skills" | "plugins" | "mcps"
 export type ConfigSection = "agents" | "skills" | "plugins" | "mcps"
 
-const PATH_RE = /^\/(session|task|video|coding|agents|skills|plugins|mcps)(?:\/(ses_[^/]+))?(?:\/work)?\/?$/
+const PATH_RE = /^\/(session|task|video|coding|game|testing|agents|skills|plugins|mcps)(?:\/(ses_[^/]+))?(?:\/work)?\/?$/
 
 /** 从当前 URL 解析出的完整路由状态。 */
 export interface RouteState {
@@ -202,6 +202,46 @@ export const isCodingRoute = (): boolean => routeStateFromURL()?.scene === "codi
 /** Navigate to the coding page or one coding session. */
 export const writeCodingURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
   writeSceneRoute("coding", sessionID, true, mode)
+}
+
+export interface GameLocation {
+  readonly game: boolean
+  readonly sessionID?: string
+}
+
+/** Parse the game-studio route from the current pathname. */
+export const gameLocationFromURL = (): GameLocation => {
+  const state = routeStateFromURL()
+  if (state?.scene !== "game") return { game: false }
+  return state.sessionID ? { game: true, sessionID: state.sessionID } : { game: true }
+}
+
+/** Whether the current URL is the game-studio route (list or session). */
+export const isGameRoute = (): boolean => routeStateFromURL()?.scene === "game"
+
+/** Navigate to the game-studio page or one game session. */
+export const writeGameURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
+  writeSceneRoute("game", sessionID, true, mode)
+}
+
+export interface TestingLocation {
+  readonly testing: boolean
+  readonly sessionID?: string
+}
+
+/** Parse the testing route from the current pathname. */
+export const testingLocationFromURL = (): TestingLocation => {
+  const state = routeStateFromURL()
+  if (state?.scene !== "testing") return { testing: false }
+  return state.sessionID ? { testing: true, sessionID: state.sessionID } : { testing: true }
+}
+
+/** Whether the current URL is the testing route. */
+export const isTestingRoute = (): boolean => routeStateFromURL()?.scene === "testing"
+
+/** Navigate to the testing page or one testing session. */
+export const writeTestingURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
+  writeSceneRoute("testing", sessionID, true, mode)
 }
 
 /** Navigate to the scheduled-tasks page or one task session. */

@@ -1,15 +1,715 @@
-# 开始对话
+export const FORM_CONFIG = {
+  research: {
+    eyebrow: "RESEARCH & REPORT",
+    title: "调研与报告",
+    desc: "说清主题和关注点，确认后把整理好的需求填入输入框。",
+    first: "researchTopic",
+    required: [["researchTopic", "主题"]],
+    prompt: (value) =>
+      [
+        `调研 ${value.researchTopic} 并整理成${value.researchFormat}。`,
+        value.researchFocus.length > 0 ? `关注：${value.researchFocus}` : "",
+        "请给出背景、要点、结论和来源，可直接用于汇报。",
+      ]
+        .filter((line) => line.length > 0)
+        .join("\n"),
+  },
+  data: {
+    eyebrow: "DATA CLEANUP",
+    title: "数据整理",
+    desc: "给出数据来源和想要的产出，确认后把需求填入输入框。",
+    first: "dataSource",
+    required: [["dataSource", "数据来源"]],
+    prompt: (value) =>
+      [
+        `把下面的数据整理成${value.dataOutput}，并给出结论。`,
+        ...(value.dataDimension.length > 0 ? [`按这个维度分析：${value.dataDimension}`] : []),
+        "",
+        "数据：",
+        value.dataSource,
+      ].join("\n"),
+  },
+  code: {
+    eyebrow: "CODE REVIEW",
+    title: "代码结构分析",
+    desc: "给出项目路径和想改的方向，确认后把需求填入输入框。",
+    first: "codePath",
+    required: [["codePath", "项目路径"]],
+    prompt: (value) =>
+      [
+        `分析项目 ${value.codePath} 的代码结构（${value.codeDepth}），说明该怎么改。`,
+        value.codeGoal.length > 0 ? `目标：${value.codeGoal}` : "",
+        "先读代码，再给可执行的修改建议。",
+      ]
+        .filter((line) => line.length > 0)
+        .join("\n"),
+  },
+  dev: {
+    eyebrow: "BUILD & FIX",
+    title: "修复或实现",
+    desc: "描述要做的事，确认后把需求填入输入框。",
+    first: "devWhat",
+    required: [["devWhat", "要做的事"]],
+    prompt: (value) =>
+      [
+        value.devWhat,
+        value.devPath.length > 0 ? `相关路径：${value.devPath}` : "",
+        value.devSteps.length > 0 ? `复现步骤：${value.devSteps}` : "",
+        "先定位原因，再修改并回归验证。",
+      ]
+        .filter((line) => line.length > 0)
+        .join("\n"),
+  },
+  proto: {
+    eyebrow: "PROTOTYPE",
+    title: "原型设计",
+    desc: "描述页面或功能，确认后把需求填入输入框。",
+    first: "protoWhat",
+    required: [["protoWhat", "页面或功能"]],
+    prompt: (value) =>
+      [
+        `帮我设计「${value.protoWhat}」的原型（${value.protoDevice}）。`,
+        value.protoStyle.length > 0 ? `风格偏好：${value.protoStyle}` : "",
+        "产出可交互的单文件 HTML 原型，并附每个页面的说明：字段、校验、交互、异常边界。",
+      ]
+        .filter((line) => line.length > 0)
+        .join("\n"),
+  },
+  task: {
+    eyebrow: "AUTOMATION",
+    title: "定时任务",
+    desc: "说清要做的事和触发时间，确认后把需求填入输入框。",
+    first: "taskContent",
+    required: [["taskContent", "任务内容"], ["taskSchedule", "触发计划"]],
+    prompt: (value) =>
+      [
+        "用 automation 工具创建一个定时任务。",
+        `任务内容：${value.taskContent}`,
+        `触发计划：${value.taskSchedule}（本机时区）`,
+        "如果时间表达有歧义，先问我一次再创建；创建后告诉我任务名与下次运行时间。",
+      ].join("\n"),
+  },
+}
 
-欢迎使用橙子🍊。说出你要做的事，我会先查证再执行，交付可用结果。
+export const formState = {
+  kind: null,
+  dialog: null,
+  fields: {},
+  groups: {},
+  eyebrow: null,
+  title: null,
+  desc: null,
+  error: null,
+}
 
-<PromptCard title="调研与报告" prompt="调研 [主题] 并整理成报告">
-  给出背景、要点、结论和来源，可直接用于汇报。
-</PromptCard>
+export const readField = (key) => {
+  const field = formState.fields[key]
+  if (
+    !(field instanceof HTMLInputElement) &&
+    !(field instanceof HTMLTextAreaElement) &&
+    !(field instanceof HTMLSelectElement)
+  ) {
+    return ""
+  }
+  return String(field.value ?? "").trim()
+}
 
-<PromptCard title="代码结构分析" prompt="分析当前项目的代码结构，说明该怎么改">
-  先读代码，再给可执行的修改建议。
-</PromptCard>
+export const mountForm = (el) => {
+  if (!(el instanceof HTMLElement)) return
+  formState.dialog = el
+  // 空态卸载时弹窗要留在 body 上直到关闭；旧的先清掉，避免叠加。
+  window.setTimeout(() => {
+    if (!el.isConnected) return
+    const previous = window.__presetFormDialog
+    if (previous instanceof HTMLElement && previous !== el) previous.remove()
+    window.__presetFormDialog = el
+    document.body.appendChild(el)
+  }, 0)
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return
+    if (!(formState.dialog instanceof HTMLElement) || formState.dialog.hidden) return
+    closeForm()
+  })
+}
 
-<PromptCard title="数据整理" prompt="把 [文档或数据] 整理成表格并给出结论">
-  支持文档、表格和本地文件，整理后给出结论。
-</PromptCard>
+export const closeForm = () => {
+  if (formState.dialog instanceof HTMLElement) formState.dialog.hidden = true
+}
+
+export const openForm = (kind) => {
+  const dialog = formState.dialog
+  const config = FORM_CONFIG[kind]
+  if (!(dialog instanceof HTMLElement) || !config) return
+  formState.kind = kind
+  for (const [key, group] of Object.entries(formState.groups)) {
+    if (group instanceof HTMLElement) group.hidden = key !== kind
+  }
+  for (const field of Object.values(formState.fields)) {
+    if (field instanceof HTMLSelectElement) field.selectedIndex = 0
+    else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.value = ""
+  }
+  if (formState.eyebrow) formState.eyebrow.textContent = config.eyebrow
+  if (formState.title) formState.title.textContent = config.title
+  if (formState.desc) formState.desc.textContent = config.desc
+  if (formState.error) formState.error.textContent = ""
+  dialog.hidden = false
+  const first = formState.fields[config.first]
+  window.setTimeout(() => {
+    if (first instanceof HTMLElement) first.focus()
+  }, 30)
+}
+
+export const confirmForm = () => {
+  const config = FORM_CONFIG[formState.kind]
+  if (!config) return
+  for (const [key, label] of config.required) {
+    if (readField(key).length > 0) continue
+    if (formState.error) formState.error.textContent = `请填写${label}`
+    const field = formState.fields[key]
+    if (field instanceof HTMLElement) field.focus()
+    return
+  }
+  const value = {}
+  for (const key of Object.keys(formState.fields)) value[key] = readField(key)
+  const input = document.querySelector(".composer__input")
+  if (!(input instanceof HTMLTextAreaElement)) return
+  closeForm()
+  input.focus()
+  input.value = config.prompt(value)
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+}
+
+export const ActionCard = (props) => (
+  <button type="button" class="preset-action" onClick={() => openForm(props.kind)}>
+    <span class="preset-action__icon" innerHTML={props.icon} />
+    <span class="preset-action__body">
+      <strong>{props.title}</strong>
+      <span>{props.desc}</span>
+    </span>
+    <svg class="preset-action__arrow" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m9 6 6 6-6 6" />
+    </svg>
+  </button>
+)
+
+export const FormModal = () => (
+  <div class="preset-form" ref={mountForm} hidden>
+    <div class="preset-form__mask" onClick={closeForm} />
+    <section class="preset-form__card" role="dialog" aria-modal="true" aria-labelledby="preset-form-title">
+      <header class="preset-form__head">
+        <button type="button" class="preset-form__close" aria-label="关闭" onClick={closeForm}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+        <span class="preset-form__eyebrow" ref={(el) => (formState.eyebrow = el)} />
+        <h2 class="preset-form__title" id="preset-form-title" ref={(el) => (formState.title = el)} />
+        <p class="preset-form__desc" ref={(el) => (formState.desc = el)} />
+      </header>
+      <div class="preset-form__body">
+        <div class="preset-form__group" ref={(el) => (formState.groups.research = el)}>
+          <label class="preset-field">
+            <span class="preset-field__label">主题</span>
+            <input class="preset-field__input" type="text" placeholder="例如：国内 AI 编程工具的市场格局" ref={(el) => (formState.fields.researchTopic = el)} />
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">产出形式</span>
+            <select class="preset-field__select" ref={(el) => (formState.fields.researchFormat = el)}>
+              <option>简报</option>
+              <option>完整报告</option>
+              <option>要点清单</option>
+            </select>
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">关注点（选填）</span>
+            <input class="preset-field__input" type="text" placeholder="例如：定价、用户规模、差异化" ref={(el) => (formState.fields.researchFocus = el)} />
+          </label>
+        </div>
+        <div class="preset-form__group" ref={(el) => (formState.groups.data = el)} hidden>
+          <label class="preset-field">
+            <span class="preset-field__label">数据来源</span>
+            <textarea class="preset-field__textarea" placeholder="文件路径，或直接贴上数据内容。" ref={(el) => (formState.fields.dataSource = el)} />
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">想要的产出</span>
+            <select class="preset-field__select" ref={(el) => (formState.fields.dataOutput = el)}>
+              <option>表格</option>
+              <option>结论</option>
+              <option>表格和结论</option>
+            </select>
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">分析维度（选填）</span>
+            <input class="preset-field__input" type="text" placeholder="例如：按月份对比、按渠道分组" ref={(el) => (formState.fields.dataDimension = el)} />
+          </label>
+        </div>
+        <div class="preset-form__group" ref={(el) => (formState.groups.code = el)} hidden>
+          <label class="preset-field">
+            <span class="preset-field__label">项目路径</span>
+            <input class="preset-field__input" type="text" placeholder="例如：/Users/me/work/my-app" ref={(el) => (formState.fields.codePath = el)} />
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">分析深度</span>
+            <select class="preset-field__select" ref={(el) => (formState.fields.codeDepth = el)}>
+              <option>快速浏览</option>
+              <option>全面通读</option>
+            </select>
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">想改的方向（选填）</span>
+            <textarea class="preset-field__textarea" placeholder="例如：拆分过大的组件，统一错误处理。" ref={(el) => (formState.fields.codeGoal = el)} />
+          </label>
+        </div>
+        <div class="preset-form__group" ref={(el) => (formState.groups.dev = el)} hidden>
+          <label class="preset-field">
+            <span class="preset-field__label">要做的事</span>
+            <textarea class="preset-field__textarea" placeholder="要修的问题或要实现的功能，带上现象和期望。" ref={(el) => (formState.fields.devWhat = el)} />
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">相关路径（选填）</span>
+            <input class="preset-field__input" type="text" placeholder="例如：apps/web/src/components/Chatbot" ref={(el) => (formState.fields.devPath = el)} />
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">复现步骤（选填）</span>
+            <textarea class="preset-field__textarea" placeholder="怎么操作会出现问题。" ref={(el) => (formState.fields.devSteps = el)} />
+          </label>
+        </div>
+        <div class="preset-form__group" ref={(el) => (formState.groups.proto = el)} hidden>
+          <label class="preset-field">
+            <span class="preset-field__label">页面或功能</span>
+            <textarea class="preset-field__textarea" placeholder="例如：课程中心的学员列表，支持筛选和批量操作。" ref={(el) => (formState.fields.protoWhat = el)} />
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">设备</span>
+            <select class="preset-field__select" ref={(el) => (formState.fields.protoDevice = el)}>
+              <option>桌面端</option>
+              <option>移动端</option>
+              <option>桌面 + 移动</option>
+            </select>
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">风格偏好（选填）</span>
+            <input class="preset-field__input" type="text" placeholder="例如：克制、留白多、暖色。" ref={(el) => (formState.fields.protoStyle = el)} />
+          </label>
+        </div>
+        <div class="preset-form__group" ref={(el) => (formState.groups.task = el)} hidden>
+          <label class="preset-field">
+            <span class="preset-field__label">任务内容</span>
+            <textarea class="preset-field__textarea" placeholder="例如：每天汇总待办并按优先级排序。" ref={(el) => (formState.fields.taskContent = el)} />
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">触发计划</span>
+            <input class="preset-field__input" type="text" placeholder="例如：每天 9 点 / 工作日早上 / 每周一 10 点" ref={(el) => (formState.fields.taskSchedule = el)} />
+          </label>
+        </div>
+        <p class="preset-form__error" ref={(el) => (formState.error = el)} role="alert" />
+      </div>
+      <footer class="preset-form__foot">
+        <span class="preset-form__hint">填入后仍可修改，再发送。</span>
+        <button type="button" class="preset-form__cancel" onClick={closeForm}>取消</button>
+        <button type="button" class="preset-form__confirm" onClick={confirmForm}>填入输入框</button>
+      </footer>
+    </section>
+  </div>
+)
+
+export const Styles = () => (
+  <style>{`
+.preset-action {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.62rem 0.7rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--tone-white) 52%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 72%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--tone-brown) 7%, transparent);
+  color: var(--fg);
+  text-align: left;
+  transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.preset-action:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--tone-white) 80%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 88%, transparent),
+    0 0.55rem 1.25rem -0.7rem color-mix(in srgb, var(--tone-ink) 28%, transparent);
+}
+.preset-action__icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 0.55rem;
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  color: var(--accent-active);
+}
+.preset-action__icon svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.preset-action__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+.preset-action__body strong {
+  color: var(--fg);
+  font-size: 0.78rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.preset-action__body span {
+  color: var(--fg-muted);
+  font-size: 0.695rem;
+  line-height: 1.45;
+}
+.preset-action__arrow {
+  flex: none;
+  width: 0.85rem;
+  height: 0.85rem;
+  color: var(--fg-faint);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+.preset-action:hover .preset-action__arrow {
+  color: var(--accent-active);
+  transform: translateX(2px);
+}
+.preset-action:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.preset-form {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+}
+.preset-form[hidden] {
+  display: none;
+}
+.preset-form__mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(24, 22, 18, 0.42);
+  -webkit-backdrop-filter: blur(0.35rem) saturate(0.95);
+  backdrop-filter: blur(0.35rem) saturate(0.95);
+}
+.preset-form__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(29rem, calc(100vw - 2rem));
+  max-height: min(88vh, 40rem);
+  overflow: hidden;
+  border-radius: 1.15rem;
+  background: var(--tone-surface);
+  color: var(--fg);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 65%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--tone-ink) 10%, transparent),
+    0 2rem 4.5rem rgba(0, 0, 0, 0.26);
+  animation: preset-form-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes preset-form-pop {
+  from { opacity: 0; transform: translateY(0.5rem) scale(0.985); }
+}
+.preset-form__head {
+  position: relative;
+  flex: none;
+  padding: 1.35rem 1.5rem 1.1rem;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--tone-accent) 13%, transparent) 0%,
+    transparent 100%
+  );
+}
+.preset-form__close {
+  position: absolute;
+  top: 0.8rem;
+  right: 0.85rem;
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 999px;
+  color: var(--fg-faint);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.preset-form__close:hover {
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
+  color: var(--fg);
+}
+.preset-form__close svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.preset-form__eyebrow {
+  display: block;
+  color: var(--accent-active);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+}
+.preset-form__title {
+  margin: 0.42rem 0 0.28rem;
+  color: var(--fg);
+  font-size: 1.2rem;
+  font-weight: 750;
+  line-height: 1.3;
+}
+.preset-form__desc {
+  margin: 0;
+  padding-right: 1.75rem;
+  color: var(--fg-muted);
+  font-size: 0.73rem;
+  line-height: 1.55;
+}
+.preset-form__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.95rem 1.5rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  overscroll-behavior: contain;
+}
+.preset-form__group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.preset-form__group[hidden] {
+  display: none;
+}
+.preset-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  min-width: 0;
+}
+.preset-field__label {
+  color: var(--fg-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.preset-field__input,
+.preset-field__select,
+.preset-field__textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--tone-accent) 24%, transparent);
+  border-radius: 0.6rem;
+  outline: none;
+  background: color-mix(in srgb, var(--tone-white) 68%, transparent);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.78rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.preset-field__input,
+.preset-field__select {
+  height: 2.35rem;
+}
+.preset-field__textarea {
+  min-height: 5rem;
+  padding: 0.55rem 0.7rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+.preset-field__select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 1.7rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--fg-faint) 50%),
+    linear-gradient(135deg, var(--fg-faint) 50%, transparent 50%);
+  background-position: calc(100% - 0.95rem) 50%, calc(100% - 0.7rem) 50%;
+  background-size: 0.25rem 0.25rem, 0.25rem 0.25rem;
+  background-repeat: no-repeat;
+}
+.preset-field__input::placeholder,
+.preset-field__textarea::placeholder {
+  color: var(--fg-faint);
+}
+.preset-field__input:focus,
+.preset-field__select:focus,
+.preset-field__textarea:focus {
+  border-color: var(--accent);
+  background-color: color-mix(in srgb, var(--tone-white) 88%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 12%, transparent);
+}
+.preset-form__error {
+  min-height: 1rem;
+  margin: 0;
+  color: var(--tone-danger);
+  font-size: 0.7rem;
+  line-height: 1.45;
+}
+.preset-form__foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.8rem 1.5rem 1.05rem;
+  border-top: 1px solid color-mix(in srgb, var(--tone-brown) 8%, transparent);
+}
+.preset-form__hint {
+  flex: 1;
+  color: var(--fg-faint);
+  font-size: 0.66rem;
+}
+.preset-form__cancel,
+.preset-form__confirm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.2rem;
+  padding: 0 1rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: transform 0.15s ease, background 0.15s ease, filter 0.15s ease;
+}
+.preset-form__cancel {
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
+  color: var(--fg-muted);
+}
+.preset-form__cancel:hover {
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  color: var(--fg);
+}
+.preset-form__confirm {
+  min-width: 6rem;
+  background: linear-gradient(120deg, var(--accent), var(--accent-active));
+  color: var(--tone-white);
+  box-shadow: 0 0.35rem 0.9rem color-mix(in srgb, var(--tone-accent) 26%, transparent);
+}
+.preset-form__confirm:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+}
+
+.preset-hero__eyebrow {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  color: var(--accent-active);
+  font-size: 0.6562rem;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.1em;
+}
+.preset-hero__eyebrow::before {
+  content: "";
+  width: 0.35rem;
+  height: 0.35rem;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0.18rem color-mix(in srgb, var(--tone-accent) 16%, transparent);
+}
+.preset-hero__title {
+  margin: 0.85rem 0 0.5rem !important;
+  color: var(--fg);
+  font-size: clamp(1.55rem, 2.4vw, 2.1rem) !important;
+  font-weight: 780;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+}
+.preset-hero__title span {
+  display: block;
+  color: var(--accent-active);
+}
+.preset-hero__desc {
+  margin: 0 0 1.15rem !important;
+  max-width: 30rem;
+  color: var(--fg-muted) !important;
+  font-size: 0.8rem !important;
+  line-height: 1.7;
+}
+.preset-group__label {
+  margin: 0.9rem 0 0.45rem;
+  color: var(--fg-faint);
+  font-size: 0.6562rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.preset-group__label:first-of-type {
+  margin-top: 0;
+}
+`}</style>
+)
+
+<div class="preset-home">
+    <span class="preset-hero__eyebrow">橙子 AI · 开始对话</span>
+    <h1 class="preset-hero__title">你想做什么？<span>说清楚，我来落地。</span></h1>
+    <p class="preset-hero__desc">挑一个场景起步，或者在输入框直接描述任务。选卡片会帮我把需求问清楚，填完自动写进输入框，你可以接着改。</p>
+
+    <div class="preset-groups">
+      <section class="preset-group">
+        <div class="preset-group__label">开发</div>
+        <ActionCard
+          kind="code"
+          title="代码结构分析"
+          desc="先读代码，再给可执行的修改建议。"
+          icon='<svg viewBox="0 0 24 24"><path d="m9 8-4 4 4 4M15 8l4 4-4 4" /><path d="m13 6-2 12" /></svg>'
+        />
+        <ActionCard
+          kind="dev"
+          title="修复或实现"
+          desc="带上现象、路径和复现步骤，我定位后修改并回归。"
+          icon='<svg viewBox="0 0 24 24"><path d="M14.5 6.5a3.8 3.8 0 0 0-5 4.7L5 15.7V19h3.3l4.5-4.5a3.8 3.8 0 0 0 4.7-5L15 12l-3-3Z" /></svg>'
+        />
+      </section>
+      <section class="preset-group">
+        <div class="preset-group__label">创作与自动化</div>
+        <ActionCard
+          kind="proto"
+          title="原型设计"
+          desc="可交互的单文件 HTML 原型，附页面说明。"
+          icon='<svg viewBox="0 0 24 24"><rect x="4.5" y="5" width="15" height="14" rx="2" /><path d="M4.5 9h15M9 9v10" /></svg>'
+        />
+        <ActionCard
+          kind="task"
+          title="定时任务"
+          desc="说清做什么、什么时候做，我来安排触发计划。"
+          icon='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" /><path d="M12 8v4.2l2.8 1.7" /></svg>'
+        />
+      </section>
+    </div>
+
+</div>
+
+<FormModal />
+
+<Styles />

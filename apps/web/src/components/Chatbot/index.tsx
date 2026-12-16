@@ -60,15 +60,21 @@ import {
   codingLocationFromURL,
   configSectionFromLocation,
   configSessionFromLocation,
+  gameLocationFromURL,
   isCodingRoute,
   isConfigRoute,
+  isGameRoute,
   isTasksRoute,
+  isTestingRoute,
   isVideoRoute,
   onSessionURLChange,
   ROUTE_CHANGE_EVENT,
   sessionFromLocation,
+  testingLocationFromURL,
   videoLocationFromURL,
   writeCodingURL,
+  writeGameURL,
+  writeTestingURL,
   writeVideoURL,
   type ConfigSection,
   workbenchFromLocation,
@@ -86,6 +92,28 @@ import {
 import { handleAgentEvent, markTabActive, recordCommandOrigin, reportInteraction, tabHeartbeat, type CreateProjectArgs, type CreateProjectResult, type RefreshResult, type RefreshTarget, type UIActions } from "../../services/agentBridge"
 import type { FileRequest } from "../Workbench/FileWorkbench"
 import "./Chatbot.css"
+
+/** 把句子切成「字 + 紧随标点」的单元：换行只发生在单元之间，不会让标点单独成行。 */
+const tipClusters = (tip: string): string[] => {
+  const clusters: string[] = []
+  for (const char of tip) {
+    if (clusters.length > 0 && /[。，、；：！？）」』》%…]/.test(char)) {
+      clusters[clusters.length - 1] += char
+      continue
+    }
+    clusters.push(char)
+  }
+  return clusters
+}
+
+/** 输入框旁吉祥物气泡轮播的操作提示。 */
+const MASCOT_TIPS = [
+  "直接把文件拖进来，或粘贴路径，我先读再动手。",
+  "用 @ 点名专家或技能，例如 @全栈开发。",
+  "长任务先让我出方案：「先给方案，确认后再执行」。",
+  "输入 / 打开指令面板，Esc 可中断正在进行的回复。",
+  "⌘K 聚焦输入，⌘N 开新会话。",
+]
 
 const CONFIG_AGENT = "应用管理"
 const CONFIG_TITLE: Record<ConfigSection, string> = {
@@ -567,6 +595,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const [errorNotice, setErrorNotice] = createSignal("")
   // 吉祥物情感状态：成功/完成是短暂态，由事件触发后定时回落。
   const [mascotFlash, setMascotFlash] = createSignal<"happy" | null>(null)
+  const [mascotTip, setMascotTip] = createSignal(0)
   let mascotFlashTimer: number | undefined
   const flashMascot = (mood: "happy"): void => {
     setMascotFlash(mood)
@@ -718,17 +747,21 @@ export const Chatbot = (props: ChatbotProps) => {
   const [workbenchOpen, setWorkbenchOpen] = createSignal(initialWorkbenchOpen)
   const [workbenchFullscreen, setWorkbenchFullscreen] = createSignal(false)
   // 当前业务场景：由入口决定，不由 URL 推断。所有标题、空态、会话 URL 都从这里派生。
-  type Scene = "session" | "task" | "video" | "coding" | "app"
+  type Scene = "session" | "task" | "video" | "coding" | "game" | "testing" | "app"
   const sceneFromURL = (): Scene =>
     isVideoRoute()
       ? "video"
       : isCodingRoute()
         ? "coding"
-        : isTasksRoute()
-          ? "task"
-          : isConfigRoute()
-            ? "app"
-            : "session"
+        : isGameRoute()
+          ? "game"
+          : isTestingRoute()
+            ? "testing"
+            : isTasksRoute()
+              ? "task"
+              : isConfigRoute()
+                ? "app"
+                : "session"
   const [scene, setScene] = createSignal<Scene>(sceneFromURL())
   /** 顶栏展示用标题：会话有真实标题时优先于场景名；SDK 默认标题不展示。 */
   const sessionDisplayTitle = (): string | undefined => displayableTitle(session()?.title)
@@ -936,6 +969,24 @@ export const Chatbot = (props: ChatbotProps) => {
     startFreshChat({ panel: "chat", agent, writeURL: () => writeCodingURL(undefined, "replace") })
   }
 
+  const GAME_AGENT: AgentChoice = { id: "游戏制作", name: "游戏制作", mode: "primary" }
+
+  /** 游戏制作：进入场景总览，默认「游戏制作」代理，写 /game。 */
+  const openGameCenter = (): void => {
+    setScene("game")
+    const agent = agents().find((item) => item.id === "游戏制作") ?? GAME_AGENT
+    startFreshChat({ panel: "chat", agent, writeURL: () => writeGameURL(undefined, "replace") })
+  }
+
+  const TESTING_AGENT: AgentChoice = { id: "自动化测试", name: "自动化测试", mode: "primary" }
+
+  /** 开发测试：进入场景总览，默认「自动化测试」代理，写 /testing。 */
+  const openTestingCenter = (): void => {
+    setScene("testing")
+    const agent = agents().find((item) => item.id === "自动化测试") ?? TESTING_AGENT
+    startFreshChat({ panel: "chat", agent, writeURL: () => writeTestingURL(undefined, "replace") })
+  }
+
   const showWorkbench = (): void => {
     if (workbenchOpen()) return
     sidebarBeforeWorkbench = sidebarOpen()
@@ -1103,9 +1154,13 @@ export const Chatbot = (props: ChatbotProps) => {
       ? "video"
       : scene() === "coding"
         ? "coding"
-        : scene() === "task"
-          ? "task"
-          : "session"
+        : scene() === "game"
+          ? "game"
+          : scene() === "testing"
+            ? "testing"
+            : scene() === "task"
+              ? "task"
+              : "session"
   const [presetMdx, setPresetMdx] = createSignal<string | null>(null)
   createEffect(() => {
     const key = currentPresetKey()
@@ -1792,7 +1847,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }),
   )
 
-  const SCENE_KEYS: readonly Scene[] = ["session", "task", "video", "coding", "app"]
+  const SCENE_KEYS: readonly Scene[] = ["session", "task", "video", "coding", "game", "testing", "app"]
   /** 会话的场景标记落在 metadata.scene，缺失或非法时回退到普通对话。 */
   const sceneOfSession = (info: SessionInfo): Scene => {
     const raw = (info.metadata as Record<string, unknown> | undefined)?.scene
@@ -1881,6 +1936,8 @@ export const Chatbot = (props: ChatbotProps) => {
   ): void => {
     if (scene() === "video") writeVideoURL(sessionID, mode)
     else if (scene() === "coding") writeCodingURL(sessionID, mode)
+    else if (scene() === "game") writeGameURL(sessionID, mode)
+    else if (scene() === "testing") writeTestingURL(sessionID, mode)
     else if (scene() === "task") writeTasksURL(sessionID, mode)
     else if (scene() === "app") writeConfigURL(
       isConfigSection(activePanel()) ? activePanel() as ConfigSection : "agents",
@@ -2398,6 +2455,28 @@ export const Chatbot = (props: ChatbotProps) => {
         }
         return
       }
+      if (isGameRoute()) {
+        setScene("game")
+        const gameID = gameLocationFromURL().sessionID
+        if (gameID) {
+          const match = sessions().find((info) => info.id === gameID)
+          if (match && session()?.id !== gameID) void openSession(match, { writeURL: false })
+        } else {
+          setSelectedAgent(agents().find((item) => item.id === "游戏制作") ?? GAME_AGENT)
+        }
+        return
+      }
+      if (isTestingRoute()) {
+        setScene("testing")
+        const testingID = testingLocationFromURL().sessionID
+        if (testingID) {
+          const match = sessions().find((info) => info.id === testingID)
+          if (match && session()?.id !== testingID) void openSession(match, { writeURL: false })
+        } else {
+          setSelectedAgent(agents().find((item) => item.id === "自动化测试") ?? TESTING_AGENT)
+        }
+        return
+      }
       // /app deep link: open the requested config section on refresh.
       if (isConfigRoute()) {
         const section = configSectionFromLocation() ?? "agents"
@@ -2447,6 +2526,24 @@ export const Chatbot = (props: ChatbotProps) => {
         if (codingID) {
           const match = sessions().find((info) => info.id === codingID)
           if (match && session()?.id !== codingID) void openSession(match, { writeURL: false })
+        }
+        return
+      }
+      if (isGameRoute()) {
+        setScene("game")
+        const gameID = gameLocationFromURL().sessionID
+        if (gameID) {
+          const match = sessions().find((info) => info.id === gameID)
+          if (match && session()?.id !== gameID) void openSession(match, { writeURL: false })
+        }
+        return
+      }
+      if (isTestingRoute()) {
+        setScene("testing")
+        const testingID = testingLocationFromURL().sessionID
+        if (testingID) {
+          const match = sessions().find((info) => info.id === testingID)
+          if (match && session()?.id !== testingID) void openSession(match, { writeURL: false })
         }
         return
       }
@@ -2957,7 +3054,10 @@ export const Chatbot = (props: ChatbotProps) => {
     // 心跳让其它标签页知道本标签页仍打开、当前展示哪个会话（ui-command 定向用）。
     tabHeartbeat(session()?.id)
     const heartbeat = window.setInterval(() => tabHeartbeat(session()?.id), 10_000)
+    // 吉祥物气泡：轮播操作提示。
+    const tipTimer = window.setInterval(() => setMascotTip((value) => value + 1), 7000)
     onCleanup(() => {
+      window.clearInterval(tipTimer)
       window.clearInterval(heartbeat)
       window.removeEventListener("pagehide", flush)
       window.removeEventListener("focus", markTabActive)
@@ -3357,6 +3457,14 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     if (target === "coding") {
       openCodingCenter()
+      return
+    }
+    if (target === "game") {
+      openGameCenter()
+      return
+    }
+    if (target === "testing") {
+      openTestingCenter()
       return
     }
     if (target === "task") {
@@ -4788,6 +4896,8 @@ export const Chatbot = (props: ChatbotProps) => {
               onOpenBootInfo={() => setBootInfoOpen(true)}
               onOpenCoding={() => enterSidebar(() => openCodingCenter())}
               onOpenVideo={() => enterSidebar(() => openVideoCenter())}
+              onOpenGame={() => enterSidebar(() => openGameCenter())}
+              onOpenTesting={() => enterSidebar(() => openTestingCenter())}
               onSelectPanel={(panel) => {
                 enterSidebar(() => {})
                 if (panel === "task") {
@@ -4868,9 +4978,13 @@ export const Chatbot = (props: ChatbotProps) => {
                         ? "视频创作"
                         : scene() === "coding"
                           ? "编程开发"
-                          : scene() === "task"
-                            ? "定时任务"
-                            : "开始对话")}
+                          : scene() === "game"
+                            ? "游戏制作"
+                            : scene() === "testing"
+                              ? "开发测试"
+                              : scene() === "task"
+                                ? "定时任务"
+                                : "开始对话")}
                 </strong>
               }
             >
@@ -5341,6 +5455,26 @@ export const Chatbot = (props: ChatbotProps) => {
               </button>
             </div>
           </Show>
+          <button
+            type="button"
+            class="composer-hints"
+            title="换一条提示"
+            onClick={() => setMascotTip((value) => value + 1)}
+          >
+            {/* keyed：整句换掉时重建字符节点，蹦字动画从头播放 */}
+            <Show when={MASCOT_TIPS[mascotTip() % MASCOT_TIPS.length]} keyed>
+              {(tip) =>
+                tipClusters(tip).map((char, index) => (
+                  <span
+                    class="composer-hints__char"
+                    style={{ "animation-delay": `${Math.min(index * 18, 540)}ms` }}
+                  >
+                    {char}
+                  </span>
+                ))
+              }
+            </Show>
+          </button>
           <OrangeMascot mood={mascotMood()} outputSeq={messageCount()} />
           <div
             class="composer"

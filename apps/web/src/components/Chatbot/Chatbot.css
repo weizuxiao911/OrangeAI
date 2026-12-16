@@ -31,8 +31,63 @@
 }
 .composer-wrap > .composer,
 .composer-wrap > .command-menu,
-.composer-wrap > .composer-error {
+.composer-wrap > .composer-error,
+.composer-wrap > .composer-hints {
   pointer-events: auto;
+}
+
+/* 吉祥物对话气泡：像在说话，逐字蹦出操作提示。 */
+.composer-hints {
+  position: absolute;
+  top: -2.125rem;
+  right: 7.5rem;
+  max-width: 17rem;
+  padding: 0.4375rem 0.6875rem;
+  border-radius: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--tone-accent) 16%, transparent);
+  background: color-mix(in srgb, var(--tone-white) 55%, transparent);
+  -webkit-backdrop-filter: blur(0.5rem);
+  backdrop-filter: blur(0.5rem);
+  color: var(--fg-muted);
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  text-align: left;
+  white-space: pre-wrap;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+/* 气泡尾巴：独立三角形，不与气泡重叠，半透明底色不会叠出深色接缝。 */
+.composer-hints::after {
+  content: "";
+  position: absolute;
+  right: -0.375rem;
+  bottom: 0.5rem;
+  width: 0.375rem;
+  height: 0.75rem;
+  background: color-mix(in srgb, var(--tone-white) 55%, transparent);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.composer-hints:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--tone-white) 72%, transparent);
+}
+.composer-hints__char {
+  display: inline-block;
+  animation: hints-char 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes hints-char {
+  from {
+    opacity: 0;
+    transform: translateY(0.3rem) scale(0.6);
+  }
+}
+.app--workbench .composer-hints {
+  right: 6.75rem;
+}
+@media (max-width: 720px) {
+  .composer-hints {
+    display: none;
+  }
 }
 
 /* 输入框外层错误条：单行、无背景、可复制、超长跑马灯 */
@@ -586,6 +641,56 @@
 .empty-state__content.preset-doc:has(.preset-card) > h1,
 .empty-state__content.preset-doc:has(.preset-card) > p:first-of-type {
   grid-column: 1 / -1;
+}
+
+/* 结构化能力地图的预设（session）：单列，分组两栏。
+   含 .preset-home 时外层不再用上面的两列网格，由内部自己排。 */
+.empty-state__content.preset-doc:has(.preset-home) {
+  display: block;
+}
+
+.preset-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  width: 100%;
+  align-content: center;
+}
+
+.preset-home > h1,
+.preset-home > p {
+  grid-column: 1 / -1;
+}
+
+/* 能力分组：两栏排列，每组一列上下排卡片。 */
+.preset-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: start;
+  margin-top: 0.25rem;
+}
+
+.preset-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.preset-group .preset-group__label {
+  margin: 0 0 0.125rem;
+}
+
+@media (max-width: 720px) {
+  .preset-groups {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 工作区打开时对话面板变窄：能力分组改为单栏，一组一行。 */
+.app--workbench .preset-groups {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .preset-card {

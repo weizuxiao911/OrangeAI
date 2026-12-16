@@ -1,0 +1,530 @@
+export const FORMS = {
+  create: {
+    eyebrow: "ONE-SENTENCE GAME",
+    title: "一句话做游戏",
+    desc: "描述玩法，我直接产出可运行的单文件 H5 游戏。",
+    fields: [
+      { key: "idea", label: "游戏想法", type: "area", placeholder: "例如：霓虹风格的无限跑酷，三车道，能跳跃和滑铲，吃金币加分。", required: true },
+      { key: "style", label: "画面风格", type: "select", options: ["自动判断", "2D 像素风", "2D 插画风", "3D 低多边形", "霓虹赛博"] },
+      { key: "engine", label: "技术偏好", type: "select", options: ["自动选择", "纯 Canvas 2D", "Three.js 3D", "DOM + CSS"] },
+    ],
+    prompt: (v) =>
+      [
+        `帮我做一个 H5 小游戏：${v.idea}`,
+        `画面风格：${v.style}；技术偏好：${v.engine}。`,
+        "要求单文件 HTML（内联 CSS/JS），打开即玩，键鼠与触屏都能操作，带开始、暂停、结算界面和音效开关。",
+        "先给出玩法与关卡结构，再实现，最后自己跑一遍确认没有报错。",
+      ].join("\n"),
+  },
+  classic: {
+    eyebrow: "CLASSIC REMAKE",
+    title: "复刻经典玩法",
+    desc: "点名一款经典游戏，做成你自己的 H5 版本。",
+    fields: [
+      { key: "classic", label: "经典游戏", type: "text", placeholder: "例如：超级马里奥 / 坦克大战 / 跳一跳 / 街头快打", required: true },
+      { key: "twist", label: "想要的改动（选填）", type: "area", placeholder: "例如：换成橙子主题，加入磁力道具，难度循序渐进。" },
+    ],
+    prompt: (v) =>
+      [
+        `复刻「${v.classic}」的核心玩法，做成单文件 H5 游戏。`,
+        v.twist.length > 0 ? `改动：${v.twist}` : "",
+        "保留原作的手感与节奏，不直接使用原作素材，自己画/自己合成。",
+        "交付前自测：控制、碰撞、计分、失败与重开都可用。",
+      ]
+        .filter((line) => line.length > 0)
+        .join("\n"),
+  },
+  remake: {
+    eyebrow: "GITHUB REMAKE",
+    title: "从 GitHub 复刻",
+    desc: "给一个仓库地址，我读懂后改成能直接玩的版本。",
+    fields: [
+      { key: "repo", label: "GitHub 仓库", type: "text", placeholder: "例如：https://github.com/user/game 或 owner/repo", required: true },
+      { key: "goal", label: "想要的改动（选填）", type: "area", placeholder: "例如：只保留单文件版本，改成中文界面，补上触屏操作。" },
+    ],
+    prompt: (v) =>
+      [
+        `从 GitHub 仓库 ${v.repo} 复刻这个 H5 游戏。`,
+        v.goal.length > 0 ? `改动：${v.goal}` : "",
+        "先读 README 和代码结构，说明技术栈与玩法；再整理成单文件 HTML 版本，打开即玩。",
+        "注意许可证：保留原作者的版权声明与许可信息。",
+      ]
+        .filter((line) => line.length > 0)
+        .join("\n"),
+  },
+  tune: {
+    eyebrow: "TUNE",
+    title: "调玩法与手感",
+    desc: "对已有游戏调难度、加玩法或修手感。",
+    fields: [
+      { key: "target", label: "游戏文件或项目", type: "text", placeholder: "例如：games/neon-rush/index.html", required: true },
+      { key: "change", label: "要调整的点", type: "area", placeholder: "例如：速度上限太高、跳跃太飘、加入连击奖励。", required: true },
+    ],
+    prompt: (v) =>
+      [
+        `调整这个 H5 游戏：${v.target}`,
+        `要调整的点：${v.change}`,
+        "先读代码定位参数与逻辑，再做最小改动，改完自己跑一遍验证手感与回归。",
+      ].join("\n"),
+  },
+}
+
+export const GROUPS = [
+  {
+    label: "制作",
+    items: [
+      {
+        kind: "create",
+        title: "一句话做游戏",
+        desc: "描述玩法，直接产出可玩的单文件 H5 游戏。",
+        icon: '<svg viewBox="0 0 24 24"><path d="M7 7.5h10a4.5 4.5 0 0 1 4.4 5.4l-.7 3.4a2.6 2.6 0 0 1-4.5 1.2l-1.2-1.4h-6l-1.2 1.4a2.6 2.6 0 0 1-4.5-1.2l-.7-3.4A4.5 4.5 0 0 1 7 7.5Z" /><path d="M8.5 11v3M7 12.5h3M15.2 11.6h.1M17 13.4h.1" /></svg>',
+      },
+      {
+        kind: "classic",
+        title: "复刻经典玩法",
+        desc: "超级马里奥、坦克大战、跳一跳、街头快打……",
+        icon: '<svg viewBox="0 0 24 24"><path d="M12 4.5 14.4 9l5 .8-3.6 3.5.9 5-4.7-2.5-4.7 2.5.9-5L4.6 9.8l5-.8Z" /></svg>',
+      },
+    ],
+  },
+  {
+    label: "进阶",
+    items: [
+      {
+        kind: "remake",
+        title: "从 GitHub 复刻",
+        desc: "读懂开源项目，整理成打开即玩的版本。",
+        icon: '<svg viewBox="0 0 24 24"><path d="M12 4.5a7.5 7.5 0 0 0-2.4 14.6c.4.1.5-.2.5-.4v-1.5c-2 .4-2.5-.9-2.5-.9-.3-.8-.8-1-.8-1-.7-.4 0-.4 0-.4.7 0 1.1.7 1.1.7.6 1.1 1.7.8 2 .6.1-.5.3-.8.5-1-1.7-.2-3.5-.9-3.5-3.8 0-.8.3-1.5.7-2-.1-.2-.3-1 .1-2 0 0 .6-.2 2.1.8a7 7 0 0 1 3.8 0c1.5-1 2.1-.8 2.1-.8.4 1 .2 1.8.1 2 .5.5.7 1.2.7 2 0 3-1.8 3.6-3.5 3.8.3.2.5.7.5 1.4v2.2c0 .2.1.5.5.4A7.5 7.5 0 0 0 12 4.5Z" /></svg>',
+      },
+      {
+        kind: "tune",
+        title: "调玩法与手感",
+        desc: "调难度、加玩法、修跳跃手感。",
+        icon: '<svg viewBox="0 0 24 24"><path d="M4.5 8.5h9M17.5 8.5h2M4.5 15.5h2M10.5 15.5h9" /><circle cx="15.5" cy="8.5" r="2" /><circle cx="8.5" cy="15.5" r="2" /></svg>',
+      },
+    ],
+  },
+]
+
+export const state = { kind: null, dialog: null, fields: {}, groups: {}, eyebrow: null, title: null, desc: null, error: null }
+
+export const read = (key) => {
+  const field = state.fields[key]
+  if (!(field instanceof HTMLInputElement) && !(field instanceof HTMLTextAreaElement) && !(field instanceof HTMLSelectElement)) return ""
+  return String(field.value ?? "").trim()
+}
+
+export const mount = (el) => {
+  if (!(el instanceof HTMLElement)) return
+  state.dialog = el
+  window.setTimeout(() => {
+    if (!el.isConnected) return
+    const previous = window.__presetFormDialog
+    if (previous instanceof HTMLElement && previous !== el) previous.remove()
+    window.__presetFormDialog = el
+    document.body.appendChild(el)
+  }, 0)
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.dialog instanceof HTMLElement && !state.dialog.hidden) close()
+  })
+}
+
+export const close = () => {
+  if (state.dialog instanceof HTMLElement) state.dialog.hidden = true
+}
+
+export const open = (kind) => {
+  const config = FORMS[kind]
+  if (!(state.dialog instanceof HTMLElement) || !config) return
+  state.kind = kind
+  for (const [key, group] of Object.entries(state.groups)) {
+    if (group instanceof HTMLElement) group.hidden = key !== kind
+  }
+  for (const field of Object.values(state.fields)) {
+    if (field instanceof HTMLSelectElement) field.selectedIndex = 0
+    else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.value = ""
+  }
+  if (state.eyebrow) state.eyebrow.textContent = config.eyebrow
+  if (state.title) state.title.textContent = config.title
+  if (state.desc) state.desc.textContent = config.desc
+  if (state.error) state.error.textContent = ""
+  state.dialog.hidden = false
+  const first = config.fields[0]
+  const field = first ? state.fields[first.key] : undefined
+  window.setTimeout(() => {
+    if (field instanceof HTMLElement) field.focus()
+  }, 30)
+}
+
+export const confirm = () => {
+  const config = FORMS[state.kind]
+  if (!config) return
+  for (const field of config.fields) {
+    if (!field.required || read(field.key).length > 0) continue
+    if (state.error) state.error.textContent = `请填写${field.label}`
+    const el = state.fields[field.key]
+    if (el instanceof HTMLElement) el.focus()
+    return
+  }
+  const value = {}
+  for (const key of Object.keys(state.fields)) value[key] = read(key)
+  const input = document.querySelector(".composer__input")
+  if (!(input instanceof HTMLTextAreaElement)) return
+  close()
+  input.focus()
+  input.value = config.prompt(value)
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+}
+
+export const fieldNode = (kind, field) => {
+  const bind = (el) => (state.fields[field.key] = el)
+  const placeholder = field.placeholder ?? ""
+  if (field.type === "select") {
+    return (
+      <select class="pf__control" ref={bind}>
+        {(field.options ?? []).map((option) => <option>{option}</option>)}
+      </select>
+    )
+  }
+  if (field.type === "area") {
+    return <textarea class="pf__control pf__control--area" placeholder={placeholder} ref={bind} />
+  }
+  return <input class="pf__control" type="text" placeholder={placeholder} ref={bind} />
+}
+
+export const Modal = () => (
+  <div class="pf" ref={mount} hidden>
+    <div class="pf__mask" onClick={close} />
+    <section class="pf__card" role="dialog" aria-modal="true" aria-labelledby="pf-title">
+      <header class="pf__head">
+        <button type="button" class="pf__close" aria-label="关闭" onClick={close}>×</button>
+        <span class="pf__eyebrow" ref={(el) => (state.eyebrow = el)} />
+        <h2 class="pf__title" id="pf-title" ref={(el) => (state.title = el)} />
+        <p class="pf__desc" ref={(el) => (state.desc = el)} />
+      </header>
+      <div class="pf__body">
+        {Object.entries(FORMS).map(([kind, config]) => (
+          <div class="pf__group" ref={(el) => (state.groups[kind] = el)} hidden>
+            {config.fields.map((field) => (
+              <label class="pf__field">
+                <span class="pf__label">{field.label}</span>
+                {fieldNode(kind, field)}
+              </label>
+            ))}
+          </div>
+        ))}
+        <p class="pf__error" ref={(el) => (state.error = el)} role="alert" />
+      </div>
+      <footer class="pf__foot">
+        <span class="pf__hint">填入后仍可修改，再发送。</span>
+        <button type="button" class="pf__cancel" onClick={close}>取消</button>
+        <button type="button" class="pf__confirm" onClick={confirm}>填入输入框</button>
+      </footer>
+    </section>
+  </div>
+)
+
+export const Styles = () => (
+  <style>{`
+.phero__eyebrow {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  color: var(--accent-active);
+  font-size: 0.6562rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.phero__eyebrow::before {
+  content: "";
+  width: 0.35rem;
+  height: 0.35rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.phero__title {
+  margin: 0.85rem 0 0.5rem !important;
+  color: var(--fg);
+  font-size: clamp(1.55rem, 2.4vw, 2.1rem) !important;
+  font-weight: 780;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+}
+.phero__title span {
+  display: block;
+  color: var(--accent-active);
+}
+.phero__desc {
+  margin: 0 0 0.6rem !important;
+  max-width: 30rem;
+  color: var(--fg-muted) !important;
+  font-size: 0.8rem !important;
+  line-height: 1.7;
+}
+.pgroups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: start;
+  margin-top: 0.25rem;
+}
+@media (max-width: 720px) {
+  .pgroups { grid-template-columns: 1fr; }
+}
+.app--workbench .pgroups { grid-template-columns: 1fr; }
+.pgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.pgroup__label {
+  color: var(--fg-faint);
+  font-size: 0.6562rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.paction {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.62rem 0.7rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--tone-white) 52%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 72%, transparent), 0 0 0 1px color-mix(in srgb, var(--tone-brown) 7%, transparent);
+  color: var(--fg);
+  text-align: left;
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+.paction:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--tone-white) 80%, transparent);
+}
+.paction__icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 0.55rem;
+  background: color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  color: var(--accent-active);
+}
+.paction__icon svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.paction__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+.paction__body strong {
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+.paction__body span {
+  color: var(--fg-muted);
+  font-size: 0.695rem;
+  line-height: 1.45;
+}
+.paction__arrow {
+  flex: none;
+  color: var(--fg-faint);
+  font-size: 0.9rem;
+}
+.pf {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+}
+.pf[hidden] { display: none; }
+.pf__mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(24, 22, 18, 0.42);
+  -webkit-backdrop-filter: blur(0.35rem);
+  backdrop-filter: blur(0.35rem);
+}
+.pf__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(29rem, calc(100vw - 2rem));
+  max-height: min(88vh, 40rem);
+  overflow: hidden;
+  border-radius: 1.15rem;
+  background: var(--tone-surface);
+  color: var(--fg);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 65%, transparent), 0 0 0 1px color-mix(in srgb, var(--tone-ink) 10%, transparent), 0 2rem 4.5rem rgba(0, 0, 0, 0.26);
+}
+.pf__head {
+  position: relative;
+  flex: none;
+  padding: 1.35rem 1.5rem 1.1rem;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone-accent) 13%, transparent) 0%, transparent 100%);
+}
+.pf__close {
+  position: absolute;
+  top: 0.8rem;
+  right: 0.85rem;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 999px;
+  color: var(--fg-faint);
+  font-size: 1rem;
+}
+.pf__close:hover { background: color-mix(in srgb, var(--tone-brown) 8%, transparent); color: var(--fg); }
+.pf__eyebrow {
+  display: block;
+  color: var(--accent-active);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.pf__title {
+  margin: 0.42rem 0 0.28rem;
+  font-size: 1.2rem;
+  font-weight: 750;
+}
+.pf__desc {
+  margin: 0;
+  padding-right: 1.75rem;
+  color: var(--fg-muted);
+  font-size: 0.73rem;
+  line-height: 1.55;
+}
+.pf__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.95rem 1.5rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.pf__group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.pf__group[hidden] { display: none; }
+.pf__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  min-width: 0;
+}
+.pf__label {
+  color: var(--fg-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.pf__control {
+  width: 100%;
+  box-sizing: border-box;
+  height: 2.35rem;
+  padding: 0 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--tone-accent) 24%, transparent);
+  border-radius: 0.6rem;
+  outline: none;
+  background: color-mix(in srgb, var(--tone-white) 68%, transparent);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.78rem;
+}
+.pf__control--area {
+  height: auto;
+  min-height: 5rem;
+  padding: 0.55rem 0.7rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+.pf__control:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 12%, transparent);
+}
+.pf__error {
+  min-height: 1rem;
+  margin: 0;
+  color: var(--tone-danger);
+  font-size: 0.7rem;
+}
+.pf__foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.8rem 1.5rem 1.05rem;
+  border-top: 1px solid color-mix(in srgb, var(--tone-brown) 8%, transparent);
+}
+.pf__hint {
+  flex: 1;
+  color: var(--fg-faint);
+  font-size: 0.66rem;
+}
+.pf__cancel,
+.pf__confirm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.2rem;
+  padding: 0 1rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.pf__cancel {
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
+  color: var(--fg-muted);
+}
+.pf__confirm {
+  min-width: 6rem;
+  background: linear-gradient(120deg, var(--accent), var(--accent-active));
+  color: var(--tone-white);
+}
+`}</style>
+)
+
+<span class="phero__eyebrow">橙子 AI · 游戏制作</span>
+<h1 class="phero__title">做个小游戏？<span>一句话，直接能玩。</span></h1>
+<p class="phero__desc">选一个起点，或直接在输入框描述。产出的是单文件 H5 游戏：打开就能玩，键鼠与触屏都支持。</p>
+
+<div class="pgroups">
+  {GROUPS.map((group) => (
+    <section class="pgroup">
+      <div class="pgroup__label">{group.label}</div>
+      {group.items.map((item) => (
+        <button type="button" class="paction" onClick={() => open(item.kind)}>
+          <span class="paction__icon" innerHTML={item.icon} />
+          <span class="paction__body">
+            <strong>{item.title}</strong>
+            <span>{item.desc}</span>
+          </span>
+          <span class="paction__arrow" aria-hidden="true">›</span>
+        </button>
+      ))}
+    </section>
+  ))}
+</div>
+
+<Modal />
+
+<Styles />

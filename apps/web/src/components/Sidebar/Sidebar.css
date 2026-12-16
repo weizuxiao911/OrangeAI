@@ -72,8 +72,8 @@
 /* 开始对话：主题色主操作按钮，水平居中，与下方功能区拉开距离 */
 .side-nav__new-chat {
   align-self: center;
-  width: auto;
-  min-width: 8.75rem;
+  width: 75%;
+  min-width: 0;
   justify-content: center;
   margin: 0.25rem 0 1rem;
   padding: 0 1.125rem;

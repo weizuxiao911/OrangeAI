@@ -8,19 +8,26 @@
  *   /video*    -> video.mdx
  *   /coding*   -> coding.mdx
  */
-export type PresetKey = "session" | "task" | "video" | "coding"
+export type PresetKey = "session" | "task" | "video" | "coding" | "game" | "testing" | "agents" | "testing"
 
 const FILES: Readonly<Record<PresetKey, string>> = {
   session: "session.mdx",
   task: "task.mdx",
   video: "video.mdx",
   coding: "coding.mdx",
+  game: "game.mdx",
+  testing: "testing.mdx",
+  agents: "agents.mdx",
 }
 
 export const presetKeyForPath = (pathname: string): PresetKey => {
   if (pathname.startsWith("/task")) return "task"
   if (pathname.startsWith("/video")) return "video"
   if (pathname.startsWith("/coding")) return "coding"
+  if (pathname.startsWith("/game")) return "game"
+  if (pathname.startsWith("/testing")) return "testing"
+  if (/^\/(agents|skills|plugins|mcps)/.test(pathname)) return "agents"
+  if (pathname.startsWith("/testing")) return "testing"
   return "session"
 }
 

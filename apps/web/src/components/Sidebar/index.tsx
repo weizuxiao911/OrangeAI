@@ -50,7 +50,7 @@ export interface RecentWorkProject {
   readonly updated: number
 }
 
-export type SidebarScene = "session" | "task" | "video" | "coding" | "app"
+export type SidebarScene = "session" | "task" | "video" | "coding" | "game" | "testing" | "app"
 
 interface SidebarProps {
   readonly scene: SidebarScene
@@ -68,6 +68,10 @@ interface SidebarProps {
   readonly onOpenVideo?: () => void
   /** 编程开发是独立路由页（/coding），不走 panel 状态。 */
   readonly onOpenCoding?: () => void
+  /** 游戏制作是独立路由页（/game），不走 panel 状态。 */
+  readonly onOpenGame?: () => void
+  /** 开发测试是独立路由页（/testing），不走 panel 状态。 */
+  readonly onOpenTesting?: () => void
   readonly onSelectPanel: (panel: Exclude<SidebarPanel, "chat">) => void
   readonly onCreateProject: () => void
   readonly onSelectProject: (project: SidebarProject) => void
@@ -139,6 +143,20 @@ const VideoIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <rect x="2.6" y="6" width="13.2" height="12" rx="3" />
     <path d="M15.8 11.2l4.1-2.5a.9.9 0 0 1 1.4.8v4.9a.9.9 0 0 1-1.4.8l-4.1-2.5z" />
+  </svg>
+)
+
+const GameIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7 7.5h10a4.5 4.5 0 0 1 4.4 5.4l-.7 3.4a2.6 2.6 0 0 1-4.5 1.2l-1.2-1.4h-6l-1.2 1.4a2.6 2.6 0 0 1-4.5-1.2l-.7-3.4A4.5 4.5 0 0 1 7 7.5Z" />
+    <path d="M8.5 11v3M7 12.5h3M15.2 11.6h.1M17 13.4h.1" />
+  </svg>
+)
+
+const TestingIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M9 3.5h6M12 3.5v5.2l5.3 8.6a3 3 0 0 1-2.6 4.5H9.3a3 3 0 0 1-2.6-4.5L12 8.7" />
+    <path d="M7.6 15.5h8.8" />
   </svg>
 )
 
@@ -703,6 +721,28 @@ export const Sidebar = (props: SidebarProps) => {
             >
               <VideoIcon />
               <span>视频创作</span>
+            </button>
+          </Show>
+          <Show when={props.onOpenGame}>
+            <button
+              type="button"
+              class="side-nav__item"
+              classList={{ "is-active": sceneActive("game") }}
+              onClick={() => props.onOpenGame?.()}
+            >
+              <GameIcon />
+              <span>游戏制作</span>
+            </button>
+          </Show>
+          <Show when={props.onOpenTesting}>
+            <button
+              type="button"
+              class="side-nav__item"
+              classList={{ "is-active": sceneActive("testing") }}
+              onClick={() => props.onOpenTesting?.()}
+            >
+              <TestingIcon />
+              <span>开发测试</span>
             </button>
           </Show>
         </div>
