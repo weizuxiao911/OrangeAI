@@ -233,9 +233,15 @@ export const Workbench = (props: WorkbenchProps) => {
     // 目录变化只重置内部视图。URL 由调用方（会话切换、面包屑、agent 指令）显式写入，
     // 这里不再反向写回，避免刷新时把 ?path= 改写成根目录；
     // URL 有 ?path= 时按它定位，不被根目录重载覆盖。
+    // 仅当 URL 定位落在新工作目录内时才按它还原；否则可能是同一批更新里的旧
+    // ?path=（例如从对话打开文件同时切换根目录），交给 routePath / fileRequest 处理。
+    const target = props.routePath
+    const dir = directory.replace(/\/+$/, "")
+    const targetInside =
+      target !== undefined && (target === dir || target.startsWith(`${dir}/`))
     setNavigateRequest(
-      props.routePath
-        ? { path: "", nonce: Date.now(), absolute: props.routePath }
+      targetInside
+        ? { path: "", nonce: Date.now(), absolute: target }
         : { path: "", nonce: Date.now() },
     )
   })

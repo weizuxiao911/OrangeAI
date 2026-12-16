@@ -627,6 +627,7 @@ const PartView = (props: {
   readonly part: Accessor<AssistantPart>
   readonly streaming: Accessor<boolean>
   readonly cursor: Accessor<boolean>
+  readonly base?: string | undefined
   readonly onOpenImage?: ((src: string, name: string) => void) | undefined
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
 }) => {
@@ -650,6 +651,7 @@ const PartView = (props: {
           text={text() ?? ""}
           streaming={props.streaming()}
           cursor={props.cursor()}
+          baseDirectory={props.base}
           onOpenImage={props.onOpenImage}
           onOpenFile={props.onOpenFile}
         />
@@ -673,6 +675,7 @@ const PartView = (props: {
 
 const Assistant = (props: {
   readonly messages: readonly SessionMessageAssistant[]
+  readonly base?: string | undefined
   readonly onQuote?: ((text: string) => void) | undefined
   readonly onOpenImage?: ((src: string, name: string) => void) | undefined
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
@@ -761,6 +764,7 @@ const Assistant = (props: {
                         part={value}
                         streaming={streaming}
                         cursor={cursor}
+                        base={props.base}
                         onOpenImage={props.onOpenImage}
                         onOpenFile={props.onOpenFile}
                       />
@@ -1398,6 +1402,7 @@ export const Chat = (props: ChatProps) => {
                   {(value) => (
                     <Assistant
                       messages={value().messages}
+                      base={props.base}
                       onQuote={props.onQuote}
                       onOpenImage={props.onOpenImage}
                       onOpenFile={props.onOpenFile}

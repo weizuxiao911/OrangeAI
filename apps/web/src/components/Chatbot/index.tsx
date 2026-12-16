@@ -1030,12 +1030,27 @@ export const Chatbot = (props: ChatbotProps) => {
     },
     openFile: (path, directory) => {
       // 只打开右侧工作区并预览文件；左侧保持 chatbot。
-      // 绝对路径（directory 或 path）直接以其所在目录为工作区根；否则用当前会话/项目目录。
-      const workDir = directory?.startsWith("/")
+      // 目标在当前会话/项目目录内时沿用该根（文件树保留完整相对路径）；
+      // 根外才切到目标所在目录，显式传入的 directory 优先。
+      const base = workspaceDirectory()
+      const explicitDir = directory?.startsWith("/")
         ? resolveWorkspacePath("/", directory)
-        : path.startsWith("/")
-          ? resolveWorkspacePath("/", path.slice(0, path.lastIndexOf("/")))
-          : workspaceDirectory()
+        : undefined
+      const targetBase = explicitDir ?? base
+      const absoluteFile = path.startsWith("/")
+        ? resolveWorkspacePath("/", path)
+        : targetBase
+          ? resolveWorkspacePath(targetBase, path)
+          : path
+      const insideBase =
+        base !== undefined &&
+        (absoluteFile === base || absoluteFile.startsWith(`${base.replace(/\/+$/, "")}/`))
+      const workDir = explicitDir
+        ?? (absoluteFile.startsWith("/")
+          ? insideBase
+            ? base
+            : resolveWorkspacePath("/", absoluteFile.slice(0, Math.max(1, absoluteFile.lastIndexOf("/"))))
+          : base)
       if (workDir) {
         setApiDirectory(workDir)
         const project = projects().find((item) => item.canonical === workDir)
@@ -1043,11 +1058,10 @@ export const Chatbot = (props: ChatbotProps) => {
       }
       setWorkbenchDirectory(workDir)
       showWorkbench()
-      const absoluteFile = path.startsWith("/") ? path : workDir ? `${workDir}/${path}` : path
       if (absoluteFile.startsWith("/")) {
         writeWorkbenchState({ open: true, path: absoluteFile })
       }
-      setFileRequest({ path, nonce: Date.now() })
+      setFileRequest({ path: absoluteFile, nonce: Date.now() })
     },
     openSession: (sessionID) => {
       setActivePanel("chat")

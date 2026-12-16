@@ -2048,7 +2048,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                   <header class="file-workbench__preview-head">
                     <div class="file-workbench__preview-title" title={file().path}>
                       <strong>{baseName(file().path)}</strong>
-                      <span>{file().path}</span>
+                      <Show when={file().path !== baseName(file().path)}>
+                        <span>{file().path}</span>
+                      </Show>
                     </div>
                     <div class="file-workbench__actions">
                       <Show when={kind() === "docx"}>

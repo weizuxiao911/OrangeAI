@@ -67,6 +67,13 @@ const splitPoint = (text: string): number => {
   return best
 }
 
+// 绝对路径（/… 或 C:\…）与相对路径（docs/…、./…、../…）都作为完整 token 匹配；
+// 起始边界避免把 `docs/a.md` 中的 `/a.md` 误当成绝对路径。
+const PATH_TOKEN = new RegExp(
+  `(?<![\\w./\\\\:-])(?:(?:[A-Za-z]:[\\\\/]|/)?(?:[^\\s，。；：、（）"'<>|\`\\[\\]【】]+[\\\\/])+[^\\s，。；：、（）"'<>|\`\\[\\]【】]+\\.(?:md|markdown|txt|json|ya?ml|tsx?|jsx?|py|go|rs|java|sh|css|scss|html?|xml|csv|tsv|pdf|docx?|pptx?|xlsx?|png|jpe?g|gif|svg|webp|mp[34]|wav|zip))(?![A-Za-z0-9_])`,
+  "gi",
+)
+
 const pushText = (nodes: JSX.Element[], text: string, ctx?: LinkContext): void => {
   const parts = text.split(CURSOR)
   parts.forEach((part, index) => {
@@ -76,15 +83,23 @@ const pushText = (nodes: JSX.Element[], text: string, ctx?: LinkContext): void =
       lines.forEach((line, lineIndex) => {
         if (lineIndex > 0) nodes.push(<br />)
         if (line.length === 0) return
-        const PATH_TOKEN = /(\/[^\s，。；：、（）"'<>|]+\.(?:md|markdown|txt|json|ya?ml|tsx?|jsx?|py|go|rs|java|sh|css|scss|html?|xml|csv|tsv|pdf|docx?|pptx?|xlsx?|png|jpe?g|gif|svg|webp|mp[34]|wav|zip)\b)|([A-Za-z]:[\\/][^\s，。；：、（）"'<>|]+\.(?:md|markdown|txt|json|tsx?|jsx?|py|pdf|docx?|pptx?|xlsx?|png|jpe?g))=?/gi
         let last = 0
         PATH_TOKEN.lastIndex = 0
         for (const match of line.matchAll(PATH_TOKEN)) {
           const at = match.index ?? 0
           if (at > last) nodes.push(line.slice(last, at))
-          const path = match[1] ?? match[2] ?? ""
-          nodes.push(<FileChip path={path} label={path} onOpenFile={ctx?.onOpenFile} />)
-          last = at + match[0].length
+          const raw = match[0]
+          last = at + raw.length
+          // 裸域名/URL 片段不当文件路径（如 example.com/a.md）。
+          if (/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+[\\/]/.test(raw)) {
+            nodes.push(raw)
+            continue
+          }
+          const path =
+            raw.startsWith("/") || /^[A-Za-z]:[\\/]/.test(raw)
+              ? raw
+              : resolveLocalPath(ctx?.base, raw) ?? raw
+          nodes.push(<FileChip path={path} label={raw} onOpenFile={ctx?.onOpenFile} />)
         }
         if (last < line.length) nodes.push(line.slice(last))
       })
