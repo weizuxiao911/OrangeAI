@@ -126,6 +126,51 @@ export interface RefreshResult {
   error?: string
 }
 
+/** 浏览器窗口快照：地址、尺寸、可见性等运行时信息。 */
+export interface SessionWindowInfo {
+  readonly tabID: string
+  readonly sessionID?: string
+  readonly url: string
+  readonly origin: string
+  readonly pathname: string
+  readonly search: string
+  readonly title: string
+  readonly width: number
+  readonly height: number
+  readonly devicePixelRatio: number
+  readonly visibility: string
+  readonly focused: boolean
+  readonly language: string
+  readonly timezone: string
+  readonly userAgent: string
+  readonly workbenchOpen: boolean
+  readonly project?: string
+}
+
+/** 当前站点可读的 Cookie（HttpOnly 的由浏览器隐藏）。 */
+export interface SessionCookie {
+  readonly name: string
+  readonly value: string
+}
+
+export interface SessionSnapshot {
+  readonly ok: boolean
+  readonly window?: SessionWindowInfo
+  readonly cookies?: readonly SessionCookie[]
+  readonly cookieNote?: string
+  readonly error?: string
+}
+
+/** 内置浏览器当前页面的可读内容。 */
+export interface PageContent {
+  readonly ok: boolean
+  readonly url?: string
+  readonly title?: string
+  readonly text?: string
+  readonly html?: string
+  readonly error?: string
+}
+
 export interface UIActions {
   /** Commands must belong to the session currently shown in the window. */
   readonly isCurrentSession: (sessionID: string | undefined) => boolean
@@ -137,6 +182,12 @@ export interface UIActions {
   readonly renameProject: (args: RenameProjectArgs) => Promise<RenameProjectResult>
   readonly refresh: (target: RefreshTarget) => Promise<RefreshResult>
   readonly refreshWorkspace: () => void
+  /** 读取当前浏览器窗口信息与可读 Cookie。 */
+  readonly getSession: () => Promise<SessionSnapshot>
+  /** 在内置浏览器里打开地址。 */
+  readonly openURL: (url: string) => void
+  /** 读取内置浏览器当前页面的内容。 */
+  readonly readPage: () => Promise<PageContent>
 }
 
 interface CommandEvent {
@@ -165,7 +216,7 @@ const parseCommand = (data: unknown): CommandEvent | undefined => {
 /** Report the result of a UI command back to the agent via the official RPC. */
 export const reportResult = async (
   event: CommandEvent,
-  kind: "project" | "refresh",
+  kind: "project" | "refresh" | "session" | "page",
   data: Record<string, unknown>,
 ): Promise<void> => {
   await fetch("/api/rpc/ui-commands/report", {
@@ -272,6 +323,34 @@ export const handleAgentEvent = (event: { type: string; data?: Record<string, un
     }
     case "refresh_workspace": {
       actions.refreshWorkspace()
+      break
+    }
+    case "open_url": {
+      if (typeof args.url === "string") actions.openURL(args.url)
+      break
+    }
+    case "read_page": {
+      actions
+        .readPage()
+        .then((result) => reportResult(command, "page", { ...result }))
+        .catch((error) =>
+          reportResult(command, "page", {
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        )
+      break
+    }
+    case "get_session": {
+      actions
+        .getSession()
+        .then((result) => reportResult(command, "session", { ...result }))
+        .catch((error) =>
+          reportResult(command, "session", {
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        )
       break
     }
     default:

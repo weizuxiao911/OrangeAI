@@ -2,6 +2,7 @@ import { For, Match, Show, Switch, createEffect, createSignal, onCleanup, onMoun
 import { TaskCenter } from "../TaskCenter"
 import { VideoStudio } from "../VideoStudio"
 import { ConfigPanel, type ConfigPanelAgent, type ConfigPanelSkill } from "../ConfigCenter/ConfigPanel"
+import { BrowserPanel } from "./BrowserPanel"
 import { FileWorkbench, type FileRequest } from "./FileWorkbench"
 import { TerminalDock } from "./TerminalDock"
 import type { AutomationInfo } from "../../services/automation"
@@ -40,6 +41,10 @@ export interface WorkbenchProps {
   readonly fileRequest?: FileRequest | undefined
   /** 外部（agent 指令）触发的工作区刷新；任一变化都重新加载文件树。 */
   readonly externalRefresh?: number | undefined
+  /** ?browser=：内置浏览器要打开的地址；undefined 表示浏览器关闭。 */
+  readonly browser?: string | undefined
+  readonly onBrowserNavigate: (url: string) => void
+  readonly onBrowserClose: () => void
 }
 
 interface NavigateRequest {
@@ -370,6 +375,28 @@ export const Workbench = (props: WorkbenchProps) => {
             </Show>
           </button>
         </Show>
+        <Show when={props.mode === "default"}>
+          <button
+            type="button"
+            class="workbench-panel__git"
+            classList={{ "is-active": props.browser !== undefined }}
+            aria-pressed={props.browser !== undefined}
+            aria-label={props.browser !== undefined ? "关闭浏览器" : "打开浏览器"}
+            title={props.browser !== undefined ? "关闭浏览器，回到文件" : "打开内置浏览器"}
+            onClick={() => {
+              if (props.browser !== undefined) {
+                props.onBrowserClose()
+                return
+              }
+              props.onBrowserNavigate("")
+            }}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.2-3.6-8.5S9.6 5.8 12 3.5Z" />
+            </svg>
+          </button>
+        </Show>
         <button
           type="button"
           class="workbench-panel__refresh"
@@ -436,6 +463,9 @@ export const Workbench = (props: WorkbenchProps) => {
             />
           </Match>
           <Match when={props.mode === "default"}>
+            <Show
+              when={props.browser !== undefined}
+              fallback={
             <FileWorkbench
               directory={props.directory}
               filter={searchQuery()}
@@ -455,6 +485,14 @@ export const Workbench = (props: WorkbenchProps) => {
               changesMode={changesMode()}
               onChangesCount={setChangeCount}
             />
+              }
+            >
+              <BrowserPanel
+                url={props.browser ?? ""}
+                onNavigate={props.onBrowserNavigate}
+                onClose={props.onBrowserClose}
+              />
+            </Show>
           </Match>
         </Switch>
       </div>

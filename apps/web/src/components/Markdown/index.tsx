@@ -26,6 +26,8 @@ interface MarkdownProps {
   readonly baseDirectory?: string | undefined
   /** Open a local file referenced by a link (absolute path). */
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+  /** 外链点击：交给宿主在工作区内置浏览器打开（不传则新标签打开）。 */
+  readonly onOpenURL?: ((url: string) => void) | undefined
   /** Open an image in a lightbox (thumb click). */
   readonly onOpenImage?: ((src: string, name: string) => void) | undefined
   /** Treat single newlines as spaces (CommonMark / GitHub). Default true for chat. */
@@ -116,6 +118,7 @@ const INLINE =
 interface LinkContext {
   readonly base?: string | undefined
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+  readonly onOpenURL?: ((url: string) => void) | undefined
   readonly onOpenImage?: ((src: string, name: string) => void) | undefined
 }
 
@@ -332,7 +335,19 @@ const linkNode = (label: string, rawTarget: string, ctx?: LinkContext): JSX.Elem
   const target = stripTitle(rawTarget)
   if (target.length === 0) return null
   if (/^https?:\/\//i.test(target)) {
-    return (
+    const open = ctx?.onOpenURL
+    return open ? (
+      <button
+        type="button"
+        class="md-link-card"
+        title={`在工作区打开 ${target}`}
+        onClick={() => open(target)}
+      >
+        <span class="md-link-card__icon" aria-hidden="true">↗</span>
+        <span class="md-link-card__label">{label}</span>
+        <span class="md-link-card__host">{tryHost(target)}</span>
+      </button>
+    ) : (
       <a class="md-link-card" href={target} target="_blank" rel="noreferrer" title={target}>
         <span class="md-link-card__icon" aria-hidden="true">↗</span>
         <span class="md-link-card__label">{label}</span>
@@ -852,6 +867,7 @@ export const Markdown = (props: MarkdownProps) => {
       prefixNodes = blocks(head, props.renderers, false, {
         ...(props.baseDirectory ? { base: props.baseDirectory } : {}),
         ...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {}),
+        ...(props.onOpenURL ? { onOpenURL: props.onOpenURL } : {}),
         ...(props.onOpenImage ? { onOpenImage: props.onOpenImage } : {}),
       }, props.softBreaks !== false)
     }
@@ -864,6 +880,7 @@ export const Markdown = (props: MarkdownProps) => {
         {
           ...(props.baseDirectory ? { base: props.baseDirectory } : {}),
           ...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {}),
+        ...(props.onOpenURL ? { onOpenURL: props.onOpenURL } : {}),
           ...(props.onOpenImage ? { onOpenImage: props.onOpenImage } : {}),
         },
         props.softBreaks !== false,

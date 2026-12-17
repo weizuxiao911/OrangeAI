@@ -25,6 +25,8 @@ export interface RouteState {
   readonly work: boolean
   /** ?path= 指定的目录或文件绝对路径。 */
   readonly path?: string
+  /** ?browser= 指定工作区浏览器要打开的地址（与 ?path= 互斥，浏览器优先）。 */
+  readonly browser?: string
 }
 
 /** 一次解析出 scene + sessionID + work + path，供各场景统一使用。 */
@@ -35,12 +37,15 @@ export const routeStateFromURL = (): RouteState | undefined => {
   const scene = match[1] as Scene
   const sessionID = match[2]
   const work = pathname.replace(/\/+$/, "").endsWith("/work")
-  const path = new URLSearchParams(window.location.search).get("path") ?? undefined
+  const query = new URLSearchParams(window.location.search)
+  const path = query.get("path") ?? undefined
+  const browser = query.has("browser") ? (query.get("browser") ?? "") : undefined
   return {
     scene,
     ...(sessionID ? { sessionID } : {}),
     work,
     ...(path ? { path } : {}),
+    ...(browser !== undefined ? { browser } : {}),
   }
 }
 
@@ -48,6 +53,8 @@ export const routeStateFromURL = (): RouteState | undefined => {
 export interface WorkbenchLocation {
   readonly open: boolean
   readonly path?: string
+  /** ?browser=：工作区浏览器要打开的地址。 */
+  readonly browser?: string
   /** ?nav=1：工作区打开时左侧栏保持展开（三栏布局）。 */
   readonly nav: boolean
 }
@@ -60,7 +67,12 @@ const navFromLocation = (): boolean =>
 export const workbenchLocationFromURL = (): WorkbenchLocation => {
   const state = routeStateFromURL()
   if (!state?.work) return { open: false, nav: false }
-  return { open: true, nav: navFromLocation(), ...(state.path ? { path: state.path } : {}) }
+  return {
+    open: true,
+    nav: navFromLocation(),
+    ...(state.path ? { path: state.path } : {}),
+    ...(state.browser !== undefined ? { browser: state.browser } : {}),
+  }
 }
 
 export const workbenchFromLocation = (): boolean => workbenchLocationFromURL().open
@@ -69,6 +81,8 @@ export const workbenchFromLocation = (): boolean => workbenchLocationFromURL().o
 export const writeWorkbenchState = (state: {
   readonly open?: boolean
   readonly path?: string | undefined
+  /** ?browser=：传地址写入（空字符串 = 浏览器默认页），传 null 清除，省略则沿用当前 URL。 */
+  readonly browser?: string | null | undefined
   /** 三栏标记；未指定时沿用当前 URL（关闭工作区时一律清除）。 */
   readonly nav?: boolean
 }): void => {
@@ -76,22 +90,24 @@ export const writeWorkbenchState = (state: {
   if (!current) return
   const work = state.open === false ? false : state.open === true ? true : current.work
   const path = state.path === undefined ? current.path : state.path
+  const browser =
+    state.browser === undefined ? current.browser : state.browser === null ? undefined : state.browser
   const nav = state.nav ?? (work ? navFromLocation() : false)
-  writeRoute(current.scene, current.sessionID, work, path, work && nav, "replace")
+  writeRoute(current.scene, current.sessionID, work, path, browser, work && nav, "replace")
 }
 
 /** 打开/关闭工作区（保留当前 ?path=；打开时左侧栏默认收起，故不带 ?nav=1）。 */
 export const writeWorkbenchHash = (open: boolean): void => {
   const current = routeStateFromURL()
   if (!current) return
-  writeRoute(current.scene, current.sessionID, open, current.path, false, "replace")
+  writeRoute(current.scene, current.sessionID, open, current.path, current.browser, false, "replace")
 }
 
 /** 设置 ?path=（对话面板的上下文定位，不改变工作区开合）。 */
 export const writePathQuery = (path: string | undefined, mode: "push" | "replace" = "replace"): void => {
   const current = routeStateFromURL()
   if (!current) return
-  writeRoute(current.scene, current.sessionID, current.work, path, current.work && navFromLocation(), mode)
+  writeRoute(current.scene, current.sessionID, current.work, path, current.browser, current.work && navFromLocation(), mode)
 }
 
 /** 读取 ?path=。 */
@@ -106,6 +122,7 @@ const writeRoute = (
   sessionID: string | undefined,
   work: boolean,
   path: string | undefined,
+  browser: string | undefined,
   nav: boolean,
   mode: "push" | "replace",
 ): void => {
@@ -115,6 +132,7 @@ const writeRoute = (
   const pathname = segments.join("")
   const query = new URLSearchParams()
   if (path) query.set("path", path)
+  if (browser !== undefined) query.set("browser", browser)
   if (work && nav) query.set("nav", "1")
   const search = query.toString()
   const target = `${pathname}${search ? `?${search}` : ""}`
@@ -135,7 +153,15 @@ const writeSceneRoute = (
 ): void => {
   const current = routeStateFromURL()
   const work = keepWork ? (current?.work ?? false) : false
-  writeRoute(scene, sessionID, work, keepWork ? current?.path : undefined, work && navFromLocation(), mode)
+  writeRoute(
+    scene,
+    sessionID,
+    work,
+    keepWork ? current?.path : undefined,
+    keepWork ? current?.browser : undefined,
+    work && navFromLocation(),
+    mode,
+  )
 }
 
 /** App center section encoded in the URL; `/agents` is the default. */

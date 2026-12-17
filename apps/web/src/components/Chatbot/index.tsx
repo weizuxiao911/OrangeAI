@@ -90,7 +90,7 @@ import {
   writeWorkbenchHash,
   writeWorkbenchState,
 } from "../../services/route"
-import { handleAgentEvent, markTabActive, recordCommandOrigin, reportInteraction, tabHeartbeat, type CreateProjectArgs, type CreateProjectResult, type RefreshResult, type RefreshTarget, type UIActions } from "../../services/agentBridge"
+import { handleAgentEvent, markTabActive, recordCommandOrigin, reportInteraction, tabHeartbeat, tabID, type CreateProjectArgs, type CreateProjectResult, type PageContent, type RefreshResult, type RefreshTarget, type SessionSnapshot, type UIActions } from "../../services/agentBridge"
 import type { FileRequest } from "../Workbench/FileWorkbench"
 import "./Chatbot.css"
 
@@ -795,6 +795,11 @@ export const Chatbot = (props: ChatbotProps) => {
     const value = pathQueryFromLocation()
     return value && isAbsolutePath(value) ? value : undefined
   }
+  /** ?browser=：内置浏览器地址；undefined 表示浏览器关闭。 */
+  const browserURL = (): string | undefined => {
+    routeTick()
+    return workbenchLocationFromURL().browser
+  }
   createEffect(() => {
     const target = routePath()
     const base = workspaceDirectory()
@@ -991,6 +996,13 @@ export const Chatbot = (props: ChatbotProps) => {
     startFreshChat({ panel: "chat", agent, writeURL: () => writeTestingURL(undefined, "replace") })
   }
 
+  /** 在工作区内置浏览器里打开地址（聊天外链等入口）。 */
+  const openBrowser = (url: string): void => {
+    if (!/^https?:\/\//i.test(url)) return
+    showWorkbench()
+    writeWorkbenchState({ open: true, browser: url })
+  }
+
   const showWorkbench = (): void => {
     if (workbenchOpen()) return
     sidebarBeforeWorkbench = sidebarOpen()
@@ -1156,6 +1168,86 @@ export const Chatbot = (props: ChatbotProps) => {
     },
     refresh: (target) => refreshForAgent(target),
     refreshWorkspace: () => setWorkspaceRefreshNonce((value) => value + 1),
+    // 当前窗口的运行时信息 + 当前站点可读的 Cookie（HttpOnly 的浏览器不暴露给 JS）。
+    openURL: (url) => openBrowser(url),
+    // 读取内置浏览器当前页面的内容：同源页面可读，跨域页面受浏览器同源策略限制。
+    // 刚打开地址时页面可能还没加载完，短暂等待正文出现再返回。
+    readPage: async (): Promise<PageContent> => {
+      const wait = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms))
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const frame = document.querySelector<HTMLIFrameElement>(".browser-panel__frame")
+        if (!frame) return { ok: false, error: "内置浏览器没有打开页面" }
+        const url = frame.src
+        try {
+          const doc = frame.contentDocument
+          if (!doc) {
+            return {
+              ok: false,
+              url,
+              error: "该页面跨域，浏览器不允许读取其内容；可在系统浏览器打开，或让我用网页抓取工具读取",
+            }
+          }
+          const text = doc.body?.innerText ?? ""
+          if (doc.readyState === "complete" && text.trim().length > 0) {
+            return {
+              ok: true,
+              url,
+              title: doc.title,
+              text,
+              html: doc.documentElement?.outerHTML ?? "",
+            }
+          }
+        } catch (error) {
+          return { ok: false, url, error: error instanceof Error ? error.message : "读取页面失败" }
+        }
+        await wait(250)
+      }
+      return { ok: false, error: "页面仍在加载，请稍后再试" }
+    },
+    getSession: (): Promise<SessionSnapshot> => {
+      const decode = (value: string): string => {
+        try {
+          return decodeURIComponent(value)
+        } catch {
+          return value
+        }
+      }
+      const cookies = document.cookie
+        .split(";")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0)
+        .map((item) => {
+          const index = item.indexOf("=")
+          return index < 0
+            ? { name: item, value: "" }
+            : { name: item.slice(0, index), value: decode(item.slice(index + 1)) }
+        })
+      const current = session()
+      return Promise.resolve({
+        ok: true,
+        window: {
+          tabID: tabID(),
+          ...(current ? { sessionID: current.id } : {}),
+          url: window.location.href,
+          origin: window.location.origin,
+          pathname: window.location.pathname,
+          search: window.location.search,
+          title: document.title,
+          width: window.innerWidth,
+          height: window.innerHeight,
+          devicePixelRatio: window.devicePixelRatio,
+          visibility: document.visibilityState,
+          focused: document.hasFocus(),
+          language: navigator.language,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          userAgent: navigator.userAgent,
+          workbenchOpen: workbenchOpen(),
+          ...(selectedProject()?.label ? { project: selectedProject()!.label } : {}),
+        },
+        cookies,
+        cookieNote: "只能读取当前站点非 HttpOnly 的 Cookie；HttpOnly 的由浏览器隐藏，需服务端提供。",
+      })
+    },
   }
   // 空态 MDX 按当前页面从 public/presets 读取；dashboard / tasks / video / coding 共用面板布局。
   const currentPresetKey = (): PresetKey =>
@@ -5304,6 +5396,7 @@ export const Chatbot = (props: ChatbotProps) => {
               onBackground={backgroundCurrent}
               onOpenImage={(src, name) => openImagePreview(src, name)}
               onOpenFile={(path) => uiActions.openFile(path, undefined)}
+              onOpenURL={(url) => openBrowser(url)}
               hasBlockingTool={hasBlockingTool()}
               empty={
                 messages().length === 0 && presetMdx() ? (
@@ -5865,6 +5958,9 @@ export const Chatbot = (props: ChatbotProps) => {
             onSendToChat={sendFileToChat}
             fileRequest={fileRequest()}
             externalRefresh={workspaceRefreshNonce()}
+            browser={browserURL()}
+            onBrowserNavigate={(url) => writeWorkbenchState({ open: true, browser: url })}
+            onBrowserClose={() => writeWorkbenchState({ browser: null })}
           />
         </>
       </Show>

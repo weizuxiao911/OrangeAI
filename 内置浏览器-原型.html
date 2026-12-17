@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-runtime="prototype-design@1" class="[color-scheme:dark]">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype</title>
+<script src="https://cdn.tailwindcss.com?plugins=typography"></script>
+<script>
+  tailwind.config = { theme: { extend: { colors: {
+    bg: '#09090b', card: '#101013', pop: '#17171b', acc: '#1c1c21', line: 'rgba(255,255,255,.08)',
+    fg: '#fafafa', mute: '#a1a1aa', brand: { DEFAULT: '#38e062', fg: '#09090b', soft: 'rgba(56,224,98,.12)' },
+  }, letterSpacing: { tight: '-0.03em' } } } };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/motion@11/dist/motion.js"></script>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({ startOnLoad: false, theme: 'base', themeVariables: {
+    darkMode: true, background: '#09090b', fontSize: '13px', primaryColor: '#17171b', primaryTextColor: '#fafafa',
+    primaryBorderColor: '#3f3f46', secondaryColor: '#1c1c21', tertiaryColor: '#101013', lineColor: '#71717a', edgeLabelBackground: '#1c1c21',
+  } });
+  window.mermaid = mermaid;
+  dispatchEvent(new Event('mermaid-ready'));
+</script>
+<style type="text/tailwindcss">
+  .btn-icon { @apply size-9 grid place-items-center rounded-xl text-mute hover:text-fg hover:bg-acc disabled:opacity-30 disabled:hover:bg-transparent transition-colors; }
+  .btn-icon svg { @apply size-[18px]; }
+  .btn { @apply flex items-center gap-1.5 h-9 px-3 rounded-xl text-[13px] text-mute ring-1 ring-line bg-card hover:text-fg hover:bg-acc whitespace-nowrap transition-colors; }
+  .btn svg { @apply size-4; }
+  .btn[aria-pressed="true"] { @apply bg-brand text-brand-fg ring-brand font-medium; }
+  .badge { @apply inline-flex items-center px-1.5 h-5 rounded-md text-[11px] leading-none bg-white/[.05] ring-1 ring-line text-mute whitespace-nowrap; }
+  .seg { @apply relative inline-flex gap-1 p-1 rounded-xl bg-card ring-1 ring-line; }
+  .seg-pill { @apply absolute left-0 rounded-lg bg-brand shadow-[0_4px_14px_-4px_rgba(56,224,98,.55)] pointer-events-none; }
+  .seg button { @apply relative z-10 flex items-center gap-1.5 h-8 px-3 rounded-lg text-[13px] text-mute hover:text-fg whitespace-nowrap transition-colors duration-200; }
+  .seg button svg { @apply size-4; }
+  .seg button[aria-pressed="true"] { @apply text-brand-fg font-medium; }
+  .navitem { @apply w-full flex items-center gap-2 h-9 px-3 rounded-xl text-[13px] text-mute hover:bg-acc hover:text-fg transition-colors; }
+  .navitem .idx { @apply font-mono text-[11px] text-zinc-600 w-5; }
+  .navitem.on { @apply bg-brand text-brand-fg font-medium shadow-[0_4px_14px_-4px_rgba(56,224,98,.5)]; }
+  .navitem.on .idx { @apply text-brand-fg/60; }
+  .navitem.on .badge { @apply bg-black/10 ring-black/10 text-brand-fg/80; }
+  .vchip { @apply flex items-center gap-2 h-8 pl-1.5 pr-1.5 rounded-xl text-[13px] text-mute ring-1 ring-line bg-card hover:text-fg hover:bg-acc whitespace-nowrap transition-colors; }
+  .vchip.on { @apply ring-brand/60 bg-brand-soft text-fg; }
+  .vchip.on .badge { @apply text-brand ring-brand/30 bg-brand/10; }
+  .md { @apply prose prose-invert prose-sm max-w-none prose-headings:text-fg prose-headings:tracking-tight prose-p:text-zinc-300 prose-li:text-zinc-300 prose-strong:text-fg prose-a:text-brand prose-a:no-underline hover:prose-a:underline prose-code:text-brand prose-code:before:content-none prose-code:after:content-none prose-code:bg-brand/10 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:font-normal prose-table:text-[13px] prose-th:text-zinc-200 prose-hr:border-line prose-td:border-line prose-tr:border-line prose-thead:border-zinc-700; }
+  .md table { @apply block overflow-x-auto; }
+  .md th, .md td { @apply min-w-[5.5em] align-top; }
+  aside.side { @apply shrink-0 overflow-hidden border-line bg-card transition-[width] duration-300 ease-out; }
+  aside.side.collapsed { @apply !w-0 !border-0; }
+  #main { --mx: 50%; --my: 38%; background-color: theme(colors.bg); background-image: radial-gradient(rgba(255,255,255,.075) 1px, transparent 1.5px); background-size: 20px 20px; }
+  #main::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+    background-image: radial-gradient(rgba(56,224,98,.55) 1.2px, transparent 1.7px); background-size: 20px 20px;
+    -webkit-mask-image: radial-gradient(260px circle at var(--mx) var(--my), #000 0%, transparent 72%); mask-image: radial-gradient(260px circle at var(--mx) var(--my), #000 0%, transparent 72%); }
+  #main > * { position: relative; z-index: 1; }
+</style>
+<style>
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.1) padding-box; border: 3px solid transparent; border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background-color: rgba(56,224,98,.55); }
+  @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.12) transparent; } }
+  /* 设备外壳：尺寸为逻辑像素 */
+  .shell { position: relative; padding: 4px; background: linear-gradient(145deg,#62666f 0%,#2b2e35 16%,#17191d 48%,#2a2d33 84%,#666a73 100%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 0 3px 1px rgba(0,0,0,.7), 0 0 0 1px rgba(0,0,0,.55), 0 60px 120px -30px rgba(0,0,0,.9), 0 30px 90px -40px rgba(56,224,98,.12); }
+  .bezel { position: relative; background: #000; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+  .screen { position: relative; overflow: hidden; isolation: isolate; background: #fff; color: #0b0b0c; }
+  .key { position: absolute; width: 4px; border-radius: 2px; background: linear-gradient(90deg,#1b1d22,#555a63 50%,#1b1d22); }
+  .key.l { left: -3px; } .key.r { right: -3px; }
+  .key.h { height: 4px; background: linear-gradient(180deg,#1b1d22,#555a63 50%,#1b1d22); }
+  .phone { border-radius: 70px; } .phone .bezel { padding: 11px; border-radius: 66px; } .phone .screen { border-radius: 55px; }
+  .pad { border-radius: 44px; } .pad .bezel { padding: 20px; border-radius: 40px; } .pad .screen { border-radius: 20px; }
+  .cam { position: absolute; top: 7px; left: 50%; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: radial-gradient(circle at 35% 35%,#3a4a72 0 1px,#0d1220 2px,#050608 70%); }
+  .view { position: absolute; left: 0; width: 100%; border: 0; display: block; background: #fff; }
+  .static-frame iframe { pointer-events: none; }
+  .sb { position: absolute; top: 0; left: 0; right: 0; height: 54px; display: flex; justify-content: space-between; z-index: 10; pointer-events: none; color: #0b0b0c; font-family: -apple-system,"PingFang SC",sans-serif; }
+  .sb > span { width: 133.5px; display: flex; align-items: center; justify-content: center; gap: 6px; padding-top: 4px; }
+  .sb-l { font-size: 17px; font-weight: 600; padding-left: 6px; }
+  .sb .g5 { font-size: 14.5px; font-weight: 600; }
+  .sb-pad { height: 24px; padding: 0 22px; font-size: 13px; font-weight: 500; align-items: center; }
+  .sb-pad > span { width: auto; padding: 0; }
+  .island { position: absolute; top: 11px; left: 50%; width: 126px; height: 37px; margin-left: -63px; border-radius: 20px; background: #000; z-index: 12; }
+  .capsule { position: absolute; top: 60px; right: 7px; width: 87px; height: 32px; z-index: 10; display: flex; align-items: center; border-radius: 16px; background: rgba(255,255,255,.62); border: .5px solid rgba(0,0,0,.1); color: #000; }
+  .capsule > span { flex: 1; display: grid; place-items: center; }
+  .capsule i { width: .5px; height: 19px; background: rgba(0,0,0,.14); }
+  .sb-light .sb { color: #fff; } .sb-light .home { background: #fff; }
+  .sb-light .capsule { background: rgba(0,0,0,.3); border-color: rgba(255,255,255,.2); color: #fff; } .sb-light .capsule i { background: rgba(255,255,255,.25); }
+  .home { position: absolute; bottom: 8px; left: 50%; height: 5px; border-radius: 3px; background: #111; z-index: 10; transform: translateX(-50%); pointer-events: none; }
+  .browser { position: absolute; top: 0; left: 0; right: 0; height: 98px; z-index: 9; padding-top: 54px; display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; justify-items: center; background: #f7f7f8; border-bottom: .5px solid rgba(0,0,0,.12); color: #000; font-family: -apple-system,"PingFang SC",sans-serif; }
+  .browser b { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .mac { overflow: hidden; background: #fff; isolation: isolate; }
+  .titlebar { height: 52px; padding: 0 18px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; background: linear-gradient(180deg,#f8f9fb,#eceef3); border-bottom: 1px solid rgba(0,0,0,.09); color: #6b6f78; }
+  .lights { display: flex; gap: 8px; } .lights span { width: 12px; height: 12px; border-radius: 50%; }
+  .lights span:nth-child(1) { background: #ff5f57; } .lights span:nth-child(2) { background: #febc2e; } .lights span:nth-child(3) { background: #28c840; }
+  .addr { width: 560px; height: 32px; border-radius: 9px; background: rgba(0,0,0,.055); display: flex; align-items: center; justify-content: center; gap: 6px; font: 13px -apple-system,sans-serif; color: #3c4049; }
+  .mac-body { position: relative; }
+  .macbook { filter: drop-shadow(0 60px 60px rgba(0,0,0,.55)); }
+  .lid { padding: 2.5px; border-radius: 22px 22px 14px 14px; background: linear-gradient(160deg,#4a4d54 0%,#232429 14%,#121316 50%,#232429 86%,#4a4d54 100%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), 0 0 0 1px rgba(0,0,0,.6), 0 0 140px -30px rgba(56,224,98,.12); }
+  .lid-bezel { position: relative; padding: 16px 13px 18px; border-radius: 19.5px 19.5px 11.5px 11.5px; background: #050506; }
+  .lid-bezel .cam { top: 5px; }
+  .mac-screen { border-radius: 10px 10px 4px 4px; }
+</style>
+</head>
+<body class="h-screen overflow-hidden bg-bg text-zinc-300 antialiased [font-family:-apple-system,BlinkMacSystemFont,'PingFang_SC',sans-serif]">
+<div class="h-full grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)]">
+  <header class="flex items-center gap-3 px-3 h-16 border-b border-line bg-card">
+    <button id="tgl-left" class="btn-icon" title="展开 / 收起导航"><i data-lucide="panel-left"></i></button>
+    <div class="min-w-0 pl-1">
+      <div class="flex items-center gap-2"><h1 id="title" class="text-fg font-semibold tracking-tight truncate"></h1><span id="count" class="badge font-mono"></span></div>
+      <p id="subtitle" class="text-xs text-zinc-500 truncate"></p>
+    </div>
+    <label class="ml-auto relative hidden lg:block">
+      <i data-lucide="search" class="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"></i>
+      <input id="search" placeholder="搜索页面名称 / ID" class="w-72 h-9 pl-9 pr-3 rounded-xl bg-bg ring-1 ring-line text-sm text-fg placeholder:text-zinc-600 outline-none focus:ring-brand/70 transition-shadow">
+    </label>
+    <nav id="modes" class="seg ml-auto lg:ml-0" data-seg="modes"></nav>
+    <button id="global" data-doc="global" class="btn" aria-pressed="false" title="全局说明"><i data-lucide="book-open"></i><span class="hidden xl:inline">全局说明</span></button>
+    <button id="tgl-right" class="btn-icon" title="展开 / 收起需求面板"><i data-lucide="panel-right"></i></button>
+  </header>
+  <div class="flex items-center gap-2 px-3 h-12 border-b border-line bg-card overflow-x-auto">
+    <span class="flex items-center gap-1.5 text-xs text-zinc-500 shrink-0 px-1"><i data-lucide="palette" class="size-4"></i>UI 版本</span>
+    <div id="versions" class="flex gap-2"></div>
+  </div>
+  <div class="min-h-0 flex">
+    <aside id="left" class="side w-64 border-r"><div id="nav" class="w-64 h-full overflow-y-auto p-3 space-y-1"></div></aside>
+    <main id="main" class="flex-1 min-w-0 relative overflow-hidden"></main>
+    <aside id="right" class="side w-[400px] border-l"><div id="doc" class="w-[400px] h-full overflow-y-auto"></div></aside>
+  </div>
+</div>
+
+<!-- PROTO-DATA:BEGIN -->
+<script type="application/json" id="proto-config">
+{
+  "title": "内置浏览器 · 工作区",
+  "subtitle": "Web 桌面端 · 入口位置与浏览器面板",
+  "devices": ["web"],
+  "entry": "workbench",
+  "versions": [
+    { "id": "v1", "name": "顶栏切换", "tag": "方案一", "colors": { "primary": "#ea871e", "primary-soft": "#fdf0dd", "surface": "#f8f3ea", "ink": "#2f2a26", "panel": "#fffdf8", "muted": "#8a7f74", "line": "#e8ddcd", "success": "#3f8a5a", "warning": "#b07e2a", "danger": "#c4472f" } },
+    { "id": "v2", "name": "侧栏分段", "tag": "方案二", "colors": { "primary": "#ea871e", "primary-soft": "#fdf0dd", "surface": "#f8f3ea", "ink": "#2f2a26", "panel": "#fffdf8", "muted": "#8a7f74", "line": "#e8ddcd", "success": "#3f8a5a", "warning": "#b07e2a", "danger": "#c4472f" } }
+  ],
+  "groups": [
+    { "id": "work", "name": "工作区", "pages": [
+      { "id": "workbench", "name": "工作区", "desc": "文件预览与浏览器入口", "states": [ { "id": "files", "name": "文件预览" }, { "id": "browser", "name": "浏览器" } ] },
+      { "id": "blocked", "name": "禁止嵌入" }
+    ] },
+    { "id": "flow", "name": "联动", "pages": [
+      { "id": "chat", "name": "聊天外链" }
+    ] }
+  ]
+}
+</script>
+
+<template data-screen="workbench" data-state="files">
+  <div class="h-full flex bg-surface text-ink overflow-hidden text-[11px]">
+    <aside class="w-[190px] shrink-0 flex flex-col gap-1.5 px-3 py-3 border-r border-line/60">
+      <div class="flex items-center gap-1.5 font-semibold text-[12px] mb-1"><span class="size-4 rounded-full bg-primary"></span>橙子 AI</div>
+      <button class="w-3/4 mx-auto h-7 rounded-lg bg-primary text-white text-[10.5px] font-semibold flex items-center justify-center gap-1">＋ 新建对话</button>
+      <div class="text-[9px] text-muted mt-2">常用功能</div>
+      <div class="h-6 rounded-md bg-primary-soft text-primary flex items-center gap-1.5 px-2"><i data-lucide="briefcase" class="size-3"></i>开始工作</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="code" class="size-3"></i>编程开发</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="video" class="size-3"></i>视频创作</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="gamepad-2" class="size-3"></i>游戏制作</div>
+      <div class="text-[9px] text-muted mt-2">系统功能</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="clock" class="size-3"></i>定时任务</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="blocks" class="size-3"></i>应用管理</div>
+      <div class="text-[9px] text-muted mt-2">最近工作</div>
+      <div class="h-6 rounded-md bg-white/70 flex items-center gap-1.5 px-2 text-[10px]"><span class="size-1.5 rounded-full bg-primary"></span>伯牙AI</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-[10px] text-muted"><span class="size-1.5 rounded-full bg-primary/40"></span>橙子AI</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-[10px] text-muted"><span class="size-1.5 rounded-full bg-primary/40"></span>云燕项目</div>
+    </aside>
+    <main class="flex-1 min-w-0 flex flex-col">
+      <header class="h-10 shrink-0 flex items-center gap-2 px-4 border-b border-line/50">
+        <i data-lucide="panel-left" class="size-3.5 text-muted"></i>
+        <span class="font-medium text-[11.5px]">开始对话</span>
+        <div class="ml-auto flex items-center gap-2 text-[9.5px] text-muted">
+          <span class="flex items-center gap-1"><span class="size-1.5 rounded-full bg-success"></span>空闲 0 秒</span>
+          <span class="px-1.5 h-5 rounded-md bg-white/60 flex items-center gap-1"><i data-lucide="activity" class="size-3"></i>6.24% 已使用 262K / 4.2M</span>
+          <i data-lucide="plus" class="size-3.5"></i>
+          <i data-lucide="history" class="size-3.5"></i>
+          <i data-lucide="panel-right" class="size-3.5"></i>
+        </div>
+      </header>
+      <div class="flex-1 min-h-0 flex">
+        <section class="flex-1 min-w-0 flex flex-col px-5 pt-6">
+          <div class="inline-flex self-start items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-soft text-primary text-[9px] font-bold tracking-wider">● 橙子 AI · 开始对话</div>
+          <h1 class="mt-4 text-[22px] font-extrabold leading-tight">你想做什么？<br /><span class="text-primary">说清楚，我来落地。</span></h1>
+          <p class="mt-2 text-[10.5px] text-muted leading-relaxed max-w-[280px]">挑一个场景起步，或者在输入框直接描述任务。选卡片会帮我把需求问清楚，填完自动写进输入框。</p>
+          <div class="mt-4 grid grid-cols-2 gap-2 max-w-[420px]">
+            <div class="rounded-lg bg-white/70 ring-1 ring-line px-2.5 py-2 flex items-center gap-2"><span class="size-6 rounded-md bg-primary-soft text-primary grid place-items-center"><i data-lucide="file-text" class="size-3"></i></span><div><div class="font-semibold text-[10px]">调研与报告</div><div class="text-[8.5px] text-muted">给出背景、要点与来源</div></div></div>
+            <div class="rounded-lg bg-white/70 ring-1 ring-line px-2.5 py-2 flex items-center gap-2"><span class="size-6 rounded-md bg-primary-soft text-primary grid place-items-center"><i data-lucide="code" class="size-3"></i></span><div><div class="font-semibold text-[10px]">代码结构分析</div><div class="text-[8.5px] text-muted">先读代码，再给建议</div></div></div>
+            <div class="rounded-lg bg-white/70 ring-1 ring-line px-2.5 py-2 flex items-center gap-2"><span class="size-6 rounded-md bg-primary-soft text-primary grid place-items-center"><i data-lucide="table" class="size-3"></i></span><div><div class="font-semibold text-[10px]">数据整理</div><div class="text-[8.5px] text-muted">文档、表格整理</div></div></div>
+            <div class="rounded-lg bg-white/70 ring-1 ring-line px-2.5 py-2 flex items-center gap-2"><span class="size-6 rounded-md bg-primary-soft text-primary grid place-items-center"><i data-lucide="wand-2" class="size-3"></i></span><div><div class="font-semibold text-[10px]">原型设计</div><div class="text-[8.5px] text-muted">可交互 HTML 原型</div></div></div>
+          </div>
+          <div class="mt-auto mb-3 rounded-xl bg-white/60 ring-1 ring-line px-3 py-2.5">
+            <div class="text-[10px] text-muted">直接告诉 AI，你想做什么… / 指令 ! Shell</div>
+            <div class="mt-4 flex items-center gap-2 text-[9px] text-muted">
+              <span class="flex items-center gap-1"><i data-lucide="folder" class="size-3"></i>选择项目</span>
+              <span class="flex items-center gap-1"><i data-lucide="user" class="size-3"></i>橙子 AI</span>
+              <span class="flex items-center gap-1"><i data-lucide="square" class="size-3"></i>SubQ Savant 1.4 Free</span>
+              <span class="ml-auto size-5 rounded-full bg-primary/15 text-primary grid place-items-center"><i data-lucide="send" class="size-3"></i></span>
+            </div>
+          </div>
+        </section>
+        <aside class="w-[58%] shrink-0 border-l border-line flex flex-col bg-panel">
+          <header class="h-9 shrink-0 flex items-center gap-1.5 px-3 border-b border-line/60 text-[10px]">
+            <i data-lucide="folder" class="size-3 text-primary"></i>
+            <span class="text-muted">Users</span><span class="text-muted">/</span><span class="text-muted">weizuxiao</span><span class="text-muted">/</span><span class="text-muted">Documents</span><span class="text-muted">/</span><span class="font-medium">橙子AI</span>
+            <div class="ml-auto flex items-center gap-1.5 text-muted">
+              <i data-lucide="search" class="size-3"></i>
+              <i data-lucide="git-branch" class="size-3"></i>
+              <button class="size-5 rounded-md bg-primary-soft text-primary grid place-items-center" title="浏览器"><i data-lucide="globe" class="size-3"></i></button>
+              <i data-lucide="rotate-cw" class="size-3"></i>
+              <i data-lucide="maximize" class="size-3"></i>
+              <i data-lucide="x" class="size-3"></i>
+            </div>
+          </header>
+          <div class="flex-1 min-h-0 flex">
+            <div class="w-[190px] shrink-0 border-r border-line/60 px-2 py-2 overflow-hidden">
+              <div class="flex items-center gap-1 text-[9px] text-muted mb-1.5"><span>工作目录</span><span class="ml-auto flex gap-1"><i data-lucide="folder-plus" class="size-3"></i><i data-lucide="file-plus" class="size-3"></i><i data-lucide="upload" class="size-3"></i></span></div>
+              <div class="space-y-0.5 text-[10px]">
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="folder" class="size-3 text-primary/70"></i>.git</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="folder" class="size-3 text-primary/70"></i>apps</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="folder" class="size-3 text-primary/70"></i>docs</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="folder" class="size-3 text-primary/70"></i>scripts</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 rounded bg-primary-soft text-primary"><i data-lucide="file-text" class="size-3"></i>CHANGELOG.md</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="file-text" class="size-3"></i>AGENTS.md</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="file-text" class="size-3"></i>README.md</div>
+              </div>
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col">
+              <div class="h-8 shrink-0 flex items-center gap-2 px-3 border-b border-line/50 text-[10px]"><strong class="font-semibold">CHANGELOG.md</strong><span class="text-muted">CHANGELOG.md</span></div>
+              <div class="flex-1 min-h-0 overflow-hidden px-3 py-2 text-[9.5px] leading-relaxed text-muted">
+                <div class="text-primary font-semibold"># 变更记录</div>
+                <div class="mt-1.5">本文件登记橙子 AI 的重要变更。</div>
+                <div class="mt-2 font-semibold text-ink">## 0.4.0（2026-12-17）</div>
+                <div class="mt-1 flex gap-2"><span class="w-4 text-right opacity-50">1</span><span>- 出厂预设改为系统级基线 + 用户层</span></div>
+                <div class="flex gap-2"><span class="w-4 text-right opacity-50">2</span><span>- 顶栏用量：上下文占比与窗口大小</span></div>
+                <div class="flex gap-2"><span class="w-4 text-right opacity-50">3</span><span>- 工作区代码编辑器与预览支持行号</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="h-7 shrink-0 border-t border-line/60 flex items-center gap-2 px-3 text-[9px] text-muted"><i data-lucide="terminal" class="size-3"></i>终端<span class="mx-1">⌃</span>/Users/weizuxiao/Documents/橙子AI<span class="ml-auto">新建终端</span></div>
+        </aside>
+      </div>
+    </main>
+  </div>
+</template>
+
+<template data-screen="workbench" data-state="browser">
+  <div class="h-full flex bg-surface text-ink overflow-hidden text-[11px]">
+    <aside class="w-[190px] shrink-0 flex flex-col gap-1.5 px-3 py-3 border-r border-line/60">
+      <div class="flex items-center gap-1.5 font-semibold text-[12px] mb-1"><span class="size-4 rounded-full bg-primary"></span>橙子 AI</div>
+      <button class="w-3/4 mx-auto h-7 rounded-lg bg-primary text-white text-[10.5px] font-semibold flex items-center justify-center gap-1">＋ 新建对话</button>
+      <div class="text-[9px] text-muted mt-2">常用功能</div>
+      <div class="h-6 rounded-md bg-primary-soft text-primary flex items-center gap-1.5 px-2"><i data-lucide="briefcase" class="size-3"></i>开始工作</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="code" class="size-3"></i>编程开发</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="video" class="size-3"></i>视频创作</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="gamepad-2" class="size-3"></i>游戏制作</div>
+      <div class="text-[9px] text-muted mt-2">系统功能</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="clock" class="size-3"></i>定时任务</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="blocks" class="size-3"></i>应用管理</div>
+      <div class="text-[9px] text-muted mt-2">最近工作</div>
+      <div class="h-6 rounded-md bg-white/70 flex items-center gap-1.5 px-2 text-[10px]"><span class="size-1.5 rounded-full bg-primary"></span>伯牙AI</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-[10px] text-muted"><span class="size-1.5 rounded-full bg-primary/40"></span>橙子AI</div>
+    </aside>
+    <main class="flex-1 min-w-0 flex flex-col">
+      <header class="h-10 shrink-0 flex items-center gap-2 px-4 border-b border-line/50">
+        <i data-lucide="panel-left" class="size-3.5 text-muted"></i>
+        <span class="font-medium text-[11.5px]">开始对话</span>
+        <div class="ml-auto flex items-center gap-2 text-[9.5px] text-muted">
+          <span class="flex items-center gap-1"><span class="size-1.5 rounded-full bg-success"></span>空闲 0 秒</span>
+          <span class="px-1.5 h-5 rounded-md bg-white/60 flex items-center gap-1"><i data-lucide="activity" class="size-3"></i>6.24% 已使用 262K / 4.2M</span>
+          <i data-lucide="plus" class="size-3.5"></i>
+          <i data-lucide="history" class="size-3.5"></i>
+          <i data-lucide="panel-right" class="size-3.5"></i>
+        </div>
+      </header>
+      <div class="flex-1 min-h-0 flex">
+        <section class="flex-1 min-w-0 flex flex-col px-5 pt-5 gap-2.5">
+          <div class="flex gap-2"><span class="size-5 rounded-full bg-primary shrink-0"></span><div class="rounded-lg bg-white/70 ring-1 ring-line px-2.5 py-1.5 text-[10px]">帮我看下内置浏览器的入口放哪合适</div></div>
+          <div class="flex gap-2"><span class="size-5 rounded-full bg-primary-soft text-primary grid place-items-center shrink-0 text-[8px] font-bold">橙</span><div class="rounded-lg bg-white/70 ring-1 ring-line px-2.5 py-1.5 text-[10px] leading-relaxed">两种入口方案：<br />1. 工作区顶栏的地球图标切换<br />2. 工作区列表顶部的「文件 / 浏览器」分段<br />已经在右侧打开了浏览器面板，可以对照看。</div></div>
+          <div class="mt-auto mb-3 rounded-xl bg-white/60 ring-1 ring-line px-3 py-2.5">
+            <div class="text-[10px] text-muted">直接告诉 AI，你想做什么… / 指令 ! Shell</div>
+            <div class="mt-4 flex items-center gap-2 text-[9px] text-muted"><span class="flex items-center gap-1"><i data-lucide="folder" class="size-3"></i>选择项目</span><span class="flex items-center gap-1"><i data-lucide="user" class="size-3"></i>橙子 AI</span><span class="ml-auto size-5 rounded-full bg-primary/15 text-primary grid place-items-center"><i data-lucide="send" class="size-3"></i></span></div>
+          </div>
+        </section>
+        <aside class="w-[58%] shrink-0 border-l border-line flex flex-col bg-panel">
+          <header class="h-9 shrink-0 flex items-center gap-1.5 px-3 border-b border-line/60 text-[10px]">
+            <i data-lucide="folder" class="size-3 text-primary"></i>
+            <span class="text-muted">Users / weizuxiao / Documents / 橙子AI</span>
+            <div class="ml-auto flex items-center gap-1.5 text-muted">
+              <i data-lucide="search" class="size-3"></i>
+              <i data-lucide="git-branch" class="size-3"></i>
+              <button class="size-5 rounded-md bg-primary-soft text-primary grid place-items-center" title="浏览器"><i data-lucide="globe" class="size-3"></i></button>
+              <i data-lucide="rotate-cw" class="size-3"></i>
+              <i data-lucide="maximize" class="size-3"></i>
+              <i data-lucide="x" class="size-3"></i>
+            </div>
+          </header>
+          <div class="h-8 shrink-0 flex items-center gap-1 px-2 border-b border-line/60 bg-white/50">
+            <i data-lucide="arrow-left" class="size-3 text-ink"></i>
+            <i data-lucide="arrow-right" class="size-3 text-muted/50"></i>
+            <i data-lucide="rotate-cw" class="size-3 text-muted"></i>
+            <div class="flex-1 min-w-0 h-5 rounded-full bg-white ring-1 ring-line flex items-center gap-1.5 px-2 text-[9px] text-muted"><i data-lucide="lock" class="size-2.5 text-success"></i>http://127.0.0.1:34100/session</div>
+            <i data-lucide="external-link" class="size-3 text-muted"></i>
+            <i data-lucide="x" class="size-3 text-muted"></i>
+          </div>
+          <div class="flex-1 min-h-0 bg-white relative overflow-hidden">
+            <div class="h-full flex">
+              <div class="w-[150px] shrink-0 bg-surface border-r border-line/60 px-2 py-2 text-[9px]">
+                <div class="font-semibold mb-1">橙子 AI</div>
+                <div class="h-5 rounded bg-primary text-white grid place-items-center text-[8px] font-semibold">＋ 新建对话</div>
+                <div class="text-muted mt-2">常用功能</div>
+                <div class="h-4 rounded bg-primary-soft text-primary flex items-center px-1">开始工作</div>
+                <div class="h-4 flex items-center px-1 text-muted">编程开发</div>
+                <div class="h-4 flex items-center px-1 text-muted">视频创作</div>
+              </div>
+              <div class="flex-1 min-w-0 px-4 py-4">
+                <div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-soft text-primary text-[8px] font-bold">● 橙子 AI · 开始对话</div>
+                <div class="mt-3 text-[16px] font-extrabold leading-tight">你想做什么？<br /><span class="text-primary">说清楚，我来落地。</span></div>
+                <div class="mt-2 text-[9px] text-muted max-w-[220px] leading-relaxed">挑一个场景起步，或者在输入框直接描述任务。</div>
+                <div class="mt-3 grid grid-cols-2 gap-1.5 max-w-[280px]">
+                  <div class="rounded-md ring-1 ring-line px-1.5 py-1 text-[8px]">调研与报告</div>
+                  <div class="rounded-md ring-1 ring-line px-1.5 py-1 text-[8px]">代码结构分析</div>
+                  <div class="rounded-md ring-1 ring-line px-1.5 py-1 text-[8px]">数据整理</div>
+                  <div class="rounded-md ring-1 ring-line px-1.5 py-1 text-[8px]">原型设计</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+</template>
+
+<template data-screen="workbench" data-state="files" data-version="v2">
+  <div class="h-full flex bg-surface text-ink overflow-hidden text-[11px]">
+    <aside class="w-[190px] shrink-0 flex flex-col gap-1.5 px-3 py-3 border-r border-line/60">
+      <div class="flex items-center gap-1.5 font-semibold text-[12px] mb-1"><span class="size-4 rounded-full bg-primary"></span>橙子 AI</div>
+      <button class="w-3/4 mx-auto h-7 rounded-lg bg-primary text-white text-[10.5px] font-semibold flex items-center justify-center gap-1">＋ 新建对话</button>
+      <div class="text-[9px] text-muted mt-2">常用功能</div>
+      <div class="h-6 rounded-md bg-primary-soft text-primary flex items-center gap-1.5 px-2"><i data-lucide="briefcase" class="size-3"></i>开始工作</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="code" class="size-3"></i>编程开发</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="video" class="size-3"></i>视频创作</div>
+      <div class="text-[9px] text-muted mt-2">最近工作</div>
+      <div class="h-6 rounded-md bg-white/70 flex items-center gap-1.5 px-2 text-[10px]"><span class="size-1.5 rounded-full bg-primary"></span>伯牙AI</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-[10px] text-muted"><span class="size-1.5 rounded-full bg-primary/40"></span>橙子AI</div>
+    </aside>
+    <main class="flex-1 min-w-0 flex flex-col">
+      <header class="h-10 shrink-0 flex items-center gap-2 px-4 border-b border-line/50">
+        <i data-lucide="panel-left" class="size-3.5 text-muted"></i>
+        <span class="font-medium text-[11.5px]">开始对话</span>
+        <div class="ml-auto flex items-center gap-2 text-[9.5px] text-muted">
+          <span class="flex items-center gap-1"><span class="size-1.5 rounded-full bg-success"></span>空闲 0 秒</span>
+          <span class="px-1.5 h-5 rounded-md flex items-center gap-1"><i data-lucide="activity" class="size-3"></i>6.24% 已使用 262K / 4.2M</span>
+          <i data-lucide="panel-right" class="size-3.5"></i>
+        </div>
+      </header>
+      <div class="flex-1 min-h-0 flex">
+        <section class="flex-1 min-w-0 flex flex-col px-5 pt-6">
+          <div class="inline-flex self-start items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-soft text-primary text-[9px] font-bold tracking-wider">● 橙子 AI · 开始对话</div>
+          <h1 class="mt-4 text-[22px] font-extrabold leading-tight">你想做什么？<br /><span class="text-primary">说清楚，我来落地。</span></h1>
+          <p class="mt-2 text-[10.5px] text-muted max-w-[280px] leading-relaxed">挑一个场景起步，或者在输入框直接描述任务。</p>
+          <div class="mt-auto mb-3 rounded-xl bg-white/60 ring-1 ring-line px-3 py-2.5">
+            <div class="text-[10px] text-muted">直接告诉 AI，你想做什么… / 指令 ! Shell</div>
+            <div class="mt-4 flex items-center gap-2 text-[9px] text-muted"><span class="flex items-center gap-1"><i data-lucide="folder" class="size-3"></i>选择项目</span><span class="flex items-center gap-1"><i data-lucide="user" class="size-3"></i>橙子 AI</span><span class="ml-auto size-5 rounded-full bg-primary/15 text-primary grid place-items-center"><i data-lucide="send" class="size-3"></i></span></div>
+          </div>
+        </section>
+        <aside class="w-[58%] shrink-0 border-l border-line flex flex-col bg-panel">
+          <header class="h-9 shrink-0 flex items-center gap-1.5 px-3 border-b border-line/60 text-[10px]">
+            <i data-lucide="folder" class="size-3 text-primary"></i>
+            <span class="text-muted">Users / weizuxiao / Documents / 橙子AI</span>
+            <div class="ml-auto flex items-center gap-1.5 text-muted"><i data-lucide="search" class="size-3"></i><i data-lucide="git-branch" class="size-3"></i><i data-lucide="rotate-cw" class="size-3"></i><i data-lucide="maximize" class="size-3"></i><i data-lucide="x" class="size-3"></i></div>
+          </header>
+          <div class="h-8 shrink-0 flex items-center gap-1 px-3 border-b border-line/60">
+            <div class="inline-flex rounded-full bg-white ring-1 ring-line p-0.5 text-[9px]">
+              <span class="px-2.5 h-5 rounded-full bg-primary text-white font-semibold grid place-items-center">文件</span>
+              <span class="px-2.5 h-5 rounded-full text-muted grid place-items-center">浏览器</span>
+            </div>
+            <span class="ml-auto text-[9px] text-muted">6 个变更</span>
+          </div>
+          <div class="flex-1 min-h-0 flex">
+            <div class="w-[170px] shrink-0 border-r border-line/60 px-2 py-2 overflow-hidden">
+              <div class="flex items-center gap-1 text-[9px] text-muted mb-1.5"><span>工作目录</span><span class="ml-auto flex gap-1"><i data-lucide="folder-plus" class="size-3"></i><i data-lucide="file-plus" class="size-3"></i><i data-lucide="upload" class="size-3"></i></span></div>
+              <div class="space-y-0.5 text-[10px]">
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="folder" class="size-3 text-primary/70"></i>.git</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="folder" class="size-3 text-primary/70"></i>apps</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="folder" class="size-3 text-primary/70"></i>docs</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 rounded bg-primary-soft text-primary"><i data-lucide="file-text" class="size-3"></i>CHANGELOG.md</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="file-text" class="size-3"></i>AGENTS.md</div>
+              </div>
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col">
+              <div class="h-8 shrink-0 flex items-center gap-2 px-3 border-b border-line/50 text-[10px]"><strong>CHANGELOG.md</strong><span class="text-muted">CHANGELOG.md</span></div>
+              <div class="flex-1 min-h-0 overflow-hidden px-3 py-2 text-[9.5px] leading-relaxed text-muted">
+                <div class="text-primary font-semibold"># 变更记录</div>
+                <div class="mt-1.5">本文件登记橙子 AI 的重要变更。</div>
+                <div class="mt-2 font-semibold text-ink">## 0.4.0（2026-12-17）</div>
+                <div class="mt-1 flex gap-2"><span class="w-4 text-right opacity-50">1</span><span>- 出厂预设改为系统级基线 + 用户层</span></div>
+                <div class="flex gap-2"><span class="w-4 text-right opacity-50">2</span><span>- 顶栏用量：上下文占比与窗口大小</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="h-7 shrink-0 border-t border-line/60 flex items-center gap-2 px-3 text-[9px] text-muted"><i data-lucide="terminal" class="size-3"></i>终端<span class="mx-1">⌃</span>/Users/weizuxiao/Documents/橙子AI<span class="ml-auto">新建终端</span></div>
+        </aside>
+      </div>
+    </main>
+  </div>
+</template>
+
+<template data-screen="workbench" data-state="browser" data-version="v2">
+  <div class="h-full flex bg-surface text-ink overflow-hidden text-[11px]">
+    <aside class="w-[190px] shrink-0 flex flex-col gap-1.5 px-3 py-3 border-r border-line/60">
+      <div class="flex items-center gap-1.5 font-semibold text-[12px] mb-1"><span class="size-4 rounded-full bg-primary"></span>橙子 AI</div>
+      <button class="w-3/4 mx-auto h-7 rounded-lg bg-primary text-white text-[10.5px] font-semibold flex items-center justify-center gap-1">＋ 新建对话</button>
+      <div class="text-[9px] text-muted mt-2">常用功能</div>
+      <div class="h-6 rounded-md bg-primary-soft text-primary flex items-center gap-1.5 px-2"><i data-lucide="briefcase" class="size-3"></i>开始工作</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="code" class="size-3"></i>编程开发</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="video" class="size-3"></i>视频创作</div>
+      <div class="text-[9px] text-muted mt-2">最近工作</div>
+      <div class="h-6 rounded-md bg-white/70 flex items-center gap-1.5 px-2 text-[10px]"><span class="size-1.5 rounded-full bg-primary"></span>伯牙AI</div>
+    </aside>
+    <main class="flex-1 min-w-0 flex flex-col">
+      <header class="h-10 shrink-0 flex items-center gap-2 px-4 border-b border-line/50">
+        <i data-lucide="panel-left" class="size-3.5 text-muted"></i>
+        <span class="font-medium text-[11.5px]">开始对话</span>
+        <div class="ml-auto flex items-center gap-2 text-[9.5px] text-muted">
+          <span class="flex items-center gap-1"><span class="size-1.5 rounded-full bg-success"></span>空闲 0 秒</span>
+          <span class="px-1.5 h-5 rounded-md flex items-center gap-1"><i data-lucide="activity" class="size-3"></i>6.24% 已使用 262K / 4.2M</span>
+          <i data-lucide="panel-right" class="size-3.5"></i>
+        </div>
+      </header>
+      <div class="flex-1 min-h-0 flex">
+        <section class="flex-1 min-w-0 flex flex-col px-5 pt-5 gap-2.5">
+          <div class="flex gap-2"><span class="size-5 rounded-full bg-primary shrink-0"></span><div class="rounded-lg bg-white/70 ring-1 ring-line px-2.5 py-1.5 text-[10px]">帮我看下内置浏览器的入口放哪合适</div></div>
+          <div class="flex gap-2"><span class="size-5 rounded-full bg-primary-soft text-primary grid place-items-center shrink-0 text-[8px] font-bold">橙</span><div class="rounded-lg bg-white/70 ring-1 ring-line px-2.5 py-1.5 text-[10px] leading-relaxed">第二种：文件树保留，浏览器只占右侧预览区，地址栏在预览区顶部。</div></div>
+          <div class="mt-auto mb-3 rounded-xl bg-white/60 ring-1 ring-line px-3 py-2.5">
+            <div class="text-[10px] text-muted">直接告诉 AI，你想做什么… / 指令 ! Shell</div>
+            <div class="mt-4 flex items-center gap-2 text-[9px] text-muted"><span class="flex items-center gap-1"><i data-lucide="folder" class="size-3"></i>选择项目</span><span class="flex items-center gap-1"><i data-lucide="user" class="size-3"></i>橙子 AI</span><span class="ml-auto size-5 rounded-full bg-primary/15 text-primary grid place-items-center"><i data-lucide="send" class="size-3"></i></span></div>
+          </div>
+        </section>
+        <aside class="w-[58%] shrink-0 border-l border-line flex flex-col bg-panel">
+          <header class="h-9 shrink-0 flex items-center gap-1.5 px-3 border-b border-line/60 text-[10px]">
+            <i data-lucide="folder" class="size-3 text-primary"></i>
+            <span class="text-muted">Users / weizuxiao / Documents / 橙子AI</span>
+            <div class="ml-auto flex items-center gap-1.5 text-muted"><i data-lucide="search" class="size-3"></i><i data-lucide="git-branch" class="size-3"></i><i data-lucide="rotate-cw" class="size-3"></i><i data-lucide="maximize" class="size-3"></i><i data-lucide="x" class="size-3"></i></div>
+          </header>
+          <div class="h-8 shrink-0 flex items-center gap-1 px-3 border-b border-line/60">
+            <div class="inline-flex rounded-full bg-white ring-1 ring-line p-0.5 text-[9px]">
+              <span class="px-2.5 h-5 rounded-full text-muted grid place-items-center">文件</span>
+              <span class="px-2.5 h-5 rounded-full bg-primary text-white font-semibold grid place-items-center">浏览器</span>
+            </div>
+            <span class="ml-auto text-[9px] text-muted">127.0.0.1:34100</span>
+          </div>
+          <div class="flex-1 min-h-0 flex">
+            <div class="w-[170px] shrink-0 border-r border-line/60 px-2 py-2 overflow-hidden">
+              <div class="flex items-center gap-1 text-[9px] text-muted mb-1.5"><span>工作目录</span><span class="ml-auto flex gap-1"><i data-lucide="folder-plus" class="size-3"></i><i data-lucide="file-plus" class="size-3"></i><i data-lucide="upload" class="size-3"></i></span></div>
+              <div class="space-y-0.5 text-[10px]">
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="folder" class="size-3 text-primary/70"></i>.git</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="folder" class="size-3 text-primary/70"></i>apps</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="folder" class="size-3 text-primary/70"></i>docs</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="file-text" class="size-3"></i>AGENTS.md</div>
+                <div class="flex items-center gap-1.5 px-1.5 h-5 text-muted"><i data-lucide="file-text" class="size-3"></i>README.md</div>
+              </div>
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col">
+              <div class="h-8 shrink-0 flex items-center gap-1 px-2 border-b border-line/50 bg-white/50">
+                <i data-lucide="arrow-left" class="size-3"></i>
+                <i data-lucide="arrow-right" class="size-3 text-muted/50"></i>
+                <i data-lucide="rotate-cw" class="size-3 text-muted"></i>
+                <div class="flex-1 min-w-0 h-5 rounded-full bg-white ring-1 ring-line flex items-center gap-1 px-2 text-[8.5px] text-muted"><i data-lucide="lock" class="size-2.5 text-success"></i>http://127.0.0.1:34100/session</div>
+                <i data-lucide="external-link" class="size-3 text-muted"></i>
+              </div>
+              <div class="flex-1 min-h-0 bg-white px-3 py-3 text-[9px]">
+                <div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-soft text-primary text-[8px] font-bold">● 橙子 AI · 开始对话</div>
+                <div class="mt-2.5 text-[14px] font-extrabold leading-tight">你想做什么？<br /><span class="text-primary">说清楚，我来落地。</span></div>
+                <div class="mt-1.5 text-[9px] text-muted max-w-[220px] leading-relaxed">挑一个场景起步，或者在输入框直接描述任务。</div>
+                <div class="mt-2.5 grid grid-cols-2 gap-1.5">
+                  <div class="rounded-md ring-1 ring-line px-1.5 py-1 text-[8px]">调研与报告</div>
+                  <div class="rounded-md ring-1 ring-line px-1.5 py-1 text-[8px]">代码结构分析</div>
+                  <div class="rounded-md ring-1 ring-line px-1.5 py-1 text-[8px]">数据整理</div>
+                  <div class="rounded-md ring-1 ring-line px-1.5 py-1 text-[8px]">原型设计</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+</template>
+
+<template data-screen="blocked">
+  <div class="h-full flex bg-surface text-ink overflow-hidden text-[11px]">
+    <aside class="w-[190px] shrink-0 flex flex-col gap-1.5 px-3 py-3 border-r border-line/60">
+      <div class="flex items-center gap-1.5 font-semibold text-[12px] mb-1"><span class="size-4 rounded-full bg-primary"></span>橙子 AI</div>
+      <div class="text-[9px] text-muted mt-2">常用功能</div>
+      <div class="h-6 rounded-md bg-primary-soft text-primary flex items-center gap-1.5 px-2"><i data-lucide="briefcase" class="size-3"></i>开始工作</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="code" class="size-3"></i>编程开发</div>
+    </aside>
+    <main class="flex-1 min-w-0 flex flex-col">
+      <header class="h-10 shrink-0 flex items-center gap-2 px-4 border-b border-line/50">
+        <span class="font-medium text-[11.5px]">开始对话</span>
+        <div class="ml-auto flex items-center gap-2 text-[9.5px] text-muted"><span class="flex items-center gap-1"><span class="size-1.5 rounded-full bg-success"></span>空闲 0 秒</span><i data-lucide="panel-right" class="size-3.5"></i></div>
+      </header>
+      <div class="flex-1 min-h-0 flex">
+        <section class="flex-1 min-w-0 flex flex-col px-5 pt-6">
+          <h1 class="text-[22px] font-extrabold leading-tight">你想做什么？<br /><span class="text-primary">说清楚，我来落地。</span></h1>
+          <div class="mt-auto mb-3 rounded-xl bg-white/60 ring-1 ring-line px-3 py-2.5 text-[10px] text-muted">直接告诉 AI，你想做什么…</div>
+        </section>
+        <aside class="w-[58%] shrink-0 border-l border-line flex flex-col bg-panel">
+          <header class="h-9 shrink-0 flex items-center gap-1.5 px-3 border-b border-line/60 text-[10px]"><i data-lucide="globe" class="size-3 text-primary"></i><span class="font-medium">浏览器</span><div class="ml-auto flex items-center gap-1.5 text-muted"><i data-lucide="rotate-cw" class="size-3"></i><i data-lucide="x" class="size-3"></i></div></header>
+          <div class="h-8 shrink-0 flex items-center gap-1 px-2 border-b border-line/60 bg-white/50">
+            <i data-lucide="arrow-left" class="size-3"></i>
+            <i data-lucide="arrow-right" class="size-3 text-muted/50"></i>
+            <i data-lucide="rotate-cw" class="size-3 text-muted"></i>
+            <div class="flex-1 min-w-0 h-5 rounded-full bg-white ring-1 ring-line flex items-center gap-1.5 px-2 text-[9px] text-ink"><i data-lucide="lock" class="size-2.5 text-success"></i>https://github.com/weizuxiao911/OrangeAI</div>
+            <i data-lucide="external-link" class="size-3 text-muted"></i>
+          </div>
+          <div class="flex-1 min-h-0 grid place-items-center bg-white px-6">
+            <div class="text-center max-w-[260px]">
+              <div class="size-10 mx-auto rounded-xl bg-primary-soft text-primary grid place-items-center"><i data-lucide="shield-alert" class="size-5"></i></div>
+              <div class="mt-3 font-semibold text-[11px]">这个页面不允许被嵌入</div>
+              <div class="mt-1 text-[9.5px] leading-relaxed text-muted">目标站点设置了 X-Frame-Options 或 CSP frame-ancestors，浏览器拒绝在面板内显示。地址栏仍可输入其它地址。</div>
+              <div class="mt-3 flex items-center justify-center gap-2">
+                <button class="h-6 px-3 rounded-full bg-primary text-white text-[9.5px] font-semibold flex items-center gap-1"><i data-lucide="external-link" class="size-3"></i>在系统浏览器打开</button>
+                <button class="h-6 px-3 rounded-full ring-1 ring-line text-[9.5px] text-muted">仍然尝试</button>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+</template>
+
+<template data-screen="chat">
+  <div class="h-full flex bg-surface text-ink overflow-hidden text-[11px]">
+    <aside class="w-[190px] shrink-0 flex flex-col gap-1.5 px-3 py-3 border-r border-line/60">
+      <div class="flex items-center gap-1.5 font-semibold text-[12px] mb-1"><span class="size-4 rounded-full bg-primary"></span>橙子 AI</div>
+      <button class="w-3/4 mx-auto h-7 rounded-lg bg-primary text-white text-[10.5px] font-semibold flex items-center justify-center gap-1">＋ 新建对话</button>
+      <div class="text-[9px] text-muted mt-2">常用功能</div>
+      <div class="h-6 rounded-md bg-primary-soft text-primary flex items-center gap-1.5 px-2"><i data-lucide="briefcase" class="size-3"></i>开始工作</div>
+      <div class="h-6 rounded-md flex items-center gap-1.5 px-2 text-muted"><i data-lucide="code" class="size-3"></i>编程开发</div>
+      <div class="text-[9px] text-muted mt-2">最近工作</div>
+      <div class="h-6 rounded-md bg-white/70 flex items-center gap-1.5 px-2 text-[10px]"><span class="size-1.5 rounded-full bg-primary"></span>伯牙AI</div>
+    </aside>
+    <main class="flex-1 min-w-0 flex flex-col">
+      <header class="h-10 shrink-0 flex items-center gap-2 px-4 border-b border-line/50">
+        <i data-lucide="panel-left" class="size-3.5 text-muted"></i>
+        <span class="font-medium text-[11.5px]">排查内置浏览器入口</span>
+        <div class="ml-auto flex items-center gap-2 text-[9.5px] text-muted"><span class="flex items-center gap-1"><span class="size-1.5 rounded-full bg-success"></span>空闲 0 秒</span><i data-lucide="panel-right" class="size-3.5"></i></div>
+      </header>
+      <div class="flex-1 min-h-0 flex flex-col px-6 pt-5 gap-3 max-w-[560px]">
+        <div class="flex justify-end"><div class="rounded-xl bg-primary-soft px-3 py-2 text-[10.5px]">在 34100 上打开 http://127.0.0.1:34100/session 看看效果</div></div>
+        <div class="flex gap-2">
+          <span class="size-5 rounded-full bg-primary-soft text-primary grid place-items-center shrink-0 text-[8px] font-bold">橙</span>
+          <div class="min-w-0">
+            <div class="text-[10.5px] leading-relaxed">已打开页面。地址是本地链接，可以在工作区的浏览器面板里直接看：</div>
+            <a class="mt-1.5 inline-flex items-center gap-1.5 max-w-full rounded-lg bg-white/80 ring-1 ring-line px-2.5 py-1.5 text-[10px] text-ink" data-goto="workbench" data-state="browser">
+              <i data-lucide="globe" class="size-3 text-primary"></i>
+              <span class="truncate">http://127.0.0.1:34100/session</span>
+              <span class="ml-auto text-muted text-[8.5px]">在工作区打开 ↗</span>
+            </a>
+            <div class="mt-1.5 text-[10.5px] leading-relaxed">也可以在终端里点击出现的地址，同样会在工作区打开。</div>
+          </div>
+        </div>
+        <div class="mt-auto mb-3 rounded-xl bg-white/60 ring-1 ring-line px-3 py-2.5">
+          <div class="text-[10px] text-muted">直接告诉 AI，你想做什么… / 指令 ! Shell</div>
+          <div class="mt-4 flex items-center gap-2 text-[9px] text-muted"><span class="flex items-center gap-1"><i data-lucide="folder" class="size-3"></i>选择项目</span><span class="flex items-center gap-1"><i data-lucide="user" class="size-3"></i>橙子 AI</span><span class="ml-auto size-5 rounded-full bg-primary/15 text-primary grid place-items-center"><i data-lucide="send" class="size-3"></i></span></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</template>
+
+<script type="text/markdown" data-doc="global">
+  ## 背景
+  工作区目前只有文件预览与终端。内置浏览器把「打开网页」收进工作区：预览本地服务、打开聊天里的链接、配合测试，不再来回切换系统浏览器。
+
+  ## 主流程
+  ```mermaid
+  flowchart LR
+    A[聊天里的链接] -->|点击| B[工作区浏览器面板]
+    C[工作区顶栏地球图标] -->|切换| B
+    B -->|地址栏输入| D[加载页面]
+    D -->|站点禁止嵌入| E[提示 + 系统浏览器打开]
+    B -->|关闭| F[回到文件预览]
+  ```
+
+  ## 术语
+  | 术语 | 含义 |
+  | --- | --- |
+  | 浏览器面板 | 工作区内带地址栏与导航按钮的网页视图 |
+  | 禁止嵌入 | 目标站点通过 X-Frame-Options / CSP 拒绝被 iframe 加载 |
+  | 工作区状态 | URL 上的 `?path=` / `?browser=` 参数，刷新可还原 |
+
+  ## 全局交互约定
+  | 场景 | 表现 |
+  | --- | --- |
+  | 打开页面 | 地址栏显示地址，内容区出现加载进度条 |
+  | 加载失败 / 被拒 | 面板内提示原因，并提供「在系统浏览器打开」 |
+  | 关闭面板 | 回到文件预览；`?browser=` 从 URL 移除 |
+  | 协议限制 | 只接受 http / https，其它协议在地址栏提示并拒绝 |
+</script>
+
+<script type="text/markdown" data-doc="spec:v1">
+  ## 风格关键词
+  橙子 AI 现有视觉：暖米色底、橙色主色、白色卡片、细描边。浏览器入口放在工作区顶栏右侧的图标区。
+
+  ## 入口
+  - 顶栏图标组：搜索、Git、**地球（浏览器）**、刷新、全屏、关闭。
+  - 浏览器打开时地球图标高亮（`primary-soft` 底 + 主色）。
+  - 浏览器占满整个工作区：顶部地址栏，下方页面内容。
+
+  ## 适用
+  需要专注看网页时；一次只看一个页面。
+
+  ## 尺寸
+  - 图标按钮 20 × 20，地址栏高 32，图标 12。
+</script>
+
+<script type="text/markdown" data-doc="spec:v2">
+  ## 风格关键词
+  同一套橙子 AI 视觉，但浏览器作为「预览区」存在：文件树保留在左侧。
+
+  ## 入口
+  - 工作区标题下的分段控件：**文件 / 浏览器**，胶囊形，选中为主色实底。
+  - 切换只改右侧预览区，文件树与路径不变。
+
+  ## 适用
+  边看文件边查网页；需要在文件树里反复跳转时。
+
+  ## 尺寸
+  - 分段高度 28，每段内边距 10 × 20，文字 9。
+</script>
+
+<script type="text/markdown" data-doc="page:workbench">
+  ## 页面目标
+  在工作区里预览文件或网页，并在两者之间切换。
+
+  ## 入口与跳转
+  - 从 [聊天外链](#goto:chat) 点击链接进入浏览状态。
+  - 顶部地球图标 / 分段控件切换 [浏览器](#goto:workbench/browser) 与 [文件](#goto:workbench/files)。
+
+  ## 页面元素与字段
+  | 字段 | 类型 | 必填 | 规则 / 校验 | 示例 |
+  | --- | --- | --- | --- | --- |
+  | 地址栏 | 输入 | 是 | 只接受 http / https；`localhost:3000` 自动补 `http://` | http://127.0.0.1:34100/session |
+  | 后退 / 前进 | 按钮 | - | 无历史时禁用 | - |
+  | 刷新 | 按钮 | - | 重新加载当前地址 | - |
+  | 在系统浏览器打开 | 按钮 | - | 调用系统默认浏览器 | - |
+  | 关闭 | 按钮 | - | 回到文件预览并移除 `?browser=` | - |
+
+  ## 状态与交互
+  | 状态 | 触发条件 | 页面表现 |
+  | --- | --- | --- |
+  | 文件预览 | 默认 | 文件树 + 预览 + 终端 |
+  | 浏览器 | 点击地球图标或分段「浏览器」 | 地址栏 + 内嵌页面；v1 占满工作区，v2 保留文件树 |
+  | 禁止嵌入 | 目标站点拒绝 iframe | 见[禁止嵌入](#goto:blocked) |
+
+  ## 业务规则
+  - `?browser=` 与 `?path=` 互斥，浏览器优先；地址写入用 replaceState，不污染历史。
+  - 每个会话记住最后打开的地址，切换会话时恢复。
+
+  ## 接口与数据
+  不改服务端。iframe 直接加载目标地址；被拒时无法从父页可靠探测，只能提示。
+
+  ## 异常与边界
+  - 非 http(s) 协议：地址栏标红并提示，不导航。
+  - 目标站点拒绝嵌入：显示提示与外部打开按钮。
+  - 离线 / 连接失败：显示错误页与重试。
+
+  ## 待确认问题
+  - 是否需要多标签？第一期只做一个。
+  - 外部页面是否允许弹窗（`allow-popups`）？
+</script>
+
+<script type="text/markdown" data-doc="page:blocked">
+  ## 页面目标
+  目标站点拒绝被嵌入时，说明原因并给出替代操作。
+
+  ## 入口与跳转
+  - 地址栏输入或点击一个设置了 X-Frame-Options / CSP frame-ancestors 的地址。
+  - 「仍然尝试」→ 重新加载同一地址；「在系统浏览器打开」→ 离开本面板。
+
+  ## 页面元素与字段
+  | 元素 | 说明 |
+  | --- | --- |
+  | 地址栏 | 保留用户输入的地址，可继续修改 |
+  | 原因说明 | 明确写出是被站点策略拒绝，而不是网络问题 |
+  | 在系统浏览器打开 | 主按钮 |
+  | 仍然尝试 | 次级按钮，用于误判时重试 |
+
+  ## 业务规则
+  - 浏览器无法从父页读取 iframe 内部的拒绝原因，提示文案要说明这是常见的站点策略。
+
+  ## 异常与边界
+  - 地址不允许嵌入但用户坚持：外部打开是唯一可靠方式。
+</script>
+
+<script type="text/markdown" data-doc="page:chat">
+  ## 页面目标
+  聊天里出现的链接，一键在工作区打开，而不是新开系统标签。
+
+  ## 入口与跳转
+  - 点击链接卡片 → [工作区浏览器](#goto:workbench/browser)。
+  - 终端里出现的地址同样可点击（同一条路径）。
+
+  ## 页面元素与字段
+  | 字段 | 类型 | 说明 |
+  | --- | --- | --- |
+  | 链接卡片 | 行内卡片 | 显示完整地址与「在工作区打开」 |
+  | 协议 | - | 只对 http / https 生效；`mailto:` 等仍走系统处理 |
+
+  ## 状态与交互
+  | 状态 | 触发条件 | 页面表现 |
+  | --- | --- | --- |
+  | 默认 | 链接出现在回复中 | 卡片可点击 |
+  | 已打开 | 点击后 | 工作区展开并定位到该地址 |
+
+  ## 待确认问题
+  - 是否提供一个设置项，改回「在新标签打开」？
+</script>
+<!-- PROTO-DATA:END -->
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const CFG = JSON.parse($('#proto-config').textContent);
+const PAGES = CFG.groups.flatMap(g => g.pages.map(p => ({ ...p, group: g })));
+const page = id => PAGES.find(p => p.id === id);
+const ver = id => CFG.versions.find(v => v.id === id) || CFG.versions[0];
+const states = p => p?.states?.length ? p.states : [{ id: 'default', name: '默认' }];
+
+/* ---------- 设备：safe = [顶部留白, 底部留白, 小程序胶囊右侧留白] ---------- */
+const ICON = {
+  signal: `<svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect y="7.5" width="3" height="4.5" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" width="3" height="12" rx="1"/></svg>`,
+  wifi: `<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.1-1.2A10.3 10.3 0 0 0 8 .6 10.3 10.3 0 0 0 .9 3.4L2 4.6a8.6 8.6 0 0 1 6-2.4Zm0 3.3c1.4 0 2.7.5 3.7 1.4l1.1-1.2A7 7 0 0 0 8 3.9a7 7 0 0 0-4.8 1.8l1.1 1.2c1-.9 2.3-1.4 3.7-1.4Zm0 3.3c.6 0 1.1.2 1.5.5L8 11 6.5 9.3c.4-.3.9-.5 1.5-.5Z"/></svg>`,
+  battery: (l = .8) => `<svg width="27" height="13" viewBox="0 0 27 13" fill="currentColor"><rect x=".5" y=".5" width="23" height="12" rx="3.8" fill="none" stroke="currentColor" stroke-opacity=".38"/><rect x="2" y="2" width="${(20 * l).toFixed(1)}" height="9" rx="2.4"/><path d="M25 4.4v4.2c.8-.3 1.4-1.1 1.4-2.1s-.6-1.8-1.4-2.1Z" fill-opacity=".45"/></svg>`,
+  chevL: `<svg width="11" height="18" viewBox="0 0 11 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2 2 9l7 7"/></svg>`,
+  close: `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l10 10M14 4 4 14"/></svg>`,
+  more: `<svg width="22" height="6" viewBox="0 0 22 6" fill="currentColor"><circle cx="3" cy="3" r="2.2"/><circle cx="11" cy="3" r="2.8"/><circle cx="19" cy="3" r="2.2"/></svg>`,
+  target: `<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="10" r="3.4" fill="currentColor"/></svg>`,
+  lock: `<svg width="10" height="12" viewBox="0 0 10 12" fill="currentColor"><path d="M2.5 5V3.6a2.5 2.5 0 0 1 5 0V5h.6c.5 0 .9.4.9.9v5.2c0 .5-.4.9-.9.9H1.9a.9.9 0 0 1-.9-.9V5.9c0-.5.4-.9.9-.9h.6Zm1.2 0h2.6V3.6a1.3 1.3 0 0 0-2.6 0V5Z"/></svg>`,
+};
+const StatusBar = wide => wide
+  ? `<div class="sb sb-pad"><span><b>9:41</b>&nbsp;12月11日 周五</span><span>${ICON.wifi}<span>100%</span>${ICON.battery(1)}</span></div>`
+  : `<div class="sb"><span class="sb-l">9:41</span><span>${ICON.signal}<span class="g5">5G</span>${ICON.battery()}</span></div>`;
+const Frame = (top, height) => `<iframe class="view" title="预览" style="top:${top}px;height:${height}px"></iframe>`;
+const Home = w => `<div class="home" style="width:${w}px"></div>`;
+const Phone = (d, inner) => `<div class="shell phone"><i class="key l" style="top:128px;height:30px"></i><i class="key l" style="top:190px;height:62px"></i><i class="key l" style="top:266px;height:62px"></i><i class="key r" style="top:220px;height:98px"></i>
+  <div class="bezel"><div class="screen" style="width:${d.w}px;height:${d.h}px">${inner}</div></div></div>`;
+const DEV = {
+  web: { tab: 'Web', label: 'MacBook Pro 14″ · Safari', w: 1512, h: 930, top: 0, safe: [0, 0, 0],
+    shell: (d, t) => `<div class="macbook"><div class="lid"><div class="lid-bezel"><i class="cam"></i><div class="screen mac-screen" style="width:${d.w}px">
+      <div class="mac"><div class="titlebar"><div class="lights"><span></span><span></span><span></span></div><div class="addr">${ICON.lock}<span>${esc(t)}</span></div><div></div></div>
+      <div class="mac-body" style="height:${d.h}px">${Frame(0, d.h)}</div></div></div></div></div></div>` },
+  mp: { tab: '小程序', label: 'iPhone 15 Pro · 微信小程序', w: 393, h: 852, top: 0, safe: [54, 34, 100],
+    shell: d => Phone(d, Frame(0, d.h) + StatusBar() + `<div class="island"></div><div class="capsule"><span>${ICON.more}</span><i></i><span>${ICON.target}</span></div>` + Home(134)) },
+  h5: { tab: 'H5', label: 'iPhone 15 Pro · 微信内 H5', w: 393, h: 852, top: 98, safe: [0, 34, 0],
+    shell: (d, t) => Phone(d, Frame(d.top, d.h - d.top) + `<div class="browser">${d.back ? `<button data-action="back" style="display:flex;gap:16px;align-items:center" title="返回">${ICON.chevL}${ICON.close}</button>` : `<span>${ICON.close}</span>`}<b>${esc(t)}</b><span>${ICON.more}</span></div>` + StatusBar() + `<div class="island"></div>` + Home(134)) },
+  pad: { tab: '平板', label: 'iPad Air 11″', w: 820, h: 1180, top: 0, safe: [24, 20, 0],
+    shell: d => `<div class="shell pad"><i class="key h" style="top:-3px;right:80px;width:64px"></i><i class="key r" style="top:110px;height:54px"></i>
+      <div class="bezel"><i class="cam"></i><div class="screen" style="width:${d.w}px;height:${d.h}px">${Frame(0, d.h) + StatusBar(true) + Home(300)}</div></div></div>` },
+};
+const DEVKEYS = (CFG.devices || []).filter(k => DEV[k]);
+if (!DEVKEYS.length) DEVKEYS.push('mp');
+
+/* ---------- 页面文档（iframe srcdoc） ---------- */
+const BRIDGE = `(() => {
+  const post = m => parent.postMessage(Object.assign({ proto: 1 }, m), '*');
+  const toast = t => { const el = document.createElement('div'); el.textContent = t;
+    el.style.cssText = 'position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);max-width:72%;padding:10px 16px;border-radius:10px;background:rgba(0,0,0,.78);color:#fff;font-size:14px;line-height:1.5;text-align:center;z-index:9999;transition:opacity .3s';
+    document.body.appendChild(el); setTimeout(() => el.style.opacity = 0, 1200); setTimeout(() => el.remove(), 1500); };
+  window.proto = { toast, go: (page, state) => post({ goto: page, state }), state: s => post({ state: s }), back: () => post({ back: 1 }) };
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-goto],[data-state],[data-back],[data-toast]'); if (!el) return;
+    e.preventDefault(); const d = el.dataset, back = 'back' in d;
+    if (d.toast) toast(d.toast);
+    if (d.goto || d.state || back) setTimeout(() => post({ goto: d.goto, state: d.state, back }), d.toast ? 700 : 0);
+  });
+  window.lucide && lucide.createIcons();
+  const fillSafeArea = () => {
+    const clear = c => !c || c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
+    const el = document.body.firstElementChild, bg = el && getComputedStyle(el).backgroundColor;
+    if (clear(getComputedStyle(document.body).backgroundColor) && !clear(bg)) document.documentElement.style.background = bg;
+  };
+  addEventListener('load', () => { fillSafeArea(); setTimeout(fillSafeArea, 300); });
+})();`;
+
+function findScreen(p, s, v, d) {
+  const T = $$('template[data-screen]').filter(t => t.dataset.screen === p && (t.dataset.state || states(page(p))[0].id) === s);
+  const base = CFG.versions[0].id;
+  for (const vv of [v, '', base]) for (const dd of [d, '']) {
+    const t = T.find(t => (t.dataset.version || '') === vv && (t.dataset.device || '') === dd);
+    if (t) return { t, fallback: vv && vv !== v ? ver(vv) : null };
+  }
+  return null;
+}
+
+function screenDoc(p, s, v, d) {
+  const f = findScreen(p, s, v, d), [sat, sab, cap] = DEV[d].safe;
+  const heads = $$('template[data-head]').filter(t => !t.dataset.version || t.dataset.version === v).map(t => t.innerHTML).join('\n');
+  const body = f ? f.t.innerHTML
+    : `<div style="height:100vh;display:grid;place-items:center;color:#94a3b8;font:14px sans-serif;text-align:center">未绘制<br>${esc(p)} / ${esc(s)} / ${esc(v)}</div>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(page(p)?.name)}</title>
+<script src="https://cdn.tailwindcss.com"><\/script>
+<script>tailwind.config = { theme: { extend: { colors: ${JSON.stringify(ver(v).colors || {})} } } }<\/script>
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"><\/script>
+<style>:root{--sat:${sat}px;--sab:${sab}px;--cap:${cap}px}*{-webkit-tap-highlight-color:transparent}html,body{margin:0;min-height:100%;scrollbar-width:none}::-webkit-scrollbar{display:none}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;${f && 'bleed' in f.t.dataset ? '' : 'padding-top:var(--sat);padding-bottom:var(--sab);'}box-sizing:border-box}
+[data-goto],[data-state],[data-back],[data-toast]{cursor:pointer}</style>
+${heads}</head><body class="device-${d}">${body}<script>${BRIDGE}<\/script></body></html>`;
+}
+
+/* ---------- 挂载设备 ---------- */
+function mount(box, d, p, srcdoc, scale, lazy, v = S.v) {
+  box.innerHTML = `<div class="relative"><div class="absolute left-0 top-0 origin-top-left ${ver(v).dark ? 'sb-light' : ''}">${DEV[d].shell({ ...DEV[d], back: !lazy && box.id === 'stage' && hist.length > 0 }, page(p)?.name || '')}</div></div>`;
+  const fit = box.firstElementChild, dv = fit.firstElementChild, frame = $('iframe', dv);
+  const W = dv.offsetWidth, H = dv.offsetHeight;
+  const apply = () => { const s = Math.max(.05, scale(W, H)); dv.style.transform = `scale(${s})`; fit.style.width = `${W * s}px`; fit.style.height = `${H * s}px`; return s; };
+  const load = () => { frame.style.visibility = 'hidden'; frame.addEventListener('load', () => afterPaint(() => frame.style.visibility = ''), { once: true }); frame.srcdoc = srcdoc(); };
+  fits.push(apply);
+  if (!lazy) load();
+  else new IntersectionObserver((es, io) => es.some(e => e.isIntersecting) && (io.disconnect(), load()), { rootMargin: '400px' }).observe(box);
+  return { frame, apply, s: apply() };
+}
+
+const afterPaint = fn => requestAnimationFrame(() => requestAnimationFrame(fn));
+/* 新内容在隐藏的 iframe 里加载并完成样式后再替换，避免切换时闪白和无样式抖动 */
+function swapFrame(m, html) {
+  const nf = m.frame.cloneNode();
+  nf.style.visibility = 'hidden';
+  m.frame.parentElement.lastElementChild.after(nf);
+  m.frame = nf;
+  nf.addEventListener('load', () => afterPaint(() => {
+    if (m.frame !== nf) return;
+    nf.style.visibility = '';
+    $$('iframe', nf.parentElement).forEach(f => f !== nf && f.remove());
+  }), { once: true });
+  nf.srcdoc = html;
+}
+
+/* ---------- 状态 ---------- */
+const S = { m: 'live', v: CFG.versions[0].id, p: CFG.entry || PAGES[0].id, s: '', d: DEVKEYS[0], doc: '', q: '' };
+const hp = new URLSearchParams(location.hash.slice(1));
+for (const k of ['m', 'v', 'p', 's', 'd', 'doc']) if (hp.get(k)) S[k] = hp.get(k);
+if (!page(S.p)) S.p = PAGES[0].id;
+if (!states(page(S.p)).some(x => x.id === S.s)) S.s = states(page(S.p))[0].id;
+if (!DEVKEYS.includes(S.d)) S.d = DEVKEYS[0];
+S.v = ver(S.v).id;
+const hist = [];
+const collapsedGroups = new Set();
+let live = null, fits = [];
+
+function go(p, s, push = true) {
+  if (!page(p)) return console.warn('[proto] 不存在的页面', p);
+  if (push && (p !== S.p || s !== S.s)) hist.push([S.p, S.s]);
+  S.p = p; S.s = states(page(p)).some(x => x.id === s) ? s : states(page(p))[0].id; S.doc = '';
+  if (S.m !== 'compare') S.m = 'live';
+  render();
+}
+const back = () => hist.length && go(...hist.pop(), false);
+
+/* ---------- Markdown ---------- */
+const dedent = s => { const L = s.replace(/^\s*\n/, '').replace(/\s+$/, '').split('\n'); const n = Math.min(...L.filter(l => l.trim()).map(l => l.match(/^\s*/)[0].length)); return L.map(l => l.slice(n)).join('\n'); };
+const docText = key => $(`script[type="text/markdown"][data-doc="${key}"]`)?.textContent;
+function renderMd(root = document) {
+  $$('[data-md]', root).forEach(el => {
+    const t = docText(el.dataset.md);
+    if (el.dataset.done) return;
+    el.dataset.done = 1;
+    el.innerHTML = t ? marked.parse(dedent(t)) : `<p class="text-zinc-500">暂无文档：<code>data-doc="${esc(el.dataset.md)}"</code></p>`;
+    $$('code.language-mermaid', el).forEach(c => { const div = document.createElement('div'); div.className = 'mermaid not-prose my-4'; div.textContent = c.textContent; c.parentElement.replaceWith(div); });
+  });
+  runMermaid();
+}
+const runMermaid = () => window.mermaid?.run({ nodes: $$('.mermaid:not([data-processed])') }).catch(console.warn);
+addEventListener('mermaid-ready', runMermaid);
+
+/* ---------- 渲染 ---------- */
+const MODES = [['live', '真机交互', 'smartphone'], ['board', '全量画板', 'layout-grid'], ['compare', '多版对比', 'columns-3'], ['spec', '设计规范', 'palette']];
+const main = $('#main');
+const swatch = c => typeof c === 'string' ? c : c?.DEFAULT || c?.[500] || '#888';
+const flatColors = (o, pre = '') => Object.entries(o || {}).flatMap(([k, c]) => typeof c === 'object' ? flatColors(c, `${pre}${k}-`) : [[`${pre}${k}`.replace(/-DEFAULT$/, ''), c]]);
+
+function render() {
+  history.replaceState(null, '', '#' + new URLSearchParams(Object.fromEntries(['m', 'v', 'p', 's', 'd', 'doc'].filter(k => S[k]).map(k => [k, S[k]]))));
+  document.title = CFG.title || 'Prototype';
+  $('#title').textContent = CFG.title || 'Prototype';
+  $('#subtitle').textContent = CFG.subtitle || '';
+  $('#count').textContent = `${PAGES.length} Screens × ${CFG.versions.length}`;
+  $('#modes').innerHTML = MODES.map(([k, n, i]) => `<button data-mode="${k}" aria-pressed="${!S.doc && S.m === k}"><i data-lucide="${i}"></i><span class="hidden xl:inline">${n}</span></button>`).join('');
+  $('#versions').innerHTML = CFG.versions.map((v, i) => `<button data-ver="${v.id}" class="vchip ${v.id === S.v ? 'on' : ''}">
+    <span class="size-5 rounded-lg ring-1 ring-white/15" style="background:${swatch(v.colors?.primary)}"></span>${esc(v.name)}
+    ${v.tag ? `<span class="badge">${esc(v.tag)}</span>` : ''}<span class="text-[11px] text-zinc-500 w-4 text-center">${i + 1}</span></button>`).join('');
+  renderNav();
+  const mode = S.doc === 'global' ? 'global' : S.m;
+  const sig = { global: 'global', live: `live|${S.d}|${S.p}|${S.d === 'h5' && hist.length > 0}`, board: `board|${S.d}|${S.v}`, compare: `compare|${S.d}|${S.p}|${S.s}`, spec: `spec|${S.v}` }[mode] || '';
+  if (sig !== main.dataset.sig) {
+    main.dataset.sig = sig; live = null; fits = [];
+    ({ global: renderGlobal, live: renderLive, board: renderBoard, compare: renderCompare, spec: renderSpec }[mode] || renderLive)();
+    enter('#main > *');
+  } else if (mode === 'live' && live) patchLive();
+  renderDoc();
+  renderMd();
+  $('#global').setAttribute('aria-pressed', S.doc === 'global');
+  lucide.createIcons();
+  syncPills();
+}
+
+function patchLive() {
+  $$('[data-seg=state] button', main).forEach(b => b.setAttribute('aria-pressed', b.dataset.state === S.s));
+  $('[data-action=back]', main).disabled = !hist.length;
+  $('#stage .origin-top-left').classList.toggle('sb-light', !!ver(S.v).dark);
+  swapFrame(live, screenDoc(S.p, S.s, S.v, S.d));
+}
+
+/* ---------- 动效（Motion CDN 不可用时直接跳过） ---------- */
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const enter = sel => window.Motion && !reduce && Motion.animate(sel, { opacity: [0, 1] }, { duration: .2, ease: 'easeOut' });
+const pillAt = new Map();
+function syncPills() {
+  $$('.seg[data-seg]').forEach(seg => {
+    const on = $('button[aria-pressed="true"]', seg);
+    const pill = $('.seg-pill', seg) || seg.insertAdjacentElement('afterbegin', Object.assign(document.createElement('span'), { className: 'seg-pill' }));
+    if (!on) return pill.style.opacity = 0;
+    const to = { x: on.offsetLeft, w: on.offsetWidth }, from = pillAt.get(seg.dataset.seg) || to;
+    Object.assign(pill.style, { opacity: 1, top: `${on.offsetTop}px`, height: `${on.offsetHeight}px` });
+    pillAt.set(seg.dataset.seg, to);
+    if (window.Motion && !reduce && (from.x !== to.x || from.w !== to.w))
+      Motion.animate(pill, { x: [from.x, to.x], width: [from.w, to.w] }, { type: 'spring', stiffness: 520, damping: 40 });
+    else Object.assign(pill.style, { transform: `translateX(${to.x}px)`, width: `${to.w}px` });
+  });
+}
+
+function renderNav() {
+  const q = S.q.trim().toLowerCase();
+  let i = 0;
+  $('#nav').innerHTML = CFG.groups.map(g => {
+      const items = g.pages.map(p => {
+        const idx = String(++i).padStart(2, '0'), n = states(p).length;
+        if (q && !`${p.name} ${p.id}`.toLowerCase().includes(q)) return '';
+        return `<button data-page="${p.id}" class="navitem ${!S.doc && S.p === p.id ? 'on' : ''}"><span class="idx">${idx}</span><span class="flex-1 truncate text-left">${esc(p.name)}</span>${n > 1 ? `<span class="badge">${n} 态</span>` : ''}</button>`;
+      }).join('');
+      if (!items) return '';
+      return `<details data-group="${g.id}" ${q || !collapsedGroups.has(g.id) ? 'open' : ''} class="group/g">
+        <summary class="flex items-center gap-2 h-9 px-2 cursor-pointer list-none text-[13px] text-zinc-300 select-none">
+          <i data-lucide="chevron-right" class="size-4 text-zinc-500 transition group-open/g:rotate-90"></i><span class="flex-1">${esc(g.name)}</span><span class="badge">${g.pages.length}</span>
+        </summary><div class="space-y-0.5 pb-2">${items}</div></details>`;
+    }).join('');
+  lucide.createIcons({ root: $('#nav') });
+}
+
+function stateSeg() {
+  return `<span class="text-xs text-zinc-500">页面状态</span><div class="seg" data-seg="state">${states(page(S.p)).map(s => `<button data-state="${s.id}" aria-pressed="${s.id === S.s}">${esc(s.name)}</button>`).join('')}</div>`;
+}
+
+function renderLive() {
+  main.innerHTML = `<div class="h-full flex flex-col">
+    <div class="flex items-center gap-3 px-5 pt-4 flex-wrap">
+      <button data-action="back" class="btn-icon" ${hist.length ? '' : 'disabled'} title="返回上一页"><i data-lucide="arrow-left"></i></button>
+      ${stateSeg()}
+      ${DEVKEYS.length > 1 ? `<div class="seg ml-auto" data-seg="device">${DEVKEYS.map(k => `<button data-device="${k}" aria-pressed="${k === S.d}">${DEV[k].tab}</button>`).join('')}</div>` : ''}
+    </div>
+    <div id="stage" class="flex-1 min-h-0 grid place-items-center overflow-hidden"></div>
+    <div class="flex justify-end px-5 pb-3"><span id="chip" class="badge h-6 px-2.5 font-mono"></span></div>
+  </div>`;
+  const stage = $('#stage'), dk = S.d;
+  const m = mount(stage, dk, S.p, () => screenDoc(S.p, S.s, S.v, dk), (W, H) => Math.min(1, (stage.clientWidth - 48) / W, (stage.clientHeight - 32) / H));
+  live = m;
+  const chip = s => $('#chip').innerHTML = `${DEV[dk].label} · ${DEV[dk].w} × ${DEV[dk].h - DEV[dk].top} · ${Math.round(s * 100)}%`;
+  chip(m.s);
+  m.refit = () => chip(m.apply());
+}
+const ro = new ResizeObserver(() => { fits.forEach(f => f()); live?.refit?.(); syncPills(); });
+ro.observe(main); ro.observe($('header'));
+let raf = 0;
+main.addEventListener('pointermove', e => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => {
+  const r = main.getBoundingClientRect(); main.style.setProperty('--mx', `${e.clientX - r.left}px`); main.style.setProperty('--my', `${e.clientY - r.top}px`); }); });
+
+function renderBoard() {
+  const width = { web: 460, pad: 280, mp: 220, h5: 220 }[S.d];
+  main.innerHTML = `<div class="h-full overflow-y-auto p-6 space-y-10">${CFG.groups.map(g => `<section>
+    <h2 class="text-fg font-semibold mb-4 flex items-center gap-2">${esc(g.name)}<span class="badge">${g.pages.length}</span></h2>
+    <div class="flex flex-wrap gap-6">${g.pages.flatMap(p => states(p).map(s => `<button data-card="${p.id}" data-st="${s.id}" class="group text-left">
+      <div class="static-frame rounded-2xl transition group-hover:ring-2 ring-brand ring-offset-4 ring-offset-bg" data-p="${p.id}" data-s="${s.id}"></div>
+      <div class="mt-3 text-sm text-zinc-200">${esc(p.name)} ${states(p).length > 1 ? `<span class="badge ml-1">${esc(s.name)}</span>` : ''}</div>
+      <div class="font-mono text-[11px] text-zinc-500">${p.id}${states(p).length > 1 ? ` / ${s.id}` : ''}</div></button>`)).join('')}</div></section>`).join('')}</div>`;
+  $$('[data-p]', main).forEach(b => mount(b, S.d, b.dataset.p, () => screenDoc(b.dataset.p, b.dataset.s, S.v, S.d), W => width / W, true));
+}
+
+function renderCompare() {
+  main.innerHTML = `<div class="h-full flex flex-col">
+    <div class="flex items-center gap-3 px-5 pt-4 flex-wrap"><span class="text-fg font-medium">${esc(page(S.p).name)}</span>${stateSeg()}
+      ${DEVKEYS.length > 1 ? `<div class="seg ml-auto" data-seg="device">${DEVKEYS.map(k => `<button data-device="${k}" aria-pressed="${k === S.d}">${DEV[k].tab}</button>`).join('')}</div>` : ''}</div>
+    <div id="cmp" class="flex-1 min-h-0 overflow-auto"><div class="flex gap-10 p-6 w-max">${CFG.versions.map(v => {
+      const f = findScreen(S.p, S.s, v.id, S.d);
+      return `<div><button data-ver-live="${v.id}" class="flex items-center gap-2 mb-3 text-sm text-zinc-200 hover:text-brand">
+        <span class="size-3 rounded-full" style="background:${swatch(v.colors?.primary)}"></span>${esc(v.tag || '')} · ${esc(v.name)}
+        ${f?.fallback ? `<span class="badge text-amber-300">沿用 ${esc(f.fallback.tag || f.fallback.name)}</span>` : ''}</button>
+        <div class="static-frame" data-cv="${v.id}"></div></div>`;
+    }).join('')}</div></div></div>`;
+  const cmp = $('#cmp'), cols = Math.min(2, CFG.versions.length);
+  $$('[data-cv]', main).forEach(b => mount(b, S.d, S.p, () => screenDoc(S.p, S.s, b.dataset.cv, S.d), (W, H) => Math.min(1, (cmp.clientHeight - 110) / H, (cmp.clientWidth - 88) / cols / W), false, b.dataset.cv));
+}
+
+function renderSpec() {
+  const v = ver(S.v);
+  main.innerHTML = `<div class="h-full overflow-y-auto"><div class="max-w-4xl mx-auto p-8">
+    <p class="text-xs text-zinc-500">${esc(v.tag || '')}</p><h2 class="text-2xl text-fg font-semibold">${esc(v.name)} · 设计规范</h2>
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 my-6">${flatColors(v.colors).map(([k, c]) => `<div class="rounded-xl overflow-hidden ring-1 ring-white/10 bg-white/[.03]">
+      <div class="h-16" style="background:${c}"></div><div class="p-2.5"><div class="text-sm text-fg">${esc(k)}</div><div class="font-mono text-[11px] text-zinc-500">${esc(c)}</div></div></div>`).join('')}</div>
+    <div class="md" data-md="spec:${v.id}"></div></div></div>`;
+}
+
+function renderGlobal() {
+  main.innerHTML = `<div class="h-full overflow-y-auto"><div class="max-w-4xl mx-auto p-8"><h2 class="text-2xl text-fg font-semibold mb-6">全局说明</h2><div class="md" data-md="global"></div></div></div>`;
+}
+
+function renderDoc() {
+  const p = page(S.p), f = findScreen(S.p, S.s, S.v, S.d), doc = $('#doc'), sig = `${p.id}|${f?.fallback?.id || ''}`;
+  if (doc.dataset.sig === sig) return;
+  const samePage = doc.dataset.sig?.startsWith(`${p.id}|`);
+  doc.dataset.sig = sig;
+  if (!samePage) { doc.scrollTop = 0; afterPaint(() => enter('#doc > *')); }
+  doc.innerHTML = `<div class="p-5 border-b border-line sticky top-0 bg-card/90 backdrop-blur z-10">
+      <div class="flex items-center justify-between"><span class="font-mono text-xs text-zinc-500">${p.id}</span><span class="badge">${esc(p.group.name)}</span></div>
+      <h2 class="text-xl text-fg font-semibold mt-1">${esc(p.name)}</h2>
+      ${p.desc ? `<p class="text-sm text-zinc-400 mt-1">${esc(p.desc)}</p>` : ''}
+      ${f?.fallback ? `<p class="text-xs text-amber-300 mt-2">当前版本未单独绘制此页，沿用「${esc(f.fallback.tag || f.fallback.name)}」</p>` : ''}
+    </div><div class="p-5 md" data-md="page:${p.id}"></div>`;
+}
+
+/* ---------- 事件 ---------- */
+const panel = (id, open) => { $(`#${id}`).classList.toggle('collapsed', !open); localStorage.setItem(`proto.${id}`, open ? '1' : '0'); setTimeout(() => live?.refit?.(), 220); };
+['left', 'right'].forEach(id => panel(id, localStorage.getItem(`proto.${id}`) !== '0'));
+
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#goto:"]');
+  if (a) { e.preventDefault(); const [p, s] = a.getAttribute('href').slice(6).split('/'); return go(p, s); }
+  const t = e.target.closest('button'); if (!t) return;
+  const d = t.dataset;
+  if (t.id === 'tgl-left') panel('left', $('#left').classList.contains('collapsed'));
+  else if (t.id === 'tgl-right') panel('right', $('#right').classList.contains('collapsed'));
+  else if (d.mode) { S.m = d.mode; S.doc = ''; render(); }
+  else if (d.ver) { S.v = d.ver; render(); }
+  else if (d.verLive) { S.v = d.verLive; S.m = 'live'; render(); }
+  else if (d.page) { if (S.m !== 'compare') S.m = 'live'; go(d.page); }
+  else if (d.card) { S.m = 'live'; go(d.card, d.st); }
+  else if (d.doc) { S.doc = S.doc === d.doc ? '' : d.doc; render(); }
+  else if (d.state) go(S.p, d.state);
+  else if (d.device) { S.d = d.device; render(); }
+  else if (d.action === 'back') back();
+});
+$('#nav').addEventListener('toggle', e => { const g = e.target.dataset?.group; if (g && !S.q) e.target.open ? collapsedGroups.delete(g) : collapsedGroups.add(g); }, true);
+$('#search').addEventListener('input', e => { S.q = e.target.value; renderNav(); });
+$('#search').addEventListener('keydown', e => { if (e.key === 'Enter') $('#nav [data-page]')?.click(); });
+addEventListener('message', e => {
+  const m = e.data;
+  if (!m?.proto || !live || e.source !== live.frame.contentWindow) return;
+  if (m.back) back();
+  else if (m.goto) go(m.goto, m.state);
+  else if (m.state) go(S.p, m.state);
+});
+
+render();
+</script>
+</body>
+</html>

@@ -7,6 +7,14 @@
 
  - 修复 Windows 下点击输出中的文件链接打开工作区报「Path not found」：路径解析兼容盘符绝对路径（`D:\...` 不再被当相对路径拼坏），`?path=` 定位、项目匹配、面包屑、相对路径剥离统一忽略分隔符差异；POSIX 行为不变（新旧实现对拍验证）。
 
+## 0.4.1（2026-12-17）
+
+- 新增 `ui.open_url` 与 `ui.read_page` 工具：前者让内置浏览器打开指定地址，后者读取当前页面的标题、正文与 HTML（只能读同源页面，跨域时如实报错并建议改用网页抓取），刚打开地址时会短暂等待页面加载完成。
+- 内置浏览器：工作区顶栏地球图标打开浏览器（占满工作区，可再点关闭）；地址栏支持后退/前进/刷新/系统浏览器打开，裸主机名自动补 `http://`，只接受 http/https；状态写入 `?browser=` 可刷新还原；聊天里的外链卡片改为在工作区打开。
+- 浏览器默认页：暖色渐变底 + 「快速打开（本应用）」+ 最近访问（本地保存，最多 8 条，可清空）；默认页也占一项历史，前进后退可回到默认页。
+
+- 新增 `ui.get_session` 工具：读取当前浏览器窗口信息（地址、来源、路径、标题、视口尺寸、像素比、可见性、焦点、语言、时区、UA、工作区开合、当前会话与项目）和当前站点可读的 Cookie（HttpOnly 的由浏览器隐藏，结果里如实说明）；窗口信息通过官方 RPC 回写给 agent。
+
  - 桌面壳支持 Windows：新增 `scripts/build-desktop.ps1`，本地构建 NSIS 安装包（`dist/橙子AI-setup.exe`），与 macOS 版 `build-desktop.sh` 对齐同一套「typecheck → webapp build → 组装 runtime.tar → Tauri build」流程；编译目录默认在 `$env:APP_ROOT\build`，支持 `-ReuseStaging` 复用上次 staging、`-SkipTar` 沿用现有归档。
  - 内置 runtime 使用 bun ≥ 1.4.5：Bun 1.4.0 Windows 的 BigInt 移位上限 bug 会在启动链炸掉 `psychoscript`（`1n << 2**20` 直接 RangeError）；打包脚本对候选 bun 做 BigInt 冒烟测试，不过关自动换用 npm 最新版。
  - `apps/server/src/app-info.ts` 的 SDK 版本读取兼容两种依赖布局：bun 工作区（依赖在 `apps/server/node_modules`）与 npm 平铺（hoist 到 `apps/node_modules`）按序探测，避免启动时 ENOENT。

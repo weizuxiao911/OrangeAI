@@ -40,6 +40,8 @@ export interface ChatProps {
   readonly onOpenImage?: ((src: string, name: string) => void) | undefined
   /** 点击消息里的本地文件链接：在右侧工作区打开。 */
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+  /** 点击消息里的外链：在工作区内置浏览器打开。 */
+  readonly onOpenURL?: ((url: string) => void) | undefined
 }
 
 const toolInput = (
@@ -630,6 +632,7 @@ const PartView = (props: {
   readonly base?: string | undefined
   readonly onOpenImage?: ((src: string, name: string) => void) | undefined
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+  readonly onOpenURL?: ((url: string) => void) | undefined
 }) => {
   const text = () => {
     const value = props.part()
@@ -654,6 +657,7 @@ const PartView = (props: {
           baseDirectory={props.base}
           onOpenImage={props.onOpenImage}
           onOpenFile={props.onOpenFile}
+          onOpenURL={props.onOpenURL}
         />
       </Match>
       <Match when={reasoning() !== undefined}>
@@ -679,6 +683,7 @@ const Assistant = (props: {
   readonly onQuote?: ((text: string) => void) | undefined
   readonly onOpenImage?: ((src: string, name: string) => void) | undefined
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+  readonly onOpenURL?: ((url: string) => void) | undefined
 }) => {
   const parts = createMemo(() => props.messages.flatMap((message) => message.content))
   const blocks = createMemo(() => groupParts(parts()))
@@ -767,6 +772,7 @@ const Assistant = (props: {
                         base={props.base}
                         onOpenImage={props.onOpenImage}
                         onOpenFile={props.onOpenFile}
+                        onOpenURL={props.onOpenURL}
                       />
                     )}
                   </Show>
@@ -1406,6 +1412,7 @@ export const Chat = (props: ChatProps) => {
                       onQuote={props.onQuote}
                       onOpenImage={props.onOpenImage}
                       onOpenFile={props.onOpenFile}
+                      onOpenURL={props.onOpenURL}
                     />
                   )}
                 </Match>

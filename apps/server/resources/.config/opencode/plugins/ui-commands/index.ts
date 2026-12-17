@@ -64,7 +64,10 @@ export default Plugin.define({
     let registration: Awaited<ReturnType<typeof ctx.rpc.register<typeof OrangeAIUI>>> | undefined
     // Command id -> resolver. The webapp reports back through `report` so the
     // agent tool can wait for a real result instead of "已下发指令".
-    const pending = new Map<string, (data: Record<string, unknown>) => void>()
+    // 插件可能按 Location 实例化多次，工具执行与 report 回执可能落在不同实例，
+    // 因此把这张表挂在进程级 globalThis 上共享。
+    const shared = globalThis as { __orangeUICmdPending?: Map<string, (data: Record<string, unknown>) => void> }
+    const pending = (shared.__orangeUICmdPending ??= new Map())
 
     registration = await ctx.rpc.register(OrangeAIUI, {
       dispatch: async (input, toolCtx) => {
@@ -88,7 +91,10 @@ export default Plugin.define({
             data,
           })
         }
-        if ((kind === "project" || kind === "refresh") && typeof raw.id === "string") {
+        if (
+          (kind === "project" || kind === "refresh" || kind === "session" || kind === "page") &&
+          typeof raw.id === "string"
+        ) {
           const resolve = pending.get(raw.id)
           if (resolve) {
             pending.delete(raw.id)
@@ -184,6 +190,135 @@ export default Plugin.define({
               "open_session",
               { sessionID: raw.sessionID },
               context.sessionID,
+            ),
+          }
+        },
+      })
+
+      editor.add({
+        name: "get_session",
+        description:
+          "读取当前浏览器窗口的信息（地址、标题、视口尺寸、可见性、时区等）和当前站点可读的 Cookie（HttpOnly 的读不到）。",
+        input: { type: "object", properties: {}, additionalProperties: false },
+        options: { namespace: "ui", codemode: true },
+        execute: async (_input, context) => {
+          const id = newID("cmd")
+          const result = await new Promise<Record<string, unknown>>((resolve) => {
+            const timer = setTimeout(() => {
+              pending.delete(id)
+              resolve({ ok: false, error: "webapp 未在 10 秒内响应，请确认页面已打开" })
+            }, 10_000)
+            pending.set(id, (data) => {
+              clearTimeout(timer)
+              resolve(data)
+            })
+            void registration!.events
+              .emit("command", {
+                id,
+                action: "get_session",
+                args: {},
+                sessionID: context.sessionID,
+              })
+              .catch((error) => {
+                clearTimeout(timer)
+                pending.delete(id)
+                resolve({
+                  ok: false,
+                  error: error instanceof Error ? error.message : String(error),
+                })
+              })
+          })
+          if (result.ok !== true) {
+            throw new Error(`读取窗口信息失败：${String(result.error ?? "未知错误")}`)
+          }
+          return {
+            content: JSON.stringify(
+              {
+                window: result.window,
+                cookies: result.cookies,
+                cookieNote: result.cookieNote,
+              },
+              null,
+              2,
+            ),
+          }
+        },
+      })
+
+      editor.add({
+        name: "open_url",
+        description: "在工作区的内置浏览器里打开一个网页地址（http/https）。",
+        input: {
+          type: "object",
+          properties: { url: { type: "string" } },
+          required: ["url"],
+          additionalProperties: false,
+        },
+        options: { namespace: "ui", codemode: true },
+        execute: async (input, context) => {
+          const raw = input as { url?: string }
+          const url = typeof raw.url === "string" ? raw.url.trim() : ""
+          if (!/^https?:\/\//i.test(url)) throw new Error("url 必须是 http/https 地址")
+          return { content: await emit("open_url", { url }, context.sessionID) }
+        },
+      })
+
+      editor.add({
+        name: "read_page",
+        description:
+          "读取内置浏览器当前页面的内容（标题、正文文本、HTML）。只能读取同源页面；跨域页面会被浏览器同源策略拒绝，此时可改用网页抓取工具。",
+        input: {
+          type: "object",
+          properties: {
+            textOnly: { type: "boolean" },
+          },
+          additionalProperties: false,
+        },
+        options: { namespace: "ui", codemode: true },
+        execute: async (input, context) => {
+          const raw = input as { textOnly?: boolean }
+          const id = newID("cmd")
+          const result = await new Promise<Record<string, unknown>>((resolve) => {
+            const timer = setTimeout(() => {
+              pending.delete(id)
+              resolve({ ok: false, error: "webapp 未在 10 秒内响应，请确认页面已打开" })
+            }, 10_000)
+            pending.set(id, (data) => {
+              clearTimeout(timer)
+              resolve(data)
+            })
+            void registration!.events
+              .emit("command", {
+                id,
+                action: "read_page",
+                args: {},
+                sessionID: context.sessionID,
+              })
+              .catch((error) => {
+                clearTimeout(timer)
+                pending.delete(id)
+                resolve({
+                  ok: false,
+                  error: error instanceof Error ? error.message : String(error),
+                })
+              })
+          })
+          if (result.ok !== true) {
+            throw new Error(`读取页面失败：${String(result.error ?? "未知错误")}`)
+          }
+          const text = typeof result.text === "string" ? result.text : ""
+          const html = typeof result.html === "string" ? result.html : ""
+          const clipped = text.length > 20_000 ? `${text.slice(0, 20_000)}\n…（已截断）` : text
+          return {
+            content: JSON.stringify(
+              {
+                url: result.url,
+                title: result.title,
+                text: clipped,
+                ...(raw.textOnly === true ? {} : { html: html.length > 60_000 ? `${html.slice(0, 60_000)}…（已截断）` : html }),
+              },
+              null,
+              2,
             ),
           }
         },
