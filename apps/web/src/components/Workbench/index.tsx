@@ -44,6 +44,8 @@ export interface WorkbenchProps {
   /** ?browser=：内置浏览器要打开的地址；undefined 表示浏览器关闭。 */
   readonly browser?: string | undefined
   readonly onBrowserNavigate: (url: string) => void
+  /** 内置浏览器地址栏输入本地文件时，转交工作区预览打开。 */
+  readonly onBrowserOpenFile?: ((path: string) => void) | undefined
   readonly onBrowserClose: () => void
 }
 
@@ -490,6 +492,7 @@ export const Workbench = (props: WorkbenchProps) => {
               <BrowserPanel
                 url={props.browser ?? ""}
                 onNavigate={props.onBrowserNavigate}
+                onOpenFile={props.onBrowserOpenFile}
                 onClose={props.onBrowserClose}
               />
             </Show>

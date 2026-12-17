@@ -5960,6 +5960,11 @@ export const Chatbot = (props: ChatbotProps) => {
             externalRefresh={workspaceRefreshNonce()}
             browser={browserURL()}
             onBrowserNavigate={(url) => writeWorkbenchState({ open: true, browser: url })}
+            onBrowserOpenFile={(path) => {
+              // 本地文件不在浏览器里渲染：关掉浏览器面板，交给工作区文件预览。
+              writeWorkbenchState({ browser: null })
+              uiActions.openFile(path)
+            }}
             onBrowserClose={() => writeWorkbenchState({ browser: null })}
           />
         </>

@@ -6,13 +6,37 @@ export interface BrowserPanelProps {
   readonly url: string
   /** 地址变化（导航、后退、前进）时回写 URL 状态。 */
   readonly onNavigate: (url: string) => void
+  /** 地址栏输入本地文件（file:// 或路径）时转交工作区预览打开。 */
+  readonly onOpenFile?: ((path: string) => void) | undefined
   readonly onClose: () => void
 }
 
-/** 只接受 http / https；裸主机名补 http://，其它协议返回错误文案。 */
-export const normalizeAddress = (input: string): { url: string } | { error: string } => {
+/** 本地文件输入：file:// URL、POSIX 绝对路径、Windows 盘符路径或 ./ ../ 相对路径。 */
+const localFilePath = (value: string): string | undefined => {
+  if (/^file:\/\//i.test(value)) {
+    try {
+      const url = new URL(value)
+      if (url.host.length > 0 && url.host !== "localhost") return undefined
+      const path = decodeURIComponent(url.pathname)
+      // Windows：file:///D:/x 的 pathname 是 /D:/x，去掉盘符前的斜杠。
+      return /^\/[A-Za-z]:[\\/]/.test(path) ? path.slice(1) : path
+    } catch {
+      return undefined
+    }
+  }
+  if (/^[A-Za-z]:[\\/]/.test(value)) return value
+  if (value.startsWith("/") || value.startsWith("./") || value.startsWith("../")) return value
+  return undefined
+}
+
+/** 只接受 http / https 与本地文件；裸主机名补 http://，其它协议返回错误文案。 */
+export const normalizeAddress = (
+  input: string,
+): { url: string } | { file: string } | { error: string } => {
   const value = input.trim()
   if (value.length === 0) return { error: "请输入地址" }
+  const file = localFilePath(value)
+  if (file !== undefined) return { file }
   if (/^https?:\/\//i.test(value)) return { url: value }
   if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return { error: "只支持 http / https 地址" }
   if (/^[a-z0-9.-]+(?::\d+)?(?:\/|$)/i.test(value)) return { url: `http://${value}` }
@@ -69,9 +93,13 @@ export const BrowserPanel = (props: BrowserPanelProps) => {
     setAddress(url)
     if (url.length === 0) return
     if (/^https?:\/\//i.test(url)) {
-      const next = [url, ...recent().filter((item) => item !== url)].slice(0, RECENT_MAX)
-      setRecent(next)
-      writeRecent(next)
+      // 本 effect 读取 recent()，写回必须判等：每次都 set 新数组会无限自触发。
+      const current = recent()
+      const next = [url, ...current.filter((item) => item !== url)].slice(0, RECENT_MAX)
+      if (next.length !== current.length || next.some((item, index) => item !== current[index])) {
+        setRecent(next)
+        writeRecent(next)
+      }
     }
     const list = history()
     const index = cursor()
@@ -96,6 +124,15 @@ export const BrowserPanel = (props: BrowserPanelProps) => {
     const result = normalizeAddress(address())
     if ("error" in result) {
       setError(result.error)
+      return
+    }
+    if ("file" in result) {
+      if (props.onOpenFile) {
+        setError("")
+        props.onOpenFile(result.file)
+        return
+      }
+      setError("本地文件请在工作区预览打开")
       return
     }
     navigate(result.url)
@@ -147,7 +184,7 @@ export const BrowserPanel = (props: BrowserPanelProps) => {
           <input
             class="browser-panel__input"
             value={address()}
-            placeholder="输入网址，回车打开"
+            placeholder="输入网址或本地文件路径，回车打开"
             aria-label="地址"
             spellcheck={false}
             onInput={(event) => {

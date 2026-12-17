@@ -5,7 +5,9 @@
  * permits inline/external scripts and styles, so prototypes execute their full
  * JavaScript (Tailwind CDN, history API, localStorage, fetch). Relative assets
  * are rewritten to the official file-read operation so local image/CSS/script
- * references keep working without adding a server endpoint.
+ * references keep working without adding a server endpoint. Markup attributes
+ * and CSS are rewritten at build time; URLs constructed from JavaScript are
+ * handled by a runtime shim injected before the page scripts.
  */
 const REMOTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?)/i
 
@@ -146,6 +148,81 @@ const CSP = [
   "form-action 'none'",
 ].join("; ")
 
+/** 序列化后转义 `<`，路径里出现 `</script>` 也不会提前闭合注入的脚本。 */
+const embed = (value: string): string => JSON.stringify(value).replace(/</g, "\\u003c")
+
+/**
+ * 运行时 URL 垫片：把脚本里构造的相对地址（`new Image().src = "assets/x.png"`、
+ * `fetch("./data.json")`、动态创建的 audio/video）也改写到文件读取接口。
+ * 构建期只能改写标记属性与 CSS；canvas/游戏型原型从脚本加载素材时，相对地址
+ * 会落到应用自身的源上 404，随后 drawImage 抛错、动画直接停死。
+ */
+export const runtimeUrlShim = (directory: string, base: string): string => `<script>(function(){
+  var DIR = ${embed(directory)};
+  var BASE = ${embed(base)};
+  function encodePath(p){ return p.split('/').map(encodeURIComponent).join('/'); }
+  function normalizePath(target){
+    var raw = target.charAt(0) === '/' ? target.slice(1) : (BASE ? BASE + '/' + target : target);
+    var parts = raw.split('/'), out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var part = parts[i];
+      if (!part || part === '.') continue;
+      if (part === '..') { out.pop(); continue; }
+      out.push(part);
+    }
+    return out.join('/');
+  }
+  var REMOTE = /^(?:[a-z][a-z0-9+.-]*:|\\/\\/|#|\\?)/i;
+  function fixUrl(value){
+    if (typeof value !== 'string') return value;
+    var trimmed = value.trim();
+    if (!trimmed || REMOTE.test(trimmed)) return value;
+    var cut = trimmed.search(/[?#]/);
+    var pathPart = cut < 0 ? trimmed : trimmed.slice(0, cut);
+    var suffix = cut < 0 ? '' : trimmed.slice(cut);
+    // 已经改写过（或指向应用自身接口）的地址保持原样，避免二次拼接。
+    if (!pathPart || pathPart.indexOf('/api/fs/read/') === 0) return value;
+    return '/api/fs/read/' + encodePath(normalizePath(pathPart)) + '?location%5Bdirectory%5D=' + encodeURIComponent(DIR) + suffix;
+  }
+  function wrapSrc(proto){
+    if (!proto) return;
+    var desc = Object.getOwnPropertyDescriptor(proto, 'src');
+    if (!desc || !desc.set || !desc.get) return;
+    Object.defineProperty(proto, 'src', {
+      configurable: true,
+      enumerable: desc.enumerable,
+      get: desc.get,
+      set: function(value){ desc.set.call(this, fixUrl(value)); }
+    });
+  }
+  wrapSrc(window.HTMLImageElement && HTMLImageElement.prototype);
+  wrapSrc(window.HTMLMediaElement && HTMLMediaElement.prototype);
+  wrapSrc(window.HTMLSourceElement && HTMLSourceElement.prototype);
+  wrapSrc(window.HTMLScriptElement && HTMLScriptElement.prototype);
+  var nativeSetAttribute = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function(name, value){
+    var lower = String(name).toLowerCase();
+    if ((lower === 'src' || lower === 'poster') && (this instanceof HTMLImageElement || this instanceof HTMLMediaElement || this instanceof HTMLSourceElement || this instanceof HTMLScriptElement)) {
+      value = fixUrl(value);
+    }
+    return nativeSetAttribute.call(this, name, value);
+  };
+  var nativeFetch = window.fetch;
+  if (typeof nativeFetch === 'function') {
+    window.fetch = function(input, init){
+      if (typeof input === 'string') input = fixUrl(input);
+      else if (input instanceof URL) input = fixUrl(input.href);
+      return nativeFetch.call(this, input, init);
+    };
+  }
+  var nativeOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function(method, url){
+    var args = Array.prototype.slice.call(arguments);
+    if (typeof url === 'string') args[1] = fixUrl(url);
+    return nativeOpen.apply(this, args);
+  };
+})();<\/script>`
+
 /**
  * 预览兜底垫片：
  * 1) 仅当浏览器拒绝访问 localStorage/sessionStorage（opaque origin 抛
@@ -204,8 +281,8 @@ export const buildHtmlPreview = async (
   meta.setAttribute("http-equiv", "Content-Security-Policy")
   meta.setAttribute("content", CSP)
   head.prepend(meta)
-  // 兜底垫片紧随 CSP 之后、先于页面脚本注入；同源下自动跳过。
-  meta.insertAdjacentHTML("afterend", STORAGE_SHIM)
+  // 兜底垫片紧随 CSP 之后、先于页面脚本注入。
+  meta.insertAdjacentHTML("afterend", runtimeUrlShim(directory, base) + STORAGE_SHIM)
 
   rewriteAttributes(doc, base, directory)
   await inlineLocalAssets(doc, base, directory)
