@@ -1,10 +1,10 @@
 //! 橙子AI桌面托盘壳（Tauri）。
 //!
 //! 只做四件事，不渲染任何页面：
-//!   1. 常驻 macOS 菜单栏（托盘），右键菜单 5 项；
+//!   1. 常驻托盘（macOS 菜单栏 / Windows 系统托盘），右键菜单 5 项；
 //!   2. 拉起并守护内置 bun server（:34096），意外退出自动重启；
 //!   3. 「打开工作台」用系统浏览器访问 http://127.0.0.1:34096/；
-//!   4. 退出时优雅带走 server（先 SIGTERM，超时才 SIGKILL）。
+//!   4. 退出时优雅带走 server（Unix 先 SIGTERM，超时才 SIGKILL；Windows 直接结束进程）。
 //!
 //! macOS 26 坑：.app 主可执行文件创建的状态栏项会被系统放到屏幕外。
 //! 托盘改由「同一份二进制 + --tray-helper」的独立进程创建（见参考实现）。
@@ -17,6 +17,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -114,11 +116,19 @@ fn data_dir() -> Option<PathBuf> {
     }
 }
 
-/// .app 内 Resources 目录（内含 app/ 与 runtime/bun）
+/// bundle 内资源目录（内含 runtime.tar）：
+/// macOS = .app 内 Contents/Resources；Windows = NSIS 安装目录（与 exe 同级）。
 fn resources_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    // Contents/MacOS/OrangeAI-tray -> Contents/MacOS -> Contents -> Resources
-    exe.parent()?.parent()?.join("Resources").into()
+    #[cfg(windows)]
+    {
+        exe.parent().map(|dir| dir.to_path_buf())
+    }
+    #[cfg(not(windows))]
+    {
+        // Contents/MacOS/OrangeAI-tray -> Contents/MacOS -> Contents -> Resources
+        exe.parent()?.parent()?.join("Resources").into()
+    }
 }
 
 /// 解压后的 runtime 目录：<data>/runtime（内含 app/ 与 runtime/bun）
@@ -130,8 +140,20 @@ fn app_dir() -> Option<PathBuf> {
     runtime_dir().map(|dir| dir.join("app"))
 }
 
+/// runtime 归档内 bun 二进制的相对路径（Windows 带 .exe 后缀）。
+fn runtime_bun_rel() -> &'static str {
+    #[cfg(windows)]
+    {
+        "runtime/bun.exe"
+    }
+    #[cfg(not(windows))]
+    {
+        "runtime/bun"
+    }
+}
+
 fn bun_binary() -> Option<PathBuf> {
-    let candidate = runtime_dir()?.join("runtime/bun");
+    let candidate = runtime_dir()?.join(runtime_bun_rel());
     if candidate.is_file() {
         Some(candidate)
     } else {
@@ -170,7 +192,7 @@ fn ensure_runtime_extracted() -> Option<PathBuf> {
     };
     let marker_value = fs::read_to_string(&marker).unwrap_or_default();
     let ready = target.join("app/server/src/index.ts").is_file()
-        && target.join("runtime/bun").is_file();
+        && target.join(runtime_bun_rel()).is_file();
     if ready && marker_value.trim() == fingerprint {
         return Some(target);
     }
@@ -214,6 +236,10 @@ fn ensure_runtime_extracted() -> Option<PathBuf> {
 }
 
 fn tray_helper_path() -> Option<PathBuf> {
+    // Windows 的进程启动要求 .exe 后缀；macOS 保持原名。
+    #[cfg(windows)]
+    return data_dir().map(|dir| dir.join("bin/OrangeAI-tray.exe"));
+    #[cfg(not(windows))]
     data_dir().map(|dir| dir.join("bin/OrangeAI-tray"))
 }
 
@@ -224,7 +250,9 @@ fn workbench_url(port: u16) -> String {
 fn open_url(url: &str) {
     #[cfg(target_os = "macos")]
     let _ = Command::new("open").arg(url).spawn();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    let _ = Command::new("cmd").args(["/c", "start", "", url]).creation_flags(0x0800_0000).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
     let _ = Command::new("xdg-open").arg(url).spawn();
 }
 
@@ -511,11 +539,14 @@ fn install_tray_helper(current: &Path, target: &Path) -> Result<(), String> {
         fs::set_permissions(&temp, fs::Permissions::from_mode(0o755))
             .map_err(|error| format!("设置 helper 权限失败：{error}"))?;
     }
-    // 升级替换 .app 期间可能读到半个二进制，签名为空会被系统 SIGKILL。
-    let checked = Command::new("codesign").arg("-v").arg(&temp).output();
-    if !matches!(checked, Ok(output) if output.status.success()) {
-        let _ = fs::remove_file(&temp);
-        return Err("helper 签名校验失败（源文件可能正在被替换）".into());
+    // 升级替换 .app 期间可能读到半个二进制，签名为空会被系统 SIGKILL（macOS 专属校验）。
+    #[cfg(target_os = "macos")]
+    {
+        let checked = Command::new("codesign").arg("-v").arg(&temp).output();
+        if !matches!(checked, Ok(output) if output.status.success()) {
+            let _ = fs::remove_file(&temp);
+            return Err("helper 签名校验失败（源文件可能正在被替换）".into());
+        }
     }
     fs::rename(&temp, target).map_err(|error| format!("安装 helper 失败：{error}"))?;
     Ok(())
@@ -595,10 +626,15 @@ fn dispatch_menu(handle: &AppHandle, id: &str) {
             let target = if dir.join("server.log").is_file() {
                 dir.join("server.log")
             } else {
-                dir
+                dir.clone()
             };
             #[cfg(target_os = "macos")]
             let _ = Command::new("open").arg(&target).spawn();
+            #[cfg(windows)]
+            {
+                let _ = fs::create_dir_all(&dir);
+                let _ = Command::new("explorer").arg(&target).spawn();
+            }
         }
         "quit" => {
             let state = handle.state::<ShellState>();
@@ -644,18 +680,26 @@ fn run_tray_helper() {
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&status, &open, &restart, &logs, &quit])?;
 
+            #[cfg(windows)]
+            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
+            #[cfg(not(windows))]
             let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/trayTemplate.png"))?;
-            let tray = TrayIconBuilder::new()
+            #[allow(unused_mut)]
+            let mut tray_builder = TrayIconBuilder::new()
                 .icon(icon)
-                .icon_as_template(true)
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|_app, event| {
                     let payload = json!({ "evt": "click", "id": event.id.as_ref() });
                     println!("{payload}");
                     let _ = std::io::stdout().flush();
-                })
-                .build(app)?;
+                });
+            // 模板图标是 macOS 菜单栏的渲染约定，Windows 用普通彩色图标。
+            #[cfg(target_os = "macos")]
+            {
+                tray_builder = tray_builder.icon_as_template(true);
+            }
+            let tray = tray_builder.build(app)?;
 
             // 读 stdin 状态：更新菜单文案
             let status_item = status.clone();

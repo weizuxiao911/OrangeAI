@@ -1,6 +1,6 @@
 # desktop — 橙子AI桌面托盘壳
 
-Tauri 托盘应用：常驻 macOS 菜单栏，拉起并守护内置 bun server（`:34096`），用系统浏览器打开工作台。
+Tauri 托盘应用：常驻系统托盘（macOS 菜单栏 / Windows 托盘），拉起并守护内置 bun server（`:34096`），用系统浏览器打开工作台。macOS 产出 dmg，Windows 产出 NSIS 安装包（exe）。
 
 ## 设计
 
@@ -53,10 +53,13 @@ desktop/
 ## 构建
 
 ```bash
-bash scripts/build-desktop.sh
+bash scripts/build-desktop.sh        # macOS，产出 dist/橙子AI.dmg
+powershell scripts/build-desktop.ps1 # Windows，产出 dist/橙子AI-setup.exe
 ```
 
 流程：typecheck → webapp build → 组装 runtime 并打成 `runtime.tar`（保留符号链接）→ 把 `desktop/` 复制到应用根的 `build/`（源码在 `~/Documents` 下时避开 macOS TCC 导致的 `EPERM`）→ `cargo tauri build --bundles dmg` → 只把 dmg 复制到仓库根，并清理仓库根与构建目录里的 `.app` 中间产物。本地不交付 `.app`。可用 `BUILD_DIR` 指定编译目录。
+
+Windows 版对齐同一套流程：`build-desktop.ps1` 同样组装 runtime.tar（Windows 的 node_modules 是真实目录，无符号链接问题），编译目录默认 `$env:APP_ROOT\build`（可用 `BUILD_DIR` 覆盖），Tauri CLI 优先 `cargo tauri`、缺失时用 `bunx @tauri-apps/cli@2.11.4`，bundle 目标为 NSIS。Rust（MSVC）与 Windows SDK 是前置依赖。
 
 升级机制：解压 marker 记录 `runtime.tar` 的「大小:修改时间」指纹，客户端启动时若指纹变化则清掉旧 runtime 重新解压——同版本号重建也能拿到新代码。
 

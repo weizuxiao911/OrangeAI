@@ -108,7 +108,7 @@ bash scripts/build-desktop.sh   # Tauri 托盘壳，本地只产出 橙子AI.dmg
 
 托盘右键菜单：server 状态 / 打开工作台 / 重启 server / 打开日志 / 退出。打包细节见 `apps/desktop/README.md`。
 
-Windows 当前不提供桌面壳，走源码安装脚本 `scripts/install.ps1`：安装 Bun、取源码、构建 webapp、启动本地服务并打开浏览器。
+Windows 桌面壳产出 NSIS 安装包（exe），由 `scripts/build-desktop.ps1` 本地构建：托盘壳 + 内置 bun runtime + webapp 构建产物，安装后与 macOS 同一套守护逻辑。不依赖安装包分发时，走源码安装脚本 `scripts/install.ps1`：安装 Bun、取源码、构建 webapp、启动本地服务并打开浏览器。
 
 ## 5. 环境变量
 
@@ -303,4 +303,4 @@ bun run contract:check
 
 - [CHANGELOG](../CHANGELOG.md)：重要变更、验证结果与提交号。
 - [MAINTENANCE](MAINTENANCE.md)：提交门禁、推送约定、打包约定与当前基线。
-- GitHub Releases：默认本地 `scripts/build-desktop.sh` 构建 dmg，再用 `gh release create` 上传；只有用户明确要求时才手动触发 `.github/workflows/release.yml` 重新构建。Windows 由 `scripts/install.ps1` 源码安装。
+- GitHub Releases：默认本地 `scripts/build-desktop.sh` 构建 dmg，再用 `gh release create` 上传；只有用户明确要求时才手动触发 `.github/workflows/release.yml` 重新构建。Windows 由 `scripts/install.ps1` 源码安装，或由 `scripts/build-desktop.ps1` 构建 NSIS 安装包（exe）。

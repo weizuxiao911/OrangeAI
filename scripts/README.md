@@ -7,6 +7,7 @@
 | 脚本 | 用途 | 何时用 |
 | --- | --- | --- |
 | `build-desktop.sh` | 组装出厂资源 + Tauri 构建 dmg，只产出 `dist/橙子AI.dmg` | 本地打包 |
+| `build-desktop.ps1` | 组装出厂资源 + Tauri 构建 NSIS 安装包，产出 `dist/橙子AI-setup.exe` | Windows 本地打包 |
 | `dev-restart.sh` | 类型检查 + webapp 构建 + 注入路径 + 重启 server | 本地开发启动 |
 | `install.sh` | macOS 一键安装 | 分发安装 |
 | `install.ps1` | Windows 源码安装 | 分发安装 |

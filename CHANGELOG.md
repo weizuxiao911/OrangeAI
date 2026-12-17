@@ -5,6 +5,11 @@
 
 ## Unreleased
 
+ - 桌面壳支持 Windows：新增 `scripts/build-desktop.ps1`，本地构建 NSIS 安装包（`dist/橙子AI-setup.exe`），与 macOS 版 `build-desktop.sh` 对齐同一套「typecheck → webapp build → 组装 runtime.tar → Tauri build」流程；编译目录默认在 `$env:APP_ROOT\build`，支持 `-ReuseStaging` 复用上次 staging、`-SkipTar` 沿用现有归档。
+ - 内置 runtime 使用 bun ≥ 1.4.5：Bun 1.4.0 Windows 的 BigInt 移位上限 bug 会在启动链炸掉 `psychoscript`（`1n << 2**20` 直接 RangeError）；打包脚本对候选 bun 做 BigInt 冒烟测试，不过关自动换用 npm 最新版。
+ - `apps/server/src/app-info.ts` 的 SDK 版本读取兼容两种依赖布局：bun 工作区（依赖在 `apps/server/node_modules`）与 npm 平铺（hoist 到 `apps/node_modules`）按序探测，避免启动时 ENOENT。
+ - 桌面壳 `main.rs` 完成 Windows 适配：资源目录按平台定位（NSIS 安装目录 / `.app` Resources）、内置 bun 按 `bun.exe` 解析、托盘 helper 补 `.exe` 后缀、浏览器与日志目录按平台打开、codesign 校验限定 macOS、Windows 托盘使用彩色图标；跨平台行为不变。
+ - `tauri.conf.json` 图标清单新增 `icons/icon.ico`（NSIS 必需，由 `assets/app.iconset` 生成）。
 ## 0.3.20（2026-12-17）
 
 - 空态预设统一为能力地图设计：`coding.mdx`（做新东西 / 接手与修复 / 文档）、`video.mdx`（生成 / 编辑）、`task.mdx`（周期任务 / 一次性与自定义）、新增 `agents.mdx`（能力 / 集成，映射 /agents、/skills、/plugins、/mcps）。每个入口打开表单弹窗，确认后把结构化需求填入输入框。

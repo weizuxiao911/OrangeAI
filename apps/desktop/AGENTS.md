@@ -13,6 +13,7 @@
 | `src-tauri/target/` | Rust 构建产物（不入库） | 排查编译 |
 | `assets/` | 图标源（iconset / trayTemplate / preview） | 改图标源 |
 | `scripts/make-icons.py` | 程序化生成图标，可重复执行 | 重新生成图标 |
+| `scripts/build-desktop.ps1` | Windows 本地打包（runtime + NSIS 安装包） | Windows 打包 |
 | `staging/` | 构建期组装的 runtime（app/ + runtime/bun），不入库 | 排查组装 |
 | `ui/index.html` | frontendDist 占位（不渲染业务） | 改占位页 |
 | `README.md` | 本壳设计与构建说明 | 上手本壳 |

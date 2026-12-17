@@ -28,12 +28,24 @@ export const SERVICE_VERSION = APP_VERSION.split(".")
  * SDK 的 app.version 有两个用途：/api/info 展示，以及推理请求的 User-Agent
  * （`opencode/<channel>/<version>/<name>`）。opencode.ai 免费层校验该 UA 的版本
  * 必须 ≥ 1.18.0，用产品版本 0.3.2 会被 426 拒绝。因此这里用 SDK 版本（2.4.3）。
- * 路径相对本文件：开发期 src -> server/node_modules；打包期同构。
+ * 两种依赖布局都要兼容：bun 工作区把依赖链接到 apps/server/node_modules
+ * （src 的上一级），npm 平铺布局 hoist 到 apps/node_modules（src 的上两级）；
+ * 打包 payload 与开发期同构。
  */
 const readSdkVersion = (): string => {
-  const file = fileURLToPath(new URL("../node_modules/@opencode/sdk/package.json", import.meta.url))
-  const parsed = JSON.parse(readFileSync(file, "utf8")) as { version?: unknown }
-  return typeof parsed.version === "string" ? parsed.version : "unknown"
+  const candidates = [
+    new URL("../node_modules/@opencode/sdk/package.json", import.meta.url),
+    new URL("../../node_modules/@opencode/sdk/package.json", import.meta.url),
+  ]
+  for (const url of candidates) {
+    try {
+      const parsed = JSON.parse(readFileSync(fileURLToPath(url), "utf8")) as { version?: unknown }
+      if (typeof parsed.version === "string") return parsed.version
+    } catch {
+      // 该布局下不存在，尝试下一个候选路径
+    }
+  }
+  return "unknown"
 }
 
 export const SDK_VERSION = readSdkVersion()

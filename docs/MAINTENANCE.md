@@ -120,12 +120,13 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 3. **重启开发 server**：执行 `bash scripts/dev-restart.sh`，让新的 `APP_VERSION` 注入开发进程。`bun --watch` 只重载代码、不重读启动环境变量，漏此步则开发版 `/api/boot` 仍显示旧版本号。
 4. 本地构建：`bash scripts/build-desktop.sh`。只产出 `dist/橙子AI.dmg`，不保留 `.app`。
 5. 本地发布：`gh release create <tag> dist/OrangeAI_<version>_<arch>.dmg --target dev --notes-from-tag --latest`。tag 必须是 `<platform>-<arch>-v<version>`，且与版本事实源一致、单调不回退；上传前把 dmg 复制成纯 ASCII 的 `OrangeAI_<version>_<arch>.dmg`，说明写在 `CHANGELOG.md`。
-6. Windows 不产出桌面壳：`install.ps1` 按 `windows-<arch>-v*` tag 解析该平台最新版本（不依赖 GitHub 全局 Latest），拉取源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
+6. Windows 桌面壳用 `scripts/build-desktop.ps1` 构建 NSIS 安装包（`dist/橙子AI-setup.exe`）；不依赖安装包分发时，`install.ps1` 按 `windows-<arch>-v*` tag 解析该平台最新版本（不依赖 GitHub 全局 Latest），拉取源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
 7. 未打 tag、也未发布到 GitHub Releases 的版本允许本地原地重建：修改源码后按同一版本号重新打包，不递增版本号；发布后版本号必须单调递增、不得重用。重建需在 `CHANGELOG.md` 注明。
 
 约束：
 
-- dmg 当前未签名、未公证；不要声称「已签名」。README 已说明手动放行方式。
+- dmg 当前未签名、未公证；不要声称「已签名」。README 已说明手动放行方式。Windows NSIS 安装包同样未签名（SmartScreen 会提示，属预期）。
+- Rust（MSVC）+ Windows SDK 是 `build-desktop.ps1` 的前置依赖。
 - 安装脚本依赖公开仓库；仓库保持 private 时 Releases 对其他人不可用。
 - 发布资产命名变化时，同步更新 `scripts/install.sh` / `scripts/install.ps1` / README。
 
