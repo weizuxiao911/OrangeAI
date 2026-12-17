@@ -101,6 +101,15 @@
   gap: 0.25rem;
   flex: none;
 }
+/* 对话面板变窄（如右侧工作区展开时）：顶栏只保留标题、上下文用量、
+   新建会话与历史会话；运行状态、时长、子会话入口让位给标题。
+   选择器带上 .topbar 提高优先级，避免被后面的 .topbar__info 覆盖。 */
+@container (max-width: 40rem) {
+  .topbar .topbar__info--status,
+  .topbar .session-view__children-wrap {
+    display: none;
+  }
+}
 .topbar__info {
   display: inline-flex;
   align-items: center;
@@ -919,9 +928,8 @@
   .topbar {
     padding: 0 1rem;
   }
-  /* 窄窗口先隐藏用量徽标，状态徽标保留 */
-  .topbar__info--usage,
-  .topbar__usage {
+  /* 窄窗口优先保留上下文用量，运行状态让位 */
+  .topbar__info--status {
     display: none;
   }
   .chat-scroll {

@@ -447,13 +447,9 @@
   background: rgba(40, 35, 30, 0.05);
   color: var(--fg-muted);
   font: 0.6875rem/1.6 var(--mono);
-  max-height: 20rem;
+  /* 展开后完整显示：不在卡片内部再套一层纵向滚动（macOS 覆盖式滚动条不可见，
+     内容被 20rem 截断后无从发现）。超长内容由消息列表整体滚动。 */
   overflow: auto;
-}
-/* diff 完整显示：不裁切内容，由消息列表整体滚动 */
-.tool-card__body--diff {
-  max-height: none;
-  overflow: visible;
 }
 .tool-card__cmd {
   display: flex;
@@ -498,7 +494,6 @@
   white-space: nowrap;
 }
 .shell-card__output {
-  max-height: 20rem;
   margin: 0.625rem 0 0;
   padding: 0.625rem 0.75rem;
   border-radius: 0.625rem;
@@ -507,6 +502,7 @@
   font: 0.7188rem/1.65 var(--mono);
   white-space: pre-wrap;
   word-break: break-word;
+  /* 与工具输出一致：不在卡片内部截高，完整显示，由消息列表整体滚动。 */
   overflow: auto;
 }
 .shell-card__time {

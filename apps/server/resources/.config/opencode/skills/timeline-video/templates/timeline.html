@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>时间轴视频模板</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #04070e; overflow: hidden; }
+  body { display: grid; place-items: center; }
+  #stage { display: block; width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<script>
+'use strict';
+
+/* ============================================================
+   1. 舞台：1920×1080 逻辑坐标，16:9
+   ============================================================ */
+const W = 1920, H = 1080, FPS = 25;
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+const TEXDPR = DPR * 2;                       /* 纹理超采样，放大也不糊 */
+const RECORD = new URLSearchParams(location.search).has('record');
+
+const canvas = document.getElementById('stage');
+canvas.width = W * DPR;
+canvas.height = H * DPR;
+const ctx = canvas.getContext('2d');
+ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+const FONT = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif';
+const ORANGE = '#ff8a3d', CYAN = '#6ee7f0', PAPER = '#f5f7fb', MUTED = '#8fa0b8';
+
+/* ============================================================
+   2. 数学工具：缓动、区间、确定性随机
+   ============================================================ */
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const seg = (t, a, b) => clamp01((t - a) / Math.max(1e-4, b - a));
+const lerp = (a, b, p) => a + (b - a) * p;
+
+const E = {
+  outCubic: x => 1 - Math.pow(1 - x, 3),
+  outExpo: x => x >= 1 ? 1 : 1 - Math.pow(2, -10 * x),
+  inOutCubic: x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2,
+  outBack: (x, s = 1.7) => 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2)
+};
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const rnd = mulberry32(2026);   /* 固定种子：每次渲染的画面完全一样 */
+
+/* ============================================================
+   3. 素材与内容
+   ============================================================ */
+const CARDS = [
+  { name: '第一张素材', color: '#4aa8ff' },
+  { name: '第二张素材', color: '#ff8a3d' },
+  { name: '第三张素材', color: '#6ee7f0' }
+];
+
+/* ============================================================
+   4. 时间轴（秒）：后段用 getter 跟随前段，总时长自动推导
+   ============================================================ */
+const TL = {
+  titleIn: 0.2, titleDur: 0.8,
+  cardStart: 1.2,
+  get cardEnd() { return this.cardStart + CARDS.length * 0.9; },
+  get statStart() { return this.cardEnd + 0.2; },
+  get holdEnd() { return this.statStart + 1.2 + 2.0; },   /* 完整后定格 2 秒 */
+  get sliceStart() { return this.holdEnd; },
+  sliceDur: 1.0
+};
+const TOTAL = TL.sliceStart + TL.sliceDur + 0.3;
+window.TOTAL = TOTAL;
+
+/* ============================================================
+   5. 版面：中间安全区
+   ============================================================ */
+const SAFE = { x: W * 0.10, y: H * 0.20, w: W * 0.80, h: H * 0.60 };
+
+/* 每张卡片：安全区内分区落点 + 随机抖动（只算一次） */
+const SLOTS = CARDS.map((c, i) => {
+  const cols = Math.ceil(Math.sqrt(CARDS.length));
+  const rows = Math.ceil(CARDS.length / cols);
+  const cw = SAFE.w / cols, ch = SAFE.h / rows;
+  const col = i % cols, row = Math.floor(i / cols) % rows;
+  return {
+    x: SAFE.x + col * cw + cw / 2 + (rnd() - 0.5) * cw * 0.3,
+    y: SAFE.y + row * ch + ch / 2 + (rnd() - 0.5) * ch * 0.3,
+    rot: (rnd() - 0.5) * 0.4,
+    from: rnd() * Math.PI * 2,
+    delay: rnd() * 0.25
+  };
+});
+
+/* ============================================================
+   6. 绘制原语
+   ============================================================ */
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+/* ============================================================
+   7. 背景
+   ============================================================ */
+function drawBackground(t) {
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#05080f');
+  g.addColorStop(0.55, '#081120');
+  g.addColorStop(1, '#04070e');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = 'rgba(110, 231, 240, 0.06)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 80) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += 80) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+}
+
+/* ============================================================
+   8. 标题
+   ============================================================ */
+function drawTitle(t) {
+  const p = E.outExpo(seg(t, TL.titleIn, TL.titleIn + TL.titleDur));
+  if (p <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = p;
+  ctx.fillStyle = PAPER;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `700 92px ${FONT}`;
+  ctx.fillText('时间轴视频', W / 2, H / 2 - 10 + (1 - p) * 30);
+  ctx.font = `500 34px ${FONT}`;
+  ctx.fillStyle = MUTED;
+  ctx.fillText('逐帧渲染 · 每帧可控 · 可复现', W / 2, H / 2 + 56 + (1 - p) * 30);
+  ctx.restore();
+}
+
+/* ============================================================
+   9. 卡片：从随机方向飞入，带旋转和回弹
+   ============================================================ */
+function drawCard(t, i) {
+  const s = SLOTS[i];
+  const start = TL.cardStart + i * 0.9 + s.delay;
+  const p = seg(t, start, start + 0.65);
+  if (p <= 0) return;
+  const e = E.outBack(p, 1.4);
+  const dist = (1 - e) * 700;
+  const x = s.x + Math.cos(s.from) * dist;
+  const y = s.y + Math.sin(s.from) * dist;
+  const rot = s.rot + (1 - e) * 0.8 * Math.sin(s.from);
+  const w = 380, h = 220;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.globalAlpha = Math.min(1, p * 2);
+
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = 30;
+  ctx.shadowOffsetY = 12;
+  roundRect(ctx, -w / 2, -h / 2, w, h, 14);
+  ctx.fillStyle = '#0b1220';
+  ctx.fill();
+
+  ctx.shadowColor = 'transparent';
+  const g = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+  g.addColorStop(0, CARDS[i].color + 'cc');
+  g.addColorStop(1, CARDS[i].color + '22');
+  ctx.fillStyle = g;
+  roundRect(ctx, -w / 2 + 2, -h / 2 + 2, w - 4, h - 4, 12);
+  ctx.fill();
+
+  ctx.fillStyle = PAPER;
+  ctx.font = `600 30px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillText(CARDS[i].name, 0, h / 2 - 26);
+  ctx.restore();
+}
+
+/* ============================================================
+   10. 数字：滚动增长
+   ============================================================ */
+function drawStat(t) {
+  const p = seg(t, TL.statStart, TL.statStart + 1.2);
+  if (p <= 0) return;
+  const e = E.outCubic(p);
+  const n = Math.round(2370 * e);
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, p * 2);
+  ctx.textAlign = 'center';
+  ctx.font = `700 150px ${FONT}`;
+  const g = ctx.createLinearGradient(W / 2 - 200, 0, W / 2 + 200, 0);
+  g.addColorStop(0, ORANGE);
+  g.addColorStop(1, '#ffb27a');
+  ctx.fillStyle = g;
+  ctx.fillText(String(n), W / 2, H * 0.82);
+  ctx.font = `500 34px ${FONT}`;
+  ctx.fillStyle = MUTED;
+  ctx.fillText('名实训学生', W / 2, H * 0.82 + 44);
+  ctx.restore();
+}
+
+/* ============================================================
+   11. 转场：白闪 + 放大淡出
+   ============================================================ */
+function drawSlice(local) {
+  const q = clamp01(local / TL.sliceDur);
+  const fl = 1 - seg(local, 0, 0.18);
+  if (fl > 0) {
+    ctx.save();
+    ctx.globalAlpha = 0.6 * fl;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+  const a = 1 - E.inOutCubic(q);
+  if (a <= 0.003) return;
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.translate(W / 2, H / 2);
+  const sc = 1 + q * 0.6;
+  ctx.scale(sc, sc);
+  ctx.translate(-W / 2, -H / 2);
+  ctx.fillStyle = '#04070e';
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+/* ============================================================
+   12. 渲染主函数：纯函数，只依赖 t
+   ============================================================ */
+function render(t) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const ft = t >= TL.sliceStart ? TL.sliceStart : t;   /* 转场开始后画面冻结 */
+  drawBackground(ft);
+  drawTitle(ft);
+  CARDS.forEach((_, i) => drawCard(ft, i));
+  drawStat(ft);
+
+  const local = t - TL.sliceStart;
+  if (local > 0) drawSlice(local);
+}
+
+/* ============================================================
+   13. 启动：正常播放 or 录制模式（外部逐帧 seek）
+   ============================================================ */
+window.FPS = FPS;
+window.seek = t => render(Math.max(0, Math.min(TOTAL - 1 / FPS, t)));
+
+if (RECORD) {
+  window.READY = true;
+} else {
+  const start = performance.now();
+  const tick = now => {
+    render(((now - start) / 1000) % TOTAL);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

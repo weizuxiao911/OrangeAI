@@ -5161,7 +5161,7 @@ export const Chatbot = (props: ChatbotProps) => {
                     {contextPercent()}
                   </span>
                   <span class="topbar__usage-window" title="已使用 / 窗口大小">
-                    已使用 {compactTokens(contextUsage()!.window.measured)} /{" "}
+                    {compactTokens(contextUsage()!.window.measured)} /{" "}
                     {contextLimit() > 0 ? compactTokens(contextLimit()) : "?"}
                   </span>
                 </Show>

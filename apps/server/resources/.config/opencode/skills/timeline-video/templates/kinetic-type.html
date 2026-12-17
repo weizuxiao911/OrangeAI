@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>动态文字模板</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #04070e; overflow: hidden; }
+  body { display: grid; place-items: center; }
+  #stage { display: block; width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<script>
+'use strict';
+
+/* ============================================================
+   1. 舞台
+   ============================================================ */
+const W = 1920, H = 1080, FPS = 25;
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+const RECORD = new URLSearchParams(location.search).has('record');
+const canvas = document.getElementById('stage');
+canvas.width = W * DPR;
+canvas.height = H * DPR;
+const ctx = canvas.getContext('2d');
+ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+const FONT = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif';
+const ORANGE = '#ff8a3d', CYAN = '#6ee7f0', PAPER = '#f5f7fb', MUTED = '#8fa0b8';
+
+/* ============================================================
+   2. 数学工具
+   ============================================================ */
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const seg = (t, a, b) => clamp01((t - a) / Math.max(1e-4, b - a));
+const lerp = (a, b, p) => a + (b - a) * p;
+const E = {
+  outCubic: x => 1 - Math.pow(1 - x, 3),
+  outExpo: x => x >= 1 ? 1 : 1 - Math.pow(2, -10 * x),
+  inCubic: x => x * x * x,
+  inOutCubic: x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2,
+  outBack: (x, s = 1.7) => 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2)
+};
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const rnd = mulberry32(2026);
+
+/* ============================================================
+   3. 内容：一句一行，accent 是高亮词下标
+   ============================================================ */
+const PHRASES = [
+  { words: ['每一帧', '都可控'], accent: 1, color: ORANGE },
+  { words: ['写代码', '就是', '剪片'], accent: 2, color: CYAN },
+  { words: ['云燕', '2026'], accent: 0, color: ORANGE }
+];
+
+/* ============================================================
+   4. 时间轴：句子串联，总时长自动推导
+   ============================================================ */
+const TL = {
+  lead: 0.6,
+  phraseIn: 0.25, wordStep: 0.13, hold: 1.15, phraseOut: 0.35,
+  get phraseDur() { return this.phraseIn + PHRASES.length * 0.1 + this.wordStep * 2 + this.hold + this.phraseOut; },
+  get end() { return this.lead + (PHRASES.length - 1) * (this.phraseDur - 0.3) + this.phraseDur; }
+};
+const TOTAL = TL.end + 0.4;
+window.TOTAL = TOTAL;
+
+/* 每句的起点与每个词的大小差异；下一句在上一句滑出时已经开始 */
+const SIZE = [128, 76, 96];
+PHRASES.forEach((p, i) => { p.start = TL.lead + i * (TL.phraseDur - 0.3); });
+
+/* ============================================================
+   7. 背景：渐变 + 光带
+   ============================================================ */
+function drawBackground(t) {
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#05080f');
+  g.addColorStop(0.6, '#0a1424');
+  g.addColorStop(1, '#04070e');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  const sweep = (t * 90) % (W + 800) - 400;
+  const sg = ctx.createLinearGradient(sweep - 300, 0, sweep + 300, 0);
+  sg.addColorStop(0, 'rgba(110,231,240,0)');
+  sg.addColorStop(0.5, 'rgba(110,231,240,0.05)');
+  sg.addColorStop(1, 'rgba(110,231,240,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, 0, W, H);
+}
+
+/* 底部进度线：贯穿全片 */
+function drawProgress(t) {
+  const p = clamp01(t / TOTAL);
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(120, H - 96, W - 240, 2);
+  const g = ctx.createLinearGradient(120, 0, 120 + (W - 240) * p, 0);
+  g.addColorStop(0, ORANGE);
+  g.addColorStop(1, '#ffb27a');
+  ctx.fillStyle = g;
+  ctx.fillRect(120, H - 96, (W - 240) * p, 2);
+}
+
+/* ============================================================
+   8. 一句话：逐词砸入，高亮词带底框，整句滑出
+   ============================================================ */
+function drawPhrase(t, ph, idx) {
+  const local = t - ph.start;
+  if (local < 0 || local > TL.phraseDur) return;
+
+  const exit = E.inCubic(seg(local, TL.phraseDur - TL.phraseOut, TL.phraseDur));
+  const baseY = H / 2 + (idx % 2 ? 40 : 0);
+
+  /* 量出整行宽度 */
+  const sizes = ph.words.map((w, i) => i === 0 ? SIZE[0] : (i === ph.accent ? SIZE[2] : SIZE[1]));
+  ctx.font = `700 ${SIZE[0]}px ${FONT}`;
+  const widths = ph.words.map((w, i) => {
+    ctx.font = `700 ${sizes[i]}px ${FONT}`;
+    return ctx.measureText(w).width;
+  });
+  const gap = 28;
+  const total = widths.reduce((a, b) => a + b, 0) + gap * (ph.words.length - 1);
+  let x = W / 2 - total / 2;
+
+  ph.words.forEach((word, i) => {
+    const p = seg(local, TL.phraseIn + i * TL.wordStep, TL.phraseIn + i * TL.wordStep + 0.4);
+    if (p > 0) {
+      const e = E.outBack(p, 2.2);
+      const sc = lerp(1.6, 1, e);
+      const alpha = Math.min(1, p * 3);
+      const w = widths[i];
+      const cx = x + w / 2;
+      const y = baseY - exit * 160;
+
+      ctx.save();
+      ctx.globalAlpha = alpha * (1 - exit);
+      ctx.translate(cx, y);
+      ctx.scale(sc, sc);
+
+      if (i === ph.accent) {
+        const bh = sizes[i] * 1.12;
+        ctx.fillStyle = ph.color;
+        const bw = (w + 36) * E.outExpo(seg(local, TL.phraseIn + i * TL.wordStep + 0.12, TL.phraseIn + i * TL.wordStep + 0.55));
+        ctx.fillRect(-bw / 2, -bh / 2 + 6, bw, bh);
+        ctx.fillStyle = '#04070e';
+      } else {
+        ctx.fillStyle = i === 0 ? PAPER : MUTED;
+      }
+      ctx.font = `700 ${sizes[i]}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(word, 0, 4);
+      ctx.restore();
+    }
+    x += widths[i] + gap;
+  });
+}
+
+/* ============================================================
+   12. 渲染主函数：纯函数，只依赖 t
+   ============================================================ */
+function render(t) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  drawBackground(t);
+  PHRASES.forEach((ph, i) => drawPhrase(t, ph, i));
+  drawProgress(t);
+}
+
+/* ============================================================
+   13. 启动
+   ============================================================ */
+window.FPS = FPS;
+window.seek = t => render(Math.max(0, Math.min(TOTAL - 1 / FPS, t)));
+if (RECORD) {
+  window.READY = true;
+} else {
+  const start = performance.now();
+  const tick = now => { render(((now - start) / 1000) % TOTAL); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
