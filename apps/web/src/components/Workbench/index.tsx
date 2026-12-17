@@ -8,7 +8,7 @@ import type { AutomationInfo } from "../../services/automation"
 import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fileEvents"
 import { writeWorkbenchState, type ConfigSection } from "../../services/route"
 import { api } from "../../services/api"
-import { findRepoRoot } from "../../services/workspacePaths"
+import { findRepoRoot, normalizeDir, pathKey } from "../../services/workspacePaths"
 import "./Workbench.css"
 
 export interface WorkbenchProps {
@@ -166,14 +166,16 @@ export const Workbench = (props: WorkbenchProps) => {
     writeWorkbenchState({ open: true, path: absolute || undefined })
   }
 
-  /** 绝对路径分段：每一段可点击切到对应的系统目录。 */
+  /** 绝对路径分段：每一段可点击切到对应的系统目录。POSIX 与 Windows 盘符都支持。 */
   const absoluteCrumbs = (): ReadonlyArray<{ label: string; path: string }> => {
-    const dir = props.directory?.replace(/\/+$/, "")
-    if (!dir || !dir.startsWith("/")) return []
-    const parts = dir.split("/").filter(Boolean)
+    const dir = normalizeDir(props.directory ?? "")
+    if (!dir) return []
+    const drive = /^[A-Za-z]:/.exec(dir)?.[0]
+    const parts = (drive ? dir.slice(drive.length) : dir).split("/").filter(Boolean)
+    const root = drive ? `${drive}/` : "/"
     return parts.map((label, index) => ({
       label,
-      path: `/${parts.slice(0, index + 1).join("/")}`,
+      path: `${root}${parts.slice(0, index + 1).join("/")}`,
     }))
   }
 
@@ -236,9 +238,9 @@ export const Workbench = (props: WorkbenchProps) => {
     // 仅当 URL 定位落在新工作目录内时才按它还原；否则可能是同一批更新里的旧
     // ?path=（例如从对话打开文件同时切换根目录），交给 routePath / fileRequest 处理。
     const target = props.routePath
-    const dir = directory.replace(/\/+$/, "")
+    const dir = directory.replace(/[\\/]+$/, "")
     const targetInside =
-      target !== undefined && (target === dir || target.startsWith(`${dir}/`))
+      target !== undefined && (pathKey(target) === pathKey(dir) || pathKey(target).startsWith(`${pathKey(dir)}/`))
     setNavigateRequest(
       targetInside
         ? { path: "", nonce: Date.now(), absolute: target }

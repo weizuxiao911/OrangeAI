@@ -839,16 +839,19 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   })
 
   /** 把输入路径归一化为相对工作目录的路径：绝对路径若落在工作目录内，剥掉根前缀。
-   *  避免把绝对路径当相对路径再拼一次根目录，造成路径重复（.../云燕项目/云燕项目/...）。 */
+   *  避免把绝对路径当相对路径再拼一次根目录，造成路径重复（.../云燕项目/云燕项目/...）。
+   *  比较时忽略分隔符差异与 Windows 盘符大小写。 */
   const asRelative = (input: string): string => {
     const directory = props.directory
-    const trimmed = input.replace(/\/+$/, "")
-    if (!directory) return trimmed.replace(/^\/+/, "")
-    const base = directory.replace(/\/+$/, "")
-    if (base.length > 0 && (trimmed === base || trimmed.startsWith(`${base}/`))) {
-      return trimmed.slice(base.length).replace(/^\/+/, "")
+    const trimmed = input.replace(/[\\/]+$/, "")
+    if (!directory) return trimmed.replace(/^[\\/]+/, "")
+    const base = directory.replace(/[\\/]+$/, "")
+    const key = pathKey(trimmed)
+    const baseKey = pathKey(base)
+    if (baseKey.length > 0 && (key === baseKey || key.startsWith(`${baseKey}/`))) {
+      return trimmed.slice(base.length).replace(/^[\\/]+/, "")
     }
-    return trimmed.replace(/^\/+/, "")
+    return trimmed.replace(/^[\\/]+/, "")
   }
 
   const load = async (input: string): Promise<void> => {

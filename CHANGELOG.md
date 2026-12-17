@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+ - 修复 Windows 下点击输出中的文件链接打开工作区报「Path not found」：路径解析兼容盘符绝对路径（`D:\...` 不再被当相对路径拼坏），`?path=` 定位、项目匹配、面包屑、相对路径剥离统一忽略分隔符差异；POSIX 行为不变（新旧实现对拍验证）。
+
  - 桌面壳支持 Windows：新增 `scripts/build-desktop.ps1`，本地构建 NSIS 安装包（`dist/橙子AI-setup.exe`），与 macOS 版 `build-desktop.sh` 对齐同一套「typecheck → webapp build → 组装 runtime.tar → Tauri build」流程；编译目录默认在 `$env:APP_ROOT\build`，支持 `-ReuseStaging` 复用上次 staging、`-SkipTar` 沿用现有归档。
  - 内置 runtime 使用 bun ≥ 1.4.5：Bun 1.4.0 Windows 的 BigInt 移位上限 bug 会在启动链炸掉 `psychoscript`（`1n << 2**20` 直接 RangeError）；打包脚本对候选 bun 做 BigInt 冒烟测试，不过关自动换用 npm 最新版。
  - `apps/server/src/app-info.ts` 的 SDK 版本读取兼容两种依赖布局：bun 工作区（依赖在 `apps/server/node_modules`）与 npm 平铺（hoist 到 `apps/node_modules`）按序探测，避免启动时 ENOENT。

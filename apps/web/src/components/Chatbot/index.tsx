@@ -41,6 +41,7 @@ import { notifyFilesChanged } from "../../services/fileEvents"
 import { loadRuntimeInfo } from "../../services/runtimeInfo"
 import { checkForUpdate, fetchCurrentVersion, type UpdateInfo } from "../../services/update"
 import type { AutomationInfo } from "../../services/automation"
+import { parentDir, pathKey } from "../../services/workspacePaths"
 import {
   clearSessionAsking,
   markSessionAsking,
@@ -775,18 +776,29 @@ export const Chatbot = (props: ChatbotProps) => {
   const [workbenchDirectory, setWorkbenchDirectory] = createSignal<string | undefined>(undefined)
   const [urlWorkRoot, setUrlWorkRoot] = createSignal<string | undefined>(undefined)
   const [routeTick, setRouteTick] = createSignal(0)
+  /** 绝对路径：POSIX 根（/）或 Windows 盘符（C:\、C:/）。 */
+  const isAbsolutePath = (value: string): boolean =>
+    value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value)
+  /** 两条路径是否指向同一位置：分隔符与 Windows 盘符大小写不敏感。 */
+  const samePath = (a: string, b: string): boolean => pathKey(a) === pathKey(b)
+  /** child 等于 parent 或位于其下（路径比较规则同 samePath）。 */
+  const isSameOrInside = (child: string, parent: string): boolean => {
+    const c = pathKey(child)
+    const p = pathKey(parent).replace(/\/+$/, "")
+    return c === p || c.startsWith(`${p}/`)
+  }
+  /** 父目录：带尾分隔符时取自身（去尾），与旧实现保持一致；否则取上一级。 */
+  const parentOf = (value: string): string | undefined =>
+    /[\\/]$/.test(value) ? value.replace(/[\\/]+$/, "") || "/" : parentDir(value)
   const routePath = (): string | undefined => {
     routeTick()
     const value = pathQueryFromLocation()
-    return value && value.startsWith("/") ? value : undefined
+    return value && isAbsolutePath(value) ? value : undefined
   }
   createEffect(() => {
     const target = routePath()
     const base = workspaceDirectory()
-    const inside =
-      base !== undefined &&
-      target !== undefined &&
-      (target === base || target.startsWith(`${base.replace(/\/+$/, "")}/`))
+    const inside = base !== undefined && target !== undefined && isSameOrInside(target, base)
     // URL 定位在当前工作目录内时沿用该根，相对路径才能对上文件树；根外才需要另选根。
     if (!target || inside) {
       setUrlWorkRoot(undefined)
@@ -1031,15 +1043,22 @@ export const Chatbot = (props: ChatbotProps) => {
   const workspaceDirectory = (): string | undefined =>
     session() ? sessionDirectory(session()!) : selectedProject()?.canonical
 
-  /** 把命令目录解析成绝对路径；相对路径按当前会话目录解析。 */
+  /**
+   * 把路径解析成绝对路径；相对路径按 base 解析。
+   * Windows 盘符路径输出反斜杠形式（与服务端 canonical 一致），其余保持 `/` 分隔。
+   */
   const resolveWorkspacePath = (base: string, value: string): string => {
+    const joined = isAbsolutePath(value)
+      ? value.replace(/\\/g, "/")
+      : `${base.replace(/\\/g, "/")}/${value.replace(/\\/g, "/")}`
+    const drive = /^[A-Za-z]:/.exec(joined)?.[0]
     const parts: string[] = []
-    for (const part of `${value.startsWith("/") ? "" : base}/${value}`.split("/")) {
+    for (const part of (drive ? joined.slice(drive.length) : joined).split("/")) {
       if (part === "" || part === ".") continue
       if (part === "..") parts.pop()
       else parts.push(part)
     }
-    return `/${parts.join("/")}`
+    return drive ? `${drive}\\${parts.join("\\")}` : `/${parts.join("/")}`
   }
 
   const uiActions: UIActions = {
@@ -1057,12 +1076,12 @@ export const Chatbot = (props: ChatbotProps) => {
     openWorkbench: (_mode, directory) => {
       // 只打开右侧工作区；左侧主区保持当前 chatbot（与侧栏「工作台」按钮一致）。
       // 传绝对路径时直接以它为工作区根；不传则用当前会话/项目目录。
-      const workDir = directory?.startsWith("/")
+      const workDir = directory && isAbsolutePath(directory)
         ? resolveWorkspacePath("/", directory)
         : workspaceDirectory()
       if (workDir) {
         setApiDirectory(workDir)
-        const project = projects().find((item) => item.canonical === workDir)
+        const project = projects().find((item) => samePath(item.canonical, workDir))
         if (project) setSelectedProject(project)
       }
       setWorkbenchDirectory(workDir)
@@ -1076,32 +1095,30 @@ export const Chatbot = (props: ChatbotProps) => {
       // 目标在当前会话/项目目录内时沿用该根（文件树保留完整相对路径）；
       // 根外才切到目标所在目录，显式传入的 directory 优先。
       const base = workspaceDirectory()
-      const explicitDir = directory?.startsWith("/")
+      const explicitDir = directory && isAbsolutePath(directory)
         ? resolveWorkspacePath("/", directory)
         : undefined
       const targetBase = explicitDir ?? base
-      const absoluteFile = path.startsWith("/")
+      const absoluteFile = isAbsolutePath(path)
         ? resolveWorkspacePath("/", path)
         : targetBase
           ? resolveWorkspacePath(targetBase, path)
           : path
-      const insideBase =
-        base !== undefined &&
-        (absoluteFile === base || absoluteFile.startsWith(`${base.replace(/\/+$/, "")}/`))
+      const insideBase = base !== undefined && isSameOrInside(absoluteFile, base)
       const workDir = explicitDir
-        ?? (absoluteFile.startsWith("/")
+        ?? (isAbsolutePath(absoluteFile)
           ? insideBase
             ? base
-            : resolveWorkspacePath("/", absoluteFile.slice(0, Math.max(1, absoluteFile.lastIndexOf("/"))))
+            : (parentOf(absoluteFile) ?? base)
           : base)
       if (workDir) {
         setApiDirectory(workDir)
-        const project = projects().find((item) => item.canonical === workDir)
+        const project = projects().find((item) => samePath(item.canonical, workDir))
         if (project) setSelectedProject(project)
       }
       setWorkbenchDirectory(workDir)
       showWorkbench()
-      if (absoluteFile.startsWith("/")) {
+      if (isAbsolutePath(absoluteFile)) {
         writeWorkbenchState({ open: true, path: absoluteFile })
       }
       setFileRequest({ path: absoluteFile, nonce: Date.now() })
@@ -1767,7 +1784,7 @@ export const Chatbot = (props: ChatbotProps) => {
     // 本地选择的目录不是注册项目，偏好里存的是路径：用路径重建本地占位项目，
     // 刷新后仍显示同一工作区根目录。
     const localFromPath =
-      !savedMatch && savedID?.startsWith("/")
+      !savedMatch && savedID != null && isAbsolutePath(savedID)
         ? {
             id: `local:${savedID}`,
             canonical: savedID,
@@ -2331,19 +2348,20 @@ export const Chatbot = (props: ChatbotProps) => {
           if (item === null || typeof item !== "object") return []
           const file = (item as Record<string, unknown>)["file"]
           if (typeof file !== "string" || file.length === 0) return []
-          const absolute = file.startsWith("/")
+          const absolute = isAbsolutePath(file)
             ? file
             : base === undefined
               ? undefined
-              : `${base.replace(/\/+$/, "")}/${file}`
+              : resolveWorkspacePath(base, file)
           if (absolute === undefined) return []
           if ((item as Record<string, unknown>)["status"] === "added") created.push(absolute)
           return [absolute]
         })
         if (paths.length > 0) {
-          const open = created.find(
-            (file) => !file.includes("/.tmp/") && !file.includes("/node_modules/"),
-          )
+          const open = created.find((file) => {
+            const unified = file.replace(/\\/g, "/")
+            return !unified.includes("/.tmp/") && !unified.includes("/node_modules/")
+          })
           notifyFilesChanged(paths, open)
         }
       }
@@ -2500,7 +2518,7 @@ export const Chatbot = (props: ChatbotProps) => {
       // ?path= 显式指定时同步工作区根；未指定时跟随当前项目/会话目录。
       const routePath = pathQueryFromLocation()
       if (routePath) {
-        setWorkbenchDirectory(routePath.startsWith("/") ? routePath : undefined)
+        setWorkbenchDirectory(isAbsolutePath(routePath) ? routePath : undefined)
       }
       // 视频创作路由：工作区固定展示剪辑器，聊天跟随 URL 里的会话。
       if (isVideoRoute()) {
@@ -3523,7 +3541,7 @@ export const Chatbot = (props: ChatbotProps) => {
   /** Resolve an agent-supplied directory against the configured project root. */
   const absoluteProjectPath = (directory: string): string => {
     const raw = directory.trim()
-    if (raw.startsWith("/")) return raw.replace(/\/+$/, "") || "/"
+    if (isAbsolutePath(raw)) return raw.replace(/[\\/]+$/, "") || "/"
     const root = workspace()
     if (!root) throw new Error("还没有配置项目根目录")
     return `${root.replace(/\/+$/, "")}/${raw.replace(/^\/+|\/+$/g, "")}`
