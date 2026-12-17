@@ -106,13 +106,14 @@ const tipClusters = (tip: string): string[] => {
   return clusters
 }
 
-/** 输入框旁吉祥物气泡轮播的操作提示。 */
+/** 输入框旁吉祥物气泡轮播的操作提示：只讲现有功能，短句。 */
 const MASCOT_TIPS = [
-  "直接把文件拖进来，或粘贴路径，我先读再动手。",
-  "用 @ 点名专家或技能，例如 @全栈开发。",
-  "长任务先让我出方案：「先给方案，确认后再执行」。",
-  "输入 / 打开指令面板，Esc 可中断正在进行的回复。",
-  "⌘K 聚焦输入，⌘N 开新会话。",
+  "把文件拖进输入框，或粘贴路径。",
+  "用 @ 点名专家或技能。",
+  "输入 / 打开指令面板。",
+  "点顶栏用量徽标，可看上下文占用。",
+  "Esc 中断回复，⌘B 转入后台。",
+  "右侧工作区可预览文件、开终端。",
 ]
 
 const CONFIG_AGENT = "应用管理"
@@ -923,15 +924,6 @@ export const Chatbot = (props: ChatbotProps) => {
       setSidebarOpen(sidebarBeforeWorkbench)
       return
     }
-    // 定时任务与应用中心的工作区内容不依赖项目目录，无需选项目即可切换。
-    if (
-      activePanel() !== "task" &&
-      !isConfigSection(activePanel()) &&
-      currentWorkDirectory() === undefined
-    ) {
-      toast("请选择项目")
-      return
-    }
     sidebarBeforeWorkbench = sidebarOpen()
     setSidebarOpen(false)
     setWorkbenchOpen(true)
@@ -1160,7 +1152,9 @@ export const Chatbot = (props: ChatbotProps) => {
             ? "testing"
             : scene() === "task"
               ? "task"
-              : "session"
+              : scene() === "app"
+                ? "agents"
+                : "session"
   const [presetMdx, setPresetMdx] = createSignal<string | null>(null)
   createEffect(() => {
     const key = currentPresetKey()
@@ -3054,10 +3048,7 @@ export const Chatbot = (props: ChatbotProps) => {
     // 心跳让其它标签页知道本标签页仍打开、当前展示哪个会话（ui-command 定向用）。
     tabHeartbeat(session()?.id)
     const heartbeat = window.setInterval(() => tabHeartbeat(session()?.id), 10_000)
-    // 吉祥物气泡：轮播操作提示。
-    const tipTimer = window.setInterval(() => setMascotTip((value) => value + 1), 7000)
     onCleanup(() => {
-      window.clearInterval(tipTimer)
       window.clearInterval(heartbeat)
       window.removeEventListener("pagehide", flush)
       window.removeEventListener("focus", markTabActive)
@@ -5297,15 +5288,15 @@ export const Chatbot = (props: ChatbotProps) => {
               onOpenFile={(path) => uiActions.openFile(path, undefined)}
               hasBlockingTool={hasBlockingTool()}
               empty={
-                isConfigSection(activePanel()) && messages().length === 0 ? (
+                messages().length === 0 && presetMdx() ? (
+                  <div class="empty-state__content message__text preset-doc">
+                    <Mdx source={presetMdx()!} components={presetComponents} />
+                  </div>
+                ) : isConfigSection(activePanel()) && messages().length === 0 ? (
                   <ConfigWelcome
                     section={activePanel() as ConfigSection}
                     onPick={applyTaskPrompt}
                   />
-                ) : messages().length === 0 && presetMdx() ? (
-                  <div class="empty-state__content message__text preset-doc">
-                    <Mdx source={presetMdx()!} components={presetComponents} />
-                  </div>
                 ) : emptyContent() ?? (
                   <Welcome
                     onPick={applyTaskPrompt}
@@ -5474,8 +5465,21 @@ export const Chatbot = (props: ChatbotProps) => {
                 ))
               }
             </Show>
+            <svg
+              class="composer-hints__tail"
+              viewBox="0 0 8 16"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path class="composer-hints__tail-fill" d="M0 0 L8 8 L0 16 Z" />
+              <path class="composer-hints__tail-edge" d="M0 0 L8 8 L0 16" />
+            </svg>
           </button>
-          <OrangeMascot mood={mascotMood()} outputSeq={messageCount()} />
+          <OrangeMascot
+            mood={mascotMood()}
+            outputSeq={messageCount()}
+            onFrame={(index) => setMascotTip(index)}
+          />
           <div
             class="composer"
             classList={{ "is-loading": sending() }}

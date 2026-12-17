@@ -346,15 +346,6 @@ fn start_server_locked(handle: &AppHandle, state: &ShellState, request: u64) {
 
     let bun = bun_binary().unwrap_or_else(|| PathBuf::from("bun"));
     let app_root = data_dir().unwrap_or_else(|| PathBuf::from("/tmp/.OrangeAI"));
-    // 首次启动：出厂配置模板复制到 <应用根>/.config/opencode（opencode 官方 ~），不覆盖已有。
-    let config_dir = app_root.join(".config/opencode");
-    if !config_dir.join("opencode.json").exists() {
-        let bundled = root.join("server/resources/.config/opencode");
-        if bundled.is_dir() {
-            let _ = fs::create_dir_all(&config_dir);
-            copy_dir_recursive(&bundled, &config_dir);
-        }
-    }
     let webapp_dir = root.join("webapp/dist");
     let mut command = Command::new(&bun);
     command

@@ -1,18 +1,75 @@
+export const FORMS = {
+  agent: {
+    eyebrow: "AGENT",
+    title: "创建一个专家",
+    desc: "描述它要做什么，确认后把需求填入输入框。",
+    fields: [
+      { key: "what", label: "专家要做什么", type: "area", placeholder: "例如：专门做合同审查，逐条标出风险条款。", required: true },
+      { key: "name", label: "名称（选填）", type: "text", placeholder: "例如：合同审查" },
+    ],
+    prompt: (v) =>
+      [
+        `帮我创建一个专家${v.name.length > 0 ? `「${v.name}」` : ""}：${v.what}`,
+        "写好 description、职责边界、工作流程与相关技能引用，并放到配置目录的 agents/ 下。",
+      ].join("\n"),
+  },
+  skill: {
+    eyebrow: "SKILL",
+    title: "编写一个技能",
+    desc: "把一套做法沉淀成可复用的技能。",
+    fields: [
+      { key: "what", label: "技能用途", type: "area", placeholder: "例如：把周报素材整理成固定格式的周报。", required: true },
+      { key: "name", label: "名称（选填）", type: "text", placeholder: "例如：weekly-report" },
+    ],
+    prompt: (v) =>
+      [
+        `帮我写一个技能${v.name.length > 0 ? `（${v.name}）` : ""}：${v.what}`,
+        "包含 frontmatter（name、description）、使用时机、步骤、模板与反模式，放到 skills/ 下。",
+      ].join("\n"),
+  },
+  plugin: {
+    eyebrow: "PLUGIN",
+    title: "安装一个插件",
+    desc: "说清插件要解决的问题，我接入并验证。",
+    fields: [
+      { key: "what", label: "插件需求", type: "area", placeholder: "例如：在 UI 里加一个导出对话为 Markdown 的按钮。", required: true },
+    ],
+    prompt: (v) =>
+      `帮我做一个插件：${v.what}\n按配置根的插件约定实现（opencode.json 的 plugins + plugins/<id>/），接入后实际验证。`,
+  },
+  mcp: {
+    eyebrow: "MCP",
+    title: "连接一个 MCP",
+    desc: "把外部服务接成稳定的工具。",
+    fields: [
+      { key: "name", label: "服务名称", type: "text", placeholder: "例如：playwright", required: true },
+      { key: "kind", label: "连接方式", type: "select", options: ["本地命令（stdio）", "HTTP", "SSE"] },
+      { key: "target", label: "地址或命令（选填）", type: "text", placeholder: "例如：npx @playwright/mcp@latest 或 http://127.0.0.1:8931/mcp" },
+    ],
+    prompt: (v) =>
+      [
+        `帮我接入一个 MCP 连接器：${v.name}（${v.kind}）。`,
+        v.target.length > 0 ? `目标：${v.target}` : "",
+        "写到 opencode.json 的 mcp 配置，重启后验证工具列表可用。",
+      ].filter((line) => line.length > 0).join("\n"),
+  },
+}
+
 export const GROUPS = [
   {
     label: "能力",
     items: [
       {
+        kind: "agent",
         title: "创建一个专家",
         desc: "把业务做法固化成一个可召唤的专家。",
         icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4" /><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0" /></svg>',
-        prompt: "帮我创建一个专家：先问清它负责的业务和适用场景，再写好 description、职责边界、工作流程与相关技能引用，并放到配置目录的 agents/ 下。",
       },
       {
+        kind: "skill",
         title: "编写一个技能",
         desc: "把一套做法沉淀成可复用的技能。",
         icon: '<svg viewBox="0 0 24 24"><path d="M6 4.5h8l4 4v11H6Z" /><path d="M14 4.5V8.5h4" /><path d="M8.5 13h7M8.5 16h4.5" /></svg>',
-        prompt: "帮我写一个技能：先问清它要解决哪类任务，再产出 skills/<id>/SKILL.md，包含 frontmatter（name、description）、使用时机、步骤、模板与反模式。",
       },
     ],
   },
@@ -20,28 +77,138 @@ export const GROUPS = [
     label: "集成",
     items: [
       {
+        kind: "plugin",
         title: "安装一个插件",
         desc: "给界面或运行时加一段能力。",
         icon: '<svg viewBox="0 0 24 24"><path d="M9 5.5V4a1.5 1.5 0 0 1 3 0v1.5h3.5A1.5 1.5 0 0 1 17 7v3h1.5a1.5 1.5 0 0 1 0 3H17v3.5a1.5 1.5 0 0 1-1.5 1.5h-3v1.5a1.5 1.5 0 0 1-3 0V18H6a1.5 1.5 0 0 1-1.5-1.5V13H6a1.5 1.5 0 0 0 0-3H4.5V7A1.5 1.5 0 0 1 6 5.5Z" /></svg>',
-        prompt: "帮我做一个插件：先问清它要解决的问题和触发时机，再按配置根的插件约定实现（opencode.json 的 plugins + plugins/<id>/），接入后实际验证。",
       },
       {
+        kind: "mcp",
         title: "连接一个 MCP",
         desc: "接入外部服务，变成稳定的工具。",
         icon: '<svg viewBox="0 0 24 24"><path d="M9 7.5V5a3 3 0 0 1 6 0v2.5M9 16.5V19a3 3 0 0 0 6 0v-2.5" /><rect x="5" y="7.5" width="14" height="9" rx="2.5" /><path d="M9.5 11.5v1M14.5 11.5v1" /></svg>',
-        prompt: "帮我接入一个 MCP 连接器：先确认服务名称、连接方式（stdio/HTTP/SSE）与地址或命令，再写到 opencode.json 的 mcp 配置，重启后验证工具列表可用。",
       },
     ],
   },
 ]
 
-export const fill = (text) => {
+export const state = { kind: null, dialog: null, fields: {}, groups: {}, eyebrow: null, title: null, desc: null, error: null }
+
+export const read = (key) => {
+  const field = state.fields[key]
+  if (!(field instanceof HTMLInputElement) && !(field instanceof HTMLTextAreaElement) && !(field instanceof HTMLSelectElement)) return ""
+  return String(field.value ?? "").trim()
+}
+
+export const mount = (el) => {
+  if (!(el instanceof HTMLElement)) return
+  state.dialog = el
+  window.setTimeout(() => {
+    if (!el.isConnected) return
+    const previous = window.__presetFormDialog
+    if (previous instanceof HTMLElement && previous !== el) previous.remove()
+    window.__presetFormDialog = el
+    document.body.appendChild(el)
+  }, 0)
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.dialog instanceof HTMLElement && !state.dialog.hidden) close()
+  })
+}
+
+export const close = () => {
+  if (state.dialog instanceof HTMLElement) state.dialog.hidden = true
+}
+
+export const open = (kind) => {
+  const config = FORMS[kind]
+  if (!(state.dialog instanceof HTMLElement) || !config) return
+  state.kind = kind
+  for (const [key, group] of Object.entries(state.groups)) {
+    if (group instanceof HTMLElement) group.hidden = key !== kind
+  }
+  for (const field of Object.values(state.fields)) {
+    if (field instanceof HTMLSelectElement) field.selectedIndex = 0
+    else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.value = ""
+  }
+  if (state.eyebrow) state.eyebrow.textContent = config.eyebrow
+  if (state.title) state.title.textContent = config.title
+  if (state.desc) state.desc.textContent = config.desc
+  if (state.error) state.error.textContent = ""
+  state.dialog.hidden = false
+  const first = config.fields[0]
+  const field = first ? state.fields[first.key] : undefined
+  window.setTimeout(() => {
+    if (field instanceof HTMLElement) field.focus()
+  }, 30)
+}
+
+export const confirm = () => {
+  const config = FORMS[state.kind]
+  if (!config) return
+  for (const field of config.fields) {
+    if (!field.required || read(field.key).length > 0) continue
+    if (state.error) state.error.textContent = `请填写${field.label}`
+    const el = state.fields[field.key]
+    if (el instanceof HTMLElement) el.focus()
+    return
+  }
+  const value = {}
+  for (const key of Object.keys(state.fields)) value[key] = read(key)
   const input = document.querySelector(".composer__input")
   if (!(input instanceof HTMLTextAreaElement)) return
+  close()
   input.focus()
-  input.value = text
+  input.value = config.prompt(value)
   input.dispatchEvent(new Event("input", { bubbles: true }))
 }
+
+export const fieldNode = (kind, field) => {
+  const bind = (el) => (state.fields[field.key] = el)
+  const placeholder = field.placeholder ?? ""
+  if (field.type === "select") {
+    return (
+      <select class="pf__control" ref={bind}>
+        {(field.options ?? []).map((option) => <option>{option}</option>)}
+      </select>
+    )
+  }
+  if (field.type === "area") {
+    return <textarea class="pf__control pf__control--area" placeholder={placeholder} ref={bind} />
+  }
+  return <input class="pf__control" type="text" placeholder={placeholder} ref={bind} />
+}
+
+export const Modal = () => (
+  <div class="pf" ref={mount} hidden>
+    <div class="pf__mask" onClick={close} />
+    <section class="pf__card" role="dialog" aria-modal="true" aria-labelledby="pf-title">
+      <header class="pf__head">
+        <button type="button" class="pf__close" aria-label="关闭" onClick={close}>×</button>
+        <span class="pf__eyebrow" ref={(el) => (state.eyebrow = el)} />
+        <h2 class="pf__title" id="pf-title" ref={(el) => (state.title = el)} />
+        <p class="pf__desc" ref={(el) => (state.desc = el)} />
+      </header>
+      <div class="pf__body">
+        {Object.entries(FORMS).map(([kind, config]) => (
+          <div class="pf__group" ref={(el) => (state.groups[kind] = el)} hidden>
+            {config.fields.map((field) => (
+              <label class="pf__field">
+                <span class="pf__label">{field.label}</span>
+                {fieldNode(kind, field)}
+              </label>
+            ))}
+          </div>
+        ))}
+        <p class="pf__error" ref={(el) => (state.error = el)} role="alert" />
+      </div>
+      <footer class="pf__foot">
+        <span class="pf__hint">填入后仍可修改，再发送。</span>
+        <button type="button" class="pf__cancel" onClick={close}>取消</button>
+        <button type="button" class="pf__confirm" onClick={confirm}>填入输入框</button>
+      </footer>
+    </section>
+  </div>
+)
 
 export const Styles = () => (
   <style>{`
@@ -165,19 +332,173 @@ export const Styles = () => (
   color: var(--fg-faint);
   font-size: 0.9rem;
 }
+.pf {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+}
+.pf[hidden] { display: none; }
+.pf__mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(24, 22, 18, 0.42);
+  -webkit-backdrop-filter: blur(0.35rem);
+  backdrop-filter: blur(0.35rem);
+}
+.pf__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(29rem, calc(100vw - 2rem));
+  max-height: min(88vh, 40rem);
+  overflow: hidden;
+  border-radius: 1.15rem;
+  background: var(--tone-surface);
+  color: var(--fg);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tone-white) 65%, transparent), 0 0 0 1px color-mix(in srgb, var(--tone-ink) 10%, transparent), 0 2rem 4.5rem rgba(0, 0, 0, 0.26);
+}
+.pf__head {
+  position: relative;
+  flex: none;
+  padding: 1.35rem 1.5rem 1.1rem;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone-accent) 13%, transparent) 0%, transparent 100%);
+}
+.pf__close {
+  position: absolute;
+  top: 0.8rem;
+  right: 0.85rem;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 999px;
+  color: var(--fg-faint);
+  font-size: 1rem;
+}
+.pf__close:hover { background: color-mix(in srgb, var(--tone-brown) 8%, transparent); color: var(--fg); }
+.pf__eyebrow {
+  display: block;
+  color: var(--accent-active);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.pf__title {
+  margin: 0.42rem 0 0.28rem;
+  font-size: 1.2rem;
+  font-weight: 750;
+}
+.pf__desc {
+  margin: 0;
+  padding-right: 1.75rem;
+  color: var(--fg-muted);
+  font-size: 0.73rem;
+  line-height: 1.55;
+}
+.pf__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.95rem 1.5rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.pf__group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.pf__group[hidden] { display: none; }
+.pf__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  min-width: 0;
+}
+.pf__label {
+  color: var(--fg-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.pf__control {
+  width: 100%;
+  box-sizing: border-box;
+  height: 2.35rem;
+  padding: 0 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--tone-accent) 24%, transparent);
+  border-radius: 0.6rem;
+  outline: none;
+  background: color-mix(in srgb, var(--tone-white) 68%, transparent);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.78rem;
+}
+.pf__control--area {
+  height: auto;
+  min-height: 5rem;
+  padding: 0.55rem 0.7rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+.pf__control:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-accent) 12%, transparent);
+}
+.pf__error {
+  min-height: 1rem;
+  margin: 0;
+  color: var(--tone-danger);
+  font-size: 0.7rem;
+}
+.pf__foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.8rem 1.5rem 1.05rem;
+  border-top: 1px solid color-mix(in srgb, var(--tone-brown) 8%, transparent);
+}
+.pf__hint {
+  flex: 1;
+  color: var(--fg-faint);
+  font-size: 0.66rem;
+}
+.pf__cancel,
+.pf__confirm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.2rem;
+  padding: 0 1rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.pf__cancel {
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
+  color: var(--fg-muted);
+}
+.pf__confirm {
+  min-width: 6rem;
+  background: linear-gradient(120deg, var(--accent), var(--accent-active));
+  color: var(--tone-white);
+}
 `}</style>
 )
 
 <span class="phero__eyebrow">橙子 AI · 应用管理</span>
 <h1 class="phero__title">扩展能力？<span>专家、技能与连接器。</span></h1>
-<p class="phero__desc">点击卡片把需求填入输入框，补全细节后发送；我会按配置根的约定建好并验证。</p>
+<p class="phero__desc">说出你要的能力，我会先问清场景，再按配置根的约定建好并验证。</p>
 
 <div class="pgroups">
   {GROUPS.map((group) => (
     <section class="pgroup">
       <div class="pgroup__label">{group.label}</div>
       {group.items.map((item) => (
-        <button type="button" class="paction" onClick={() => fill(item.prompt)}>
+        <button type="button" class="paction" onClick={() => open(item.kind)}>
           <span class="paction__icon" innerHTML={item.icon} />
           <span class="paction__body">
             <strong>{item.title}</strong>
@@ -189,5 +510,7 @@ export const Styles = () => (
     </section>
   ))}
 </div>
+
+<Modal />
 
 <Styles />

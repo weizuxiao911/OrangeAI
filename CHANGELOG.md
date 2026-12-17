@@ -10,6 +10,16 @@
  - `apps/server/src/app-info.ts` 的 SDK 版本读取兼容两种依赖布局：bun 工作区（依赖在 `apps/server/node_modules`）与 npm 平铺（hoist 到 `apps/node_modules`）按序探测，避免启动时 ENOENT。
  - 桌面壳 `main.rs` 完成 Windows 适配：资源目录按平台定位（NSIS 安装目录 / `.app` Resources）、内置 bun 按 `bun.exe` 解析、托盘 helper 补 `.exe` 后缀、浏览器与日志目录按平台打开、codesign 校验限定 macOS、Windows 托盘使用彩色图标；跨平台行为不变。
  - `tauri.conf.json` 图标清单新增 `icons/icon.ico`（NSIS 必需，由 `assets/app.iconset` 生成）。
+- 配置场景（应用管理）的空态改为优先显示 `agents.mdx` 预设（与其它场景同一套能力地图 + 表单弹窗），`ConfigWelcome` 只在没有预设时兜底；`/agents` 场景映射到 `agents.mdx`。
+
+- 输入框旁吉祥物气泡：提示语只讲现有功能（拖文件、@ 专家或技能、/ 指令、⌘K/⌘N、Esc 与 ⌘B、右侧工作区），与吉祥物表情同频切换（5 秒），气泡为半透明圆角对话框，整体上移 0.5rem。
+- 未选择项目时也可以点击顶栏开关展开右侧工作区。
+- `agents.mdx` 与其他预设统一为同一套能力地图 + 表单弹窗结构。
+
+## 0.4.0（2026-12-17）
+
+- 出厂预设改为系统级基线 + 用户层：服务启动时把包内模板同步到用户配置目录（出厂文件总是覆盖，哪怕被改过），用户自己新增的文件不动；清单 `.preset-manifest.json` 记录出厂文件，包内移除的预设会同步删除。托盘壳与 dev 脚本不再各自复制模板。设计说明见 `docs/分层配置设计.md`。
+
 ## 0.3.20（2026-12-17）
 
 - 空态预设统一为能力地图设计：`coding.mdx`（做新东西 / 接手与修复 / 文档）、`video.mdx`（生成 / 编辑）、`task.mdx`（周期任务 / 一次性与自定义）、新增 `agents.mdx`（能力 / 集成，映射 /agents、/skills、/plugins、/mcps）。每个入口打开表单弹窗，确认后把结构化需求填入输入框。

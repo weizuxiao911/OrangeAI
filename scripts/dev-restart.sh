@@ -14,13 +14,6 @@ echo "[2/4] webapp build"
 APP_ROOT="${APP_ROOT:-$ROOT/.OrangeAI}"
 mkdir -p "$APP_ROOT"
 
-# 首次启动：出厂配置模板复制到 <应用根>/.config/opencode（opencode 官方约定），不覆盖已有。
-CONFIG_DIR="$APP_ROOT/.config/opencode"
-if [ ! -f "$CONFIG_DIR/opencode.json" ]; then
-  mkdir -p "$CONFIG_DIR"
-  cp -R "$ROOT/apps/server/resources/.config/opencode/." "$CONFIG_DIR/"
-fi
-
 echo "[3/4] restart :34100"
 PIDS="$(lsof -ti tcp:34100 2>/dev/null || true)"
 if [ -n "$PIDS" ]; then

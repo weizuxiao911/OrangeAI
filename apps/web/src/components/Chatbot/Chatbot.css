@@ -39,16 +39,19 @@
 /* 吉祥物对话气泡：像在说话，逐字蹦出操作提示。 */
 .composer-hints {
   position: absolute;
-  top: -2.125rem;
+  top: -2.625rem;
   right: 7.5rem;
   max-width: 17rem;
-  padding: 0.4375rem 0.6875rem;
-  border-radius: 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--tone-accent) 16%, transparent);
-  background: color-mix(in srgb, var(--tone-white) 55%, transparent);
-  -webkit-backdrop-filter: blur(0.5rem);
-  backdrop-filter: blur(0.5rem);
-  color: var(--fg-muted);
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--tone-accent) 32%, transparent);
+  background: color-mix(in srgb, var(--tone-surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(0.75rem) saturate(1.1);
+  backdrop-filter: blur(0.75rem) saturate(1.1);
+  box-shadow:
+    0 0.75rem 1.5rem -0.75rem rgba(60, 42, 24, 0.38),
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 70%, transparent);
+  color: var(--fg);
   font-size: 0.6875rem;
   line-height: 1.5;
   text-align: left;
@@ -57,19 +60,28 @@
   overflow-wrap: anywhere;
 }
 /* 气泡尾巴：独立三角形，不与气泡重叠，半透明底色不会叠出深色接缝。 */
-.composer-hints::after {
-  content: "";
+/* 气泡脚：SVG 三角，填充与描边和气泡一致，两条外缘单独描边。 */
+.composer-hints__tail {
   position: absolute;
   right: -0.375rem;
-  bottom: 0.5rem;
-  width: 0.375rem;
-  height: 0.75rem;
-  background: color-mix(in srgb, var(--tone-white) 55%, transparent);
-  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  bottom: calc(50% - 0.5rem);
+  width: 0.4375rem;
+  height: 1rem;
+  overflow: visible;
+}
+.composer-hints__tail-fill {
+  fill: color-mix(in srgb, var(--tone-surface) 88%, transparent);
+}
+.composer-hints__tail-edge {
+  fill: none;
+  stroke: color-mix(in srgb, var(--tone-accent) 32%, transparent);
+  stroke-width: 1;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }
 .composer-hints:hover {
   color: var(--fg);
-  background: color-mix(in srgb, var(--tone-white) 72%, transparent);
+  background: color-mix(in srgb, var(--tone-surface) 96%, transparent);
 }
 .composer-hints__char {
   display: inline-block;

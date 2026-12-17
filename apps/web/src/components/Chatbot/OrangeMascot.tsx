@@ -27,6 +27,8 @@ export interface OrangeMascotProps {
   readonly mood: MascotMood
   /** AI 本次回复的输出序号：运行时组内按它切换表情（每次输出都更新）。 */
   readonly outputSeq?: number
+  /** 空闲表情轮播切换时回调帧序号，供外部提示语同频切换。 */
+  readonly onFrame?: (index: number) => void
 }
 
 export const OrangeMascot = (props: OrangeMascotProps) => {
@@ -48,7 +50,10 @@ export const OrangeMascot = (props: OrangeMascotProps) => {
   onMount(() => {
     // 只有 idle 才轮播；其它 mood 的表情由 outputSeq 驱动，不定时乱换
     timer = window.setInterval(() => {
-      if (props.mood === "idle") setIdleFrame((value) => value + 1)
+      if (props.mood !== "idle") return
+      const next = idleFrame() + 1
+      setIdleFrame(next)
+      props.onFrame?.(next)
     }, 5000)
   })
   onCleanup(() => window.clearInterval(timer))

@@ -8,12 +8,12 @@
   user-select: none;
   z-index: -1;
   position: absolute;
-  top: -2.375rem;
+  top: -2.875rem;
   right: 1.5rem;
 }
 /* workbench 模式下 wrap padding 变小（1.25rem 0.75rem），抵消后维持与图2一致的探出量 */
 .app--workbench .orange-mascot {
-  top: -2.875rem;
+  top: -3.375rem;
   right: 0.5rem;
 }
 .om-img {

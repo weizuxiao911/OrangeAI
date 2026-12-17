@@ -2,6 +2,7 @@ import { loadConfig } from "./config.ts"
 import { createLogger } from "./logging.ts"
 import { installProcessGuards } from "./runtime.ts"
 import { applyOpenCodeEnvironment } from "./storage.ts"
+import { syncFactoryPresets } from "./presets.ts"
 
 const main = async (): Promise<void> => {
   const config = await loadConfig()
@@ -23,6 +24,15 @@ const main = async (): Promise<void> => {
       hostname: config.hostname,
     })
   }
+
+  // 出厂预设是系统级基线：随包升级并覆盖同名出厂文件，用户自己的文件不动。
+  const synced = await syncFactoryPresets({ configDir: config.configDir })
+  logger.info("factory presets synced", {
+    added: synced.added.length,
+    updated: synced.updated.length,
+    removed: synced.removed.length,
+    kept: synced.kept.length,
+  })
 
   const host = await createEmbeddedHost(config, logger)
   const server = await createServer({ host, config, logger })
