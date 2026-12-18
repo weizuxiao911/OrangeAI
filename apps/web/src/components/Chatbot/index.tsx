@@ -3578,7 +3578,9 @@ export const Chatbot = (props: ChatbotProps) => {
       openTaskCenter()
       return
     }
-    startNewChat()
+    // 普通对话：与顶栏「新会话」一致，保留项目、专家和模型，只清空当前对话。
+    setScene("session")
+    newChatKeepingContext()
   }
 
   /** Register a directory as an OpenCode project. Idempotent. */
