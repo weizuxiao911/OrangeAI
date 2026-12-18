@@ -19,6 +19,34 @@ interface FileEntry {
   readonly type: string
 }
 
+/** 预览 / 代码里选中元素或文本后，交给 AI 的关联信息。 */
+interface AskContext {
+  readonly kind: "element" | "text"
+  /** 面板标题：元素选择器，或「选中文本」。 */
+  readonly title: string
+  /** 补充定位：源码行号范围。 */
+  readonly meta?: string
+  readonly html?: string
+  readonly text?: string
+  /** 选区在页面坐标系里的矩形，用于定位浮层。 */
+  readonly rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+}
+
+/** 截图框选：冻结的一帧（data URL）与图片像素尺寸。 */
+interface ShotFrame {
+  readonly src: string
+  readonly width: number
+  readonly height: number
+}
+
+/** 截图选区：视口坐标。 */
+interface ShotBox {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
 /** docx 批注条目：从渲染结果里抽取，供批注列表展示与定位。 */
 interface DocxCommentEntry {
   readonly index: number
@@ -58,6 +86,10 @@ export interface FileWorkbenchProps {
   readonly onSelectProject: () => void
   readonly onToast: (message: string) => void
   readonly onSendToChat?: ((path: string, directory?: string) => void) | undefined
+  /** HTML 预览里选中元素后，把「文件 + 元素 + 要求」整理成提示词交给对话输入框。 */
+  readonly onAskAI?: ((prompt: string) => void) | undefined
+  /** 截图框选得到的图片附件，插入对话输入框。 */
+  readonly onAttachImage?: ((file: File) => void) | undefined
   /** 在终端打开：传入目标绝对目录（文件取其所在目录）。 */
   readonly onOpenTerminal?: ((directory: string) => void) | undefined
   readonly onPathChange?: ((path: string) => void) | undefined
@@ -837,6 +869,373 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       cancelled = true
     })
   })
+
+  // ---- 预览 / 代码：选中元素或文本，把「文件 + 选区 + 要求」交给 AI ----
+  let htmlFrame: HTMLIFrameElement | undefined
+  let askInput: HTMLTextAreaElement | undefined
+  const [pickerOn, setPickerOn] = createSignal(false)
+  const [ask, setAsk] = createSignal<AskContext | null>(null)
+  const [askDraft, setAskDraft] = createSignal("")
+  let detachFrame: (() => void) | undefined
+  let marked: HTMLElement | null = null
+  let markedOutline = ""
+  let markedOffset = ""
+
+  const selectorOf = (element: Element): string => {
+    const parts: string[] = []
+    let node: Element | null = element
+    while (node && parts.length < 6) {
+      if (node.id.length > 0) {
+        parts.unshift(`#${CSS.escape(node.id)}`)
+        break
+      }
+      const tag = node.tagName.toLowerCase()
+      const parent: Element | null = node.parentElement
+      if (!parent) {
+        parts.unshift(tag)
+        break
+      }
+      const current = node
+      const siblings = [...parent.children].filter((child) => child.tagName === current.tagName)
+      const index = siblings.indexOf(current) + 1
+      parts.unshift(siblings.length > 1 ? `${tag}:nth-of-type(${index})` : tag)
+      node = parent
+    }
+    return parts.join(" > ")
+  }
+
+  const clipText = (value: string, max: number): string =>
+    value.length > max ? `${value.slice(0, max)}…` : value
+
+  /** 把 iframe 内的选区矩形换算到页面坐标。 */
+  const frameRect = (rect: DOMRect): NonNullable<AskContext["rect"]> => {
+    const frame = htmlFrame?.getBoundingClientRect()
+    return {
+      x: rect.x + (frame?.left ?? 0),
+      y: rect.y + (frame?.top ?? 0),
+      width: rect.width,
+      height: rect.height,
+    }
+  }
+
+  /** 文本选区在源码里定位行号（渲染后的文本可能丢了 Markdown 标记，故有去空白兜底）。 */
+  const lineRangeOf = (text: string): string | undefined => {
+    const source = preview()
+    const needle = text.trim()
+    if (source.length === 0 || needle.length === 0) return undefined
+    const exact = source.indexOf(needle)
+    if (exact >= 0) {
+      const start = source.slice(0, exact).split("\n").length
+      const end = start + needle.split("\n").length - 1
+      return start === end ? `${start}` : `${start}-${end}`
+    }
+    // 忽略空白差异再找：渲染时换行会变成空格，源码里还可能夹着 Markdown 标记。
+    const map: number[] = []
+    let compactSource = ""
+    let line = 1
+    for (let index = 0; index < source.length; index += 1) {
+      const char = source[index]!
+      if (char === "\n") {
+        line += 1
+        continue
+      }
+      if (/\s/.test(char)) continue
+      compactSource += char
+      map.push(line)
+    }
+    const compactNeedle = needle.replace(/\s+/g, "").slice(0, 32)
+    if (compactNeedle.length === 0) return undefined
+    // 选区跨过 Markdown 标记（如 **）时整段匹配不上：逐步缩短前缀再找。
+    for (let length = compactNeedle.length; length >= 6; length -= 2) {
+      const index = compactSource.indexOf(compactNeedle.slice(0, length))
+      if (index >= 0) return `${map[index]}`
+    }
+    return undefined
+  }
+
+  const openAsk = (context: AskContext): void => {
+    setAsk(context)
+    window.setTimeout(() => askInput?.focus(), 0)
+  }
+
+  const closeAsk = (): void => {
+    setAsk(null)
+    setAskDraft("")
+  }
+
+  const openTextAsk = (text: string, title: string, rect?: DOMRect, meta?: string): void => {
+    if (text.trim().length === 0) return
+    openAsk({
+      kind: "text",
+      title,
+      ...(meta ? { meta } : {}),
+      ...(rect ? { rect: frameRect(rect) } : {}),
+      text: clipText(text, 2000),
+    })
+  }
+
+  const clearHighlight = (): void => {
+    if (!marked) return
+    marked.style.outline = markedOutline
+    marked.style.outlineOffset = markedOffset
+    marked = null
+  }
+
+  const highlightElement = (element: HTMLElement): void => {
+    if (marked === element) return
+    clearHighlight()
+    marked = element
+    markedOutline = element.style.outline
+    markedOffset = element.style.outlineOffset
+    element.style.outline = "2px solid #f08b33"
+    element.style.outlineOffset = "-2px"
+  }
+
+  /** 预览 iframe 与父页面同源（srcdoc + allow-same-origin），可直接挂捕获监听。 */
+  const attachFrame = (): void => {
+    detachFrame?.()
+    detachFrame = undefined
+    const doc = htmlFrame?.contentDocument
+    if (!doc) return
+    // iframe 内元素来自另一个 realm，不能用父页面的 instanceof 判断，只认 nodeType。
+    const elementOf = (event: Event): Element | null => {
+      const target = event.target
+      return target !== null && typeof target === "object" && (target as Node).nodeType === 1
+        ? (target as Element)
+        : null
+    }
+    const onOver = (event: Event): void => {
+      if (!pickerOn()) return
+      const target = elementOf(event)
+      if (target) highlightElement(target as HTMLElement)
+    }
+    // 文本选中不拦截页面自身的选区行为，只在抬起指针后读取选区弹出输入框。
+    const onPointerUp = (): void => {
+      const selection = doc.getSelection()
+      if (!selection || selection.isCollapsed || selection.rangeCount === 0) return
+      const text = selection.toString().trim()
+      if (text.length === 0) return
+      const range = selection.getRangeAt(0)
+      const node = range.commonAncestorContainer
+      const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement
+      const lines = lineRangeOf(text)
+      openTextAsk(text, element ? selectorOf(element) : "选中文本", range.getBoundingClientRect(), lines ? `第 ${lines} 行` : undefined)
+    }
+    const onClick = (event: MouseEvent): void => {
+      if (!pickerOn()) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      const selection = doc.getSelection()
+      if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) return
+      const target = elementOf(event)
+      if (!target) return
+      // 先撤掉悬停高亮，避免把垫片加的 outline 一起写进元素 HTML。
+      clearHighlight()
+      setPickerOn(false)
+      openAsk({
+        kind: "element",
+        title: selectorOf(target),
+        html: clipText(target.outerHTML, 1500),
+        text: (target.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 300),
+        rect: frameRect(target.getBoundingClientRect()),
+      })
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return
+      setPickerOn(false)
+      closeAsk()
+    }
+    doc.addEventListener("pointerover", onOver, true)
+    doc.addEventListener("pointerup", onPointerUp, true)
+    doc.addEventListener("click", onClick, true)
+    doc.addEventListener("keydown", onKey, true)
+    detachFrame = () => {
+      doc.removeEventListener("pointerover", onOver, true)
+      doc.removeEventListener("pointerup", onPointerUp, true)
+      doc.removeEventListener("click", onClick, true)
+      doc.removeEventListener("keydown", onKey, true)
+      clearHighlight()
+    }
+  }
+
+  createEffect(() => {
+    // htmlDoc 变化会重建 iframe，重建后的挂载由 onLoad 负责。
+    void htmlDoc()
+    detachFrame?.()
+    detachFrame = undefined
+    attachFrame()
+  })
+  onCleanup(() => detachFrame?.())
+
+  const onAskEscape = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape") return
+    if (shot()) {
+      closeShot()
+      return
+    }
+    if (ask()) {
+      closeAsk()
+      return
+    }
+    if (pickerOn()) setPickerOn(false)
+  }
+  document.addEventListener("keydown", onAskEscape)
+  onCleanup(() => document.removeEventListener("keydown", onAskEscape))
+
+  /** 任意预览里的文本选中：代码视图按行元素换算行号，其它预览尽力在源码里定位。 */
+  const onPreviewMouseUp = (event: MouseEvent): void => {
+    const selection = window.getSelection()
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return
+    const anchor = selection.anchorNode
+    const focus = selection.focusNode
+    const container = event.currentTarget as HTMLElement
+    if (!anchor || !focus || !container.contains(anchor) || !container.contains(focus)) return
+    const text = selection.toString()
+    if (text.trim().length === 0) return
+    const range = selection.getRangeAt(0)
+    const lineElements = [...container.querySelectorAll(".file-workbench__code-line")]
+    let meta: string | undefined
+    if (lineElements.length > 0) {
+      const hit = lineElements
+        .map((line, index) => ({ number: index + 1, hit: range.intersectsNode(line) }))
+        .filter((item) => item.hit)
+        .map((item) => item.number)
+      if (hit.length > 0) {
+        const label = hit[0] === hit[hit.length - 1] ? `${hit[0]}` : `${hit[0]}-${hit[hit.length - 1]}`
+        meta = `第 ${label} 行`
+      }
+    }
+    if (meta === undefined) {
+      const lines = lineRangeOf(text)
+      if (lines !== undefined) meta = `第 ${lines} 行`
+    }
+    openTextAsk(text, "选中文本", range.getBoundingClientRect(), meta)
+  }
+
+  const askStyle = (context: AskContext): string => {
+    const rect = context.rect
+    const width = Math.min(420, window.innerWidth - 24)
+    if (!rect) return `left:50%;bottom:1.5rem;transform:translateX(-50%);width:${width}px`
+    const left = Math.max(12, Math.min(rect.x, window.innerWidth - width - 12))
+    const below = rect.y + rect.height + 10
+    const top = below > window.innerHeight - 190 ? Math.max(12, rect.y - 180) : below
+    return `left:${left}px;top:${top}px;width:${width}px`
+  }
+
+  const sendAsk = (): void => {
+    const context = ask()
+    const file = selected()
+    const request = askDraft().trim()
+    if (!context || !file || request.length === 0) return
+    const absolute = absoluteFromRelative(file.path) ?? file.path
+    const lines: string[] = [`请修改这个文件：${absolute}`]
+    if (context.kind === "element") {
+      lines.push(`我选中的元素：${context.title}`)
+      if (context.text) lines.push(`元素文本：${context.text}`)
+      lines.push("元素 HTML：", "```html", context.html ?? "", "```")
+    } else {
+      lines.push(`我选中的位置：${context.title}${context.meta ? `（${context.meta}）` : ""}`)
+      lines.push("选中的文本：", "```", context.text ?? "", "```")
+    }
+    lines.push(`我的要求：${request}`)
+    props.onAskAI?.(lines.join("\n"))
+    closeAsk()
+  }
+
+  // ---- 截图：捕获当前标签页，拖拉框选后作为图片附件发给 AI ----
+  const [shot, setShot] = createSignal<ShotFrame | null>(null)
+  const [shotBox, setShotBox] = createSignal<ShotBox | null>(null)
+  let shotStart: { readonly x: number; readonly y: number } | undefined
+
+  const captureShot = async (): Promise<void> => {
+    try {
+      const options = { video: true, audio: false, preferCurrentTab: true } as DisplayMediaStreamOptions
+      const stream = await navigator.mediaDevices.getDisplayMedia(options)
+      try {
+        const video = document.createElement("video")
+        video.muted = true
+        video.srcObject = stream
+        await video.play()
+        if (video.videoWidth === 0) {
+          await new Promise<void>((resolve) => {
+            video.onloadedmetadata = () => resolve()
+          })
+        }
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+        const canvas = document.createElement("canvas")
+        canvas.width = video.videoWidth
+        canvas.height = video.videoHeight
+        canvas.getContext("2d")?.drawImage(video, 0, 0)
+        setShot({ src: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height })
+        setShotBox(null)
+      } finally {
+        for (const track of stream.getTracks()) track.stop()
+      }
+    } catch (cause) {
+      // 用户取消共享时不打扰。
+      if (cause instanceof DOMException && cause.name === "NotAllowedError") return
+      props.onToast(cause instanceof Error ? cause.message : "截图失败")
+    }
+  }
+
+  const onShotDown = (event: PointerEvent): void => {
+    shotStart = { x: event.clientX, y: event.clientY }
+    setShotBox({ x: event.clientX, y: event.clientY, width: 0, height: 0 })
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  }
+
+  const onShotMove = (event: PointerEvent): void => {
+    const start = shotStart
+    if (!start) return
+    setShotBox({
+      x: Math.min(start.x, event.clientX),
+      y: Math.min(start.y, event.clientY),
+      width: Math.abs(event.clientX - start.x),
+      height: Math.abs(event.clientY - start.y),
+    })
+  }
+
+  const onShotUp = (): void => {
+    if (!shotStart) return
+    shotStart = undefined
+    const box = shotBox()
+    const frame = shot()
+    if (!box || !frame || box.width < 8 || box.height < 8) {
+      setShotBox(null)
+      return
+    }
+    // 图片按 object-fit: contain 铺满视口，先把选区换算回图片像素坐标。
+    const scale = Math.min(window.innerWidth / frame.width, window.innerHeight / frame.height)
+    const offsetX = (window.innerWidth - frame.width * scale) / 2
+    const offsetY = (window.innerHeight - frame.height * scale) / 2
+    const sx = Math.max(0, (box.x - offsetX) / scale)
+    const sy = Math.max(0, (box.y - offsetY) / scale)
+    const sw = Math.min(frame.width - sx, box.width / scale)
+    const sh = Math.min(frame.height - sy, box.height / scale)
+    if (sw < 1 || sh < 1) {
+      setShotBox(null)
+      return
+    }
+    const image = new Image()
+    image.onload = () => {
+      const canvas = document.createElement("canvas")
+      canvas.width = Math.round(sw)
+      canvas.height = Math.round(sh)
+      canvas.getContext("2d")?.drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
+      canvas.toBlob((blob) => {
+        if (blob) props.onAttachImage?.(new File([blob], "选区截图.png", { type: "image/png" }))
+        setShot(null)
+        setShotBox(null)
+      }, "image/png")
+    }
+    image.src = frame.src
+  }
+
+  const closeShot = (): void => {
+    shotStart = undefined
+    setShot(null)
+    setShotBox(null)
+  }
 
   /** 把输入路径归一化为相对工作目录的路径：绝对路径若落在工作目录内，剥掉根前缀。
    *  避免把绝对路径当相对路径再拼一次根目录，造成路径重复（.../云燕项目/云燕项目/...）。
@@ -2075,7 +2474,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
             onKeyDown={nudgeListWidth}
           />
 
-          <section class="file-workbench__preview">
+          <section class="file-workbench__preview" onMouseUp={onPreviewMouseUp}>
             <Show
               when={selected()}
               fallback={
@@ -2095,6 +2494,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                       </Show>
                     </div>
                     <div class="file-workbench__actions">
+                      <button type="button" class="file-workbench__action" title="截图并框选区域发给 AI" onClick={() => void captureShot()}>
+                        截图
+                      </button>
                       <Show when={kind() === "docx"}>
                         <button type="button" class="file-workbench__action" title="缩小" aria-label="缩小" onClick={() => zoomDocx(-DOCX_SCALE_STEP)}>
                           −
@@ -2341,12 +2743,32 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                           when={htmlDoc().length > 0}
                           fallback={<div class="file-workbench__preview-empty">正在渲染 HTML…</div>}
                         >
-                          <iframe
-                            class="file-workbench__html"
-                            sandbox="allow-scripts allow-same-origin"
-                            srcdoc={htmlDoc()}
-                            title={baseName(file().path)}
-                          />
+                          <div class="file-workbench__html-wrap">
+                            <iframe
+                              ref={(element) => (htmlFrame = element)}
+                              class="file-workbench__html"
+                              sandbox="allow-scripts allow-same-origin"
+                              srcdoc={htmlDoc()}
+                              title={baseName(file().path)}
+                              onLoad={attachFrame}
+                            />
+                            <button
+                              type="button"
+                              class="file-workbench__pick"
+                              classList={{ "is-active": pickerOn() }}
+                              aria-pressed={pickerOn()}
+                              title="选中页面元素，让 AI 按元素修改"
+                              onClick={() => {
+                                closeAsk()
+                                setPickerOn(!pickerOn())
+                              }}
+                            >
+                              <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M5 3l14 9-6.5 1.5L9 20 5 3Z" />
+                              </svg>
+                              {pickerOn() ? "点击页面元素…" : "选中元素"}
+                            </button>
+                          </div>
                         </Show>
                       </Show>
                       <Show when={kind() === "text"}>
@@ -2513,6 +2935,75 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                   </div>
                 </div>
               </section>
+            </div>
+          </Portal>
+        )}
+      </Show>
+      <Portal>
+        <Show when={ask()}>
+          {(context) => (
+            <div class="file-workbench__ask" style={askStyle(context())}>
+              <div class="file-workbench__ask-head">
+                <span class="file-workbench__ask-kind">{context().kind === "element" ? "元素" : "文本"}</span>
+                <code title={context().title}>{context().title}</code>
+                <Show when={context().meta}>
+                  {(meta) => <span class="file-workbench__ask-meta">{meta()}</span>}
+                </Show>
+                <button type="button" aria-label="关闭" onClick={closeAsk}>
+                  ×
+                </button>
+              </div>
+              <textarea
+                ref={(node) => (askInput = node)}
+                class="file-workbench__ask-input"
+                rows={2}
+                placeholder="想让 AI 怎么改？Enter 发送，Shift+Enter 换行"
+                value={askDraft()}
+                onInput={(event) => setAskDraft(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+                    event.preventDefault()
+                    sendAsk()
+                  }
+                }}
+              />
+              <div class="file-workbench__ask-actions">
+                <button type="button" class="file-workbench__ask-cancel" onClick={closeAsk}>
+                  取消
+                </button>
+                <button
+                  type="button"
+                  class="file-workbench__ask-send"
+                  disabled={askDraft().trim().length === 0}
+                  onClick={sendAsk}
+                >
+                  发给 AI
+                </button>
+              </div>
+            </div>
+          )}
+        </Show>
+      </Portal>
+
+      <Show when={shot()}>
+        {(frame) => (
+          <Portal>
+            <div
+              class="file-workbench__shot"
+              onPointerDown={onShotDown}
+              onPointerMove={onShotMove}
+              onPointerUp={onShotUp}
+            >
+              <img src={frame().src} alt="" draggable={false} />
+              <Show when={shotBox()}>
+                {(box) => (
+                  <div
+                    class="file-workbench__shot-box"
+                    style={`left:${box().x}px;top:${box().y}px;width:${box().width}px;height:${box().height}px`}
+                  />
+                )}
+              </Show>
+              <div class="file-workbench__shot-hint">拖动框选要发给 AI 的区域 · Esc 取消</div>
             </div>
           </Portal>
         )}

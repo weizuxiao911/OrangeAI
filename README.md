@@ -1,12 +1,12 @@
 # 橙子AI 🍊
 
-**本地优先的 AI 工作台。** 一个 Bun 进程内嵌 OpenCode，把对话、文件工作区、终端、专家、技能、插件、连接器和定时任务装进同一个界面。
+**橙子AI，一个懂你、能够让你沉浸工作的 AI 工作台。** 一个 Bun 进程内嵌 OpenCode，把对话、文件工作区、终端、专家、技能、插件、连接器和定时任务装进同一个界面。
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-blue.svg)](#快速安装)
-[![OpenCode V2](https://img.shields.io/badge/OpenCode-V2%20%C2%B7%20200%20operations-orange.svg)](docs/DESIGN.md)
+[![OpenCode V2](https://img.shields.io/badge/OpenCode-V2%20%C2%B7%20215%20operations-orange.svg)](docs/DESIGN.md)
 
-![橙子AI工作台](docs/assets/screenshot-workbench.png)
+![橙子AI工作台](docs/assets/example.png)
 
 ## 这是什么
 
@@ -24,24 +24,29 @@
 | 模块 | 能力 |
 | --- | --- |
 | 会话 | 流式回复、思考过程、消息回退、分支、历史会话、回收站 |
-| 工作区 | 文件树、文本/Markdown/MDX/HTML/图片/docx/pptx/xlsx/音视频预览、在线编辑保存、下载、AI 改完自动刷新 |
+| 工作区 | 文件树、文本 / Markdown / MDX / HTML / 图片 / PDF / docx / pptx / xlsx / 音视频预览、在线编辑保存（文本 / Markdown / HTML / XLSX / CSV）、下载、AI 改完自动刷新 |
+| 内置浏览器 | http/https 页面，`?browser=` 可刷新还原；本地文件（`file://` 或路径）转交文件预览 |
 | 终端 | 工作区底部多标签终端，真实 PTY；`⌘/Ctrl+↓` 展开顶栏子会话菜单 |
 | 项目 | 任意目录即项目，输入区可切换；未选项目发消息时自动建时间戳目录 |
 | 专家·技能 / 插件·连接器 | 配置对话 + 右侧管理面板；插件按 `opencode.json` 的 `plugins` 启停，连接器支持远程 URL 与本地命令 MCP |
-| 定时任务 | 跨所有项目查询任务；由「任务管理」代理创建，到点在对应项目会话执行 |
-| AI 控制 UI | 打开工作区、预览文件、跳转会话、创建项目、刷新列表 |
+| 定时任务 | 跨所有项目查询任务；由「任务管理」专家创建，到点在对应项目会话执行 |
+| AI 控制 UI | 打开工作区、预览文件、跳转会话、在内置浏览器打开网页并读取页面、获取窗口信息、创建 / 重命名项目、刷新列表与工作区 |
 
-## 三个入口
+## 场景入口
 
-dashboard（`/dashboard`）、tasks（`/tasks`）、video（`/video`）共用同一套顶栏、输入框和工作区交互，区别只在默认专家与右侧内容：
+左侧每个入口都是独立路由，共用同一套顶栏、输入框和工作区交互，区别只在默认专家与右侧内容：
 
-| 入口 | 默认专家 | 会话 URL | 右侧面板 |
+| 入口 | 默认专家 | 会话 URL | 右侧内容 |
 | --- | --- | --- | --- |
-| 开始对话 | `橙子AI` | `/session/{sessionID}` | 工作目录 + 内容区 |
+| 开始工作 | `橙子AI` | `/session/{sessionID}` | 工作区（文件 + 内置浏览器） |
+| 编程开发 | `全栈开发` | `/coding/{sessionID}` | 工作区 |
+| 视频创作 | `视频创作` | `/video/{sessionID}` | 视频编辑器 |
+| 游戏制作 | `游戏制作` | `/game/{sessionID}` | 工作区 |
+| 开发测试 | `自动化测试` | `/testing/{sessionID}` | 工作区 |
 | 定时任务 | `任务管理` | `/task/{sessionID}` | 定时任务卡片 |
-| 视频创作 | `橙子AI` | `/video/{sessionID}` | 视频编辑器 |
+| 应用管理 | `应用管理` | `/agents/{sessionID}` | 配置管理面板（`/skills`、`/plugins`、`/mcps` 同构） |
 
-空消息时按 URL 加载 `public/presets/{dashboard,tasks,video}.mdx`：欢迎语居中、引导卡片两列，点击卡片把提示词填入输入框，不自动发送。顶栏「历史会话」只在有明确项目或会话目录时出现；未选项目时打开工作区会提示「请选择项目」。
+空消息时按场景加载 `public/presets/{session,coding,game,testing,video,task,agents}.mdx`：欢迎语 + 引导卡片，点击卡片把提示词填入输入框，不自动发送。顶栏「历史会话」只在有明确项目或会话目录时出现；未选项目时打开工作区会提示「请选择项目」。
 
 ## 快速安装
 
@@ -57,7 +62,7 @@ curl -fsSL https://raw.githubusercontent.com/weizuxiao911/OrangeAI/dev/scripts/i
 
 > 应用暂未签名与公证。首次打开若提示「无法验证开发者」，在「系统设置 → 隐私与安全性」点「仍要打开」，或右键应用图标选择「打开」。安装脚本会先移除 quarantine 标记。
 
-要求：macOS 13+，Apple Silicon。
+要求：macOS 12+，Apple Silicon。
 
 ### Windows
 
@@ -71,7 +76,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 
 ### 首次启动
 
-1. 打开模型选择器，登录服务商或填入 API Key（凭据只存在本机）。
+1. 内置集成 10+ 免费模型，开箱即用。
 2. 选项目，或直接发消息让应用在 `projects/` 下自动建目录。
 3. 需要看文件时点右上角「打开工作区」。
 
@@ -79,7 +84,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 
 ### 会话与项目
 
-- 左侧「开始对话」建新会话；「最近」保留历史，可重命名、分支、删除。
+- 左侧「新建对话」建新会话；「最近工作」保留历史，可重命名、分支、删除。
 - 删除会话 = 移入回收站；只有回收站里的「彻底删除」才删除数据，工作目录和文件不受影响。
 - 输入框的「选择项目」切换当前工作目录；不传项目时发消息会在 `projects/` 下按 `YYYYMMddHHmm` 建子目录（重名追加 `-2`）并自动选中。
 - 顶栏「新会话」沿用当前目录、专家和模型；子会话入口在顶栏会话切换器，输入框不重复放置。
@@ -88,9 +93,10 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 
 顶部按钮展开右侧文件区：
 
-- 点目录浏览，点文件预览；文本、Markdown、XLSX 可直接编辑保存。
+- 点目录浏览，点文件预览；文本、Markdown、HTML、XLSX、CSV 可直接编辑保存。
 - 文件与目录支持下载（目录打包为 zip）。
 - AI 新建文件会自动打开；修改已有文件只刷新，不抢你正在看的内容。
+- 预览里可点选 DOM 元素、选中文本，或用「截图」框选区域：写完要求后连同文件路径、选择器 / 行号一起填入对话输入框（不自动发送）。
 - 底部终端与当前工作目录联动；左侧文件列表默认宽 268px，可拖动调整。
 
 ### 专家·技能 / 插件·连接器
@@ -106,7 +112,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 
 左侧「定时任务」进入任务总览，列出所有项目的任务：名称、状态、周期、下次与最近运行、所属项目；可暂停、恢复、删除，并打开任务所属会话。
 
-创建任务用「任务管理」代理，例如「每天早上 9 点检查构建结果」「30 分钟后提醒我开会」。时间含糊时会先确认，不替你决定。任务在对应项目目录运行，运行结果回到该项目会话。
+创建任务用「任务管理」专家，例如「每天早上 9 点检查构建结果」「30 分钟后提醒我开会」。时间含糊时会先确认，不替你决定。任务在对应项目目录运行，运行结果回到该项目会话。
 
 ## 数据与隐私
 
@@ -138,9 +144,9 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 版本工具：
 
 ```bash
-bun run version:sync [platform]       # 从版本文件生成 npm / Tauri 的 SemVer 字段
-bun run version:check [platform]      # 校验版本文件与生成字段一致
-bun run version.ts check-tag <tag>    # CI：校验 tag 单调性与事实源一致
+(cd apps && bun run version:sync [platform])   # 从版本文件生成 npm / Tauri 的 SemVer 字段
+(cd apps && bun run version:check [platform])  # 校验版本文件与生成字段一致
+bun run scripts/version.ts check-tag <tag>     # CI：校验 tag 单调性与事实源一致
 ```
 
 ## 从源码运行

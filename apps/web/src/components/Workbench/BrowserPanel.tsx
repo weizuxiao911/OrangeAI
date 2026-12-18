@@ -280,16 +280,12 @@ export const BrowserPanel = (props: BrowserPanelProps) => {
                 src={item.url}
                 title={hostOf(item.url)}
                 sandbox={
-                  // 同源页面允许同源访问，内置浏览器才能读取其内容；跨域页面保持最小权限。
-                  (() => {
-                    try {
-                      return new URL(item.url).origin === window.location.origin
-                        ? "allow-scripts allow-forms allow-popups allow-same-origin"
-                        : "allow-scripts allow-forms allow-popups"
-                    } catch {
-                      return "allow-scripts allow-forms allow-popups"
-                    }
-                  })()
+                  // 始终保留 allow-same-origin：跨域页面若被降成 opaque origin，
+                  // 带 crossorigin 的模块脚本 / 样式会因 CORS 失败（origin: null），
+                  // localStorage、Cookie 也不可用，现代站点基本无法运行。
+                  // 跨域 iframe 本就受同源策略隔离、碰不到父页面，放开它不会降低父页面的安全性。
+                  // storage-access 令牌让被嵌入站点可通过 Storage Access API 申请自己的登录 Cookie。
+                  "allow-scripts allow-forms allow-popups allow-same-origin allow-storage-access-by-user-activation"
                 }
                 referrerpolicy="no-referrer"
                 onLoad={() => setLoading(false)}

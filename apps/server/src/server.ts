@@ -542,6 +542,8 @@ const mimeType = (path: string): string => {
       return "image/svg+xml"
     case ".png":
       return "image/png"
+    case ".mp4":
+      return "video/mp4"
     case ".jpg":
     case ".jpeg":
       return "image/jpeg"

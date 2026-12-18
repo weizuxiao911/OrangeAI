@@ -5962,6 +5962,8 @@ export const Chatbot = (props: ChatbotProps) => {
             fullscreen={workbenchFullscreen()}
             onToggleFullscreen={() => setWorkbenchFullscreen((value) => !value)}
             onSendToChat={sendFileToChat}
+            onAskAI={(prompt) => applyTaskPrompt(prompt)}
+            onAttachImage={(file) => void addAttachments([file])}
             fileRequest={fileRequest()}
             externalRefresh={workspaceRefreshNonce()}
             browser={browserURL()}

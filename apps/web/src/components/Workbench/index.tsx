@@ -38,6 +38,10 @@ export interface WorkbenchProps {
   readonly fullscreen?: boolean | undefined
   readonly onToggleFullscreen?: (() => void) | undefined
   readonly onSendToChat?: (path: string, directory?: string) => void
+  /** HTML 预览选中元素后，把整理好的提示词填进对话输入框。 */
+  readonly onAskAI?: ((prompt: string) => void) | undefined
+  /** 截图框选的图片，作为附件插入对话输入框。 */
+  readonly onAttachImage?: ((file: File) => void) | undefined
   readonly fileRequest?: FileRequest | undefined
   /** 外部（agent 指令）触发的工作区刷新；任一变化都重新加载文件树。 */
   readonly externalRefresh?: number | undefined
@@ -481,6 +485,8 @@ export const Workbench = (props: WorkbenchProps) => {
               onSelectProject={props.onSelectProject}
               onToast={props.onToast}
               onSendToChat={props.onSendToChat}
+              onAskAI={props.onAskAI}
+              onAttachImage={props.onAttachImage}
               onOpenTerminal={(directory) => setTerminalRequest({ directory, nonce: Date.now() })}
               request={props.fileRequest}
               repoRoot={repoRoot()}
