@@ -36,7 +36,8 @@ export const joinPath = (base: string, relative: string): string => {
 
 /** 路径比较键：Windows 盘符路径不区分大小写，其余保持原样。 */
 export const pathKey = (value: string): string => {
-  const normalized = normalizeDir(value)
+  // 旧版本曾把盘符路径写成 POSIX 根形式（/D:/…）；比较时与 D:/… 视为同一位置。
+  const normalized = normalizeDir(value).replace(/^\/([A-Za-z]:)(?=\/|$)/, "$1")
   return /^[A-Za-z]:/.test(normalized) ? normalized.toLowerCase() : normalized
 }
 

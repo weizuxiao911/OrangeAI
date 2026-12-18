@@ -1373,9 +1373,16 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const openMarkdownLink = (absolute: string): void => {
     const directory = props.directory
     if (!directory) return
-    const root = directory.endsWith("/") ? directory : `${directory}/`
-    if (!absolute.startsWith(root)) return
-    const relative = absolute.slice(root.length)
+    // 统一分隔符与盘符形式后再比较前缀：directory 可能是反斜杠盘符路径，
+    // absolute 来自 markdown 解析（正斜杠）。
+    const toLocal = (value: string): string =>
+      value.replace(/\\/g, "/").replace(/^\/([A-Za-z]:)(?=\/|$)/, "$1")
+    const target = toLocal(absolute)
+    const root = toLocal(directory).replace(/\/+$/, "")
+    const key = pathKey(target)
+    const rootKey = pathKey(root)
+    if (!(key === rootKey || key.startsWith(`${rootKey}/`))) return
+    const relative = target.slice(root.length).replace(/^\/+/, "")
     if (relative.length === 0) return
     void revealPath(relative).catch((cause: unknown) =>
       setPreviewError(cause instanceof Error ? cause.message : "打开链接失败"),

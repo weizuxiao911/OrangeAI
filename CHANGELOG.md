@@ -3,6 +3,10 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## Unreleased
+
+ - 修复 Windows 下输出里的文件链接仍会打开失败（`Path not found: /D:/...`）：Markdown 渲染解析相对链接时无条件按 POSIX 根拼接，把 `D:/...` 写成 `/D:/...`；现在保留盘符根，并在 Chatbot 路径恢复、偏好还原、工作区比较（`pathKey`）与文件预览链接比较处兼容历史的 `/D:/` 形式。POSIX 行为不变（typecheck + 16 项用例验证）。
+
 ## 0.4.2（2026-12-17）
 
  - 默认专家「橙子AI」的角色描述与职责按当前能力重写；全局契约 AGENTS.md 同步修正：UI 动作清单对齐实际工具（补 `open_url` / `get_session` / `read_page` / `rename_project` / `refresh_workspace`，移除已不存在的 `capture` / `last_capture`）、默认专家名改为橙子AI，并补充内置浏览器、生成能力、子代理与 HTML 预览说明。

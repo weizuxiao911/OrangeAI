@@ -185,8 +185,12 @@ const resolveLocalPath = (base: string | undefined, href: string): string | unde
   } catch {
     // Keep the raw value when it is not valid percent-encoding.
   }
-  const stack = base.split("/").filter(Boolean)
-  for (const part of decoded.split("/")) {
+  // Windows 盘符根保留盘符（D:/…），不能拼成 POSIX 根（/D:/…）：
+  // 工作区与文件接口只认盘符形式，前导斜杠会变成不存在的路径。
+  const unified = base.replace(/\\/g, "/").replace(/^\/([A-Za-z]:)(?=\/|$)/, "$1")
+  const drive = /^([A-Za-z]:)(?=\/|$)/.exec(unified)?.[1]
+  const stack = (drive ? unified.slice(drive.length) : unified).split("/").filter(Boolean)
+  for (const part of decoded.replace(/\\/g, "/").split("/")) {
     if (part.length === 0 || part === ".") continue
     if (part === "..") {
       stack.pop()
@@ -194,6 +198,7 @@ const resolveLocalPath = (base: string | undefined, href: string): string | unde
     }
     stack.push(part)
   }
+  if (drive) return `${drive}/${stack.join("/")}`
   return `/${stack.join("/")}`
 }
 

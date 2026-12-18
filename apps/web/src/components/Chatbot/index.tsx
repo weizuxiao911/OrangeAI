@@ -776,9 +776,13 @@ export const Chatbot = (props: ChatbotProps) => {
   const [workbenchDirectory, setWorkbenchDirectory] = createSignal<string | undefined>(undefined)
   const [urlWorkRoot, setUrlWorkRoot] = createSignal<string | undefined>(undefined)
   const [routeTick, setRouteTick] = createSignal(0)
-  /** 绝对路径：POSIX 根（/）或 Windows 盘符（C:\、C:/）。 */
-  const isAbsolutePath = (value: string): boolean =>
-    value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value)
+  /** 旧版本会把盘符路径写成 POSIX 根形式（/D:/…）；解析与比较前先还原成盘符形式。 */
+  const stripDriveRoot = (value: string): string => value.replace(/^\/([A-Za-z]:)(?=[\\/]|$)/, "$1")
+  /** 绝对路径：POSIX 根（/）或 Windows 盘符（C:\、C:/，含历史的 /C:/ 形式）。 */
+  const isAbsolutePath = (value: string): boolean => {
+    const clean = stripDriveRoot(value)
+    return clean.startsWith("/") || /^[A-Za-z]:[\\/]/.test(clean)
+  }
   /** 两条路径是否指向同一位置：分隔符与 Windows 盘符大小写不敏感。 */
   const samePath = (a: string, b: string): boolean => pathKey(a) === pathKey(b)
   /** child 等于 parent 或位于其下（路径比较规则同 samePath）。 */
@@ -793,7 +797,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const routePath = (): string | undefined => {
     routeTick()
     const value = pathQueryFromLocation()
-    return value && isAbsolutePath(value) ? value : undefined
+    return value && isAbsolutePath(value) ? resolveWorkspacePath("/", value) : undefined
   }
   /** ?browser=：内置浏览器地址；undefined 表示浏览器关闭。 */
   const browserURL = (): string | undefined => {
@@ -818,7 +822,7 @@ export const Chatbot = (props: ChatbotProps) => {
       .then((info) => {
         if (cancelled) return
         setUrlWorkRoot(
-          info.type === "directory" ? target : target.slice(0, Math.max(1, target.lastIndexOf("/"))),
+          info.type === "directory" ? target : (parentDir(target) ?? target),
         )
       })
       .catch(() => {
@@ -1060,9 +1064,11 @@ export const Chatbot = (props: ChatbotProps) => {
    * Windows 盘符路径输出反斜杠形式（与服务端 canonical 一致），其余保持 `/` 分隔。
    */
   const resolveWorkspacePath = (base: string, value: string): string => {
-    const joined = isAbsolutePath(value)
-      ? value.replace(/\\/g, "/")
-      : `${base.replace(/\\/g, "/")}/${value.replace(/\\/g, "/")}`
+    const root = stripDriveRoot(base)
+    const target = stripDriveRoot(value)
+    const joined = isAbsolutePath(target)
+      ? target.replace(/\\/g, "/")
+      : `${root.replace(/\\/g, "/")}/${target.replace(/\\/g, "/")}`
     const drive = /^[A-Za-z]:/.exec(joined)?.[0]
     const parts: string[] = []
     for (const part of (drive ? joined.slice(drive.length) : joined).split("/")) {
@@ -1879,7 +1885,7 @@ export const Chatbot = (props: ChatbotProps) => {
       !savedMatch && savedID != null && isAbsolutePath(savedID)
         ? {
             id: `local:${savedID}`,
-            canonical: savedID,
+            canonical: resolveWorkspacePath("/", savedID),
             label: projectLabelFor(savedID),
             created: Date.now(),
             updated: Date.now(),
@@ -2610,7 +2616,7 @@ export const Chatbot = (props: ChatbotProps) => {
       // ?path= 显式指定时同步工作区根；未指定时跟随当前项目/会话目录。
       const routePath = pathQueryFromLocation()
       if (routePath) {
-        setWorkbenchDirectory(isAbsolutePath(routePath) ? routePath : undefined)
+        setWorkbenchDirectory(isAbsolutePath(routePath) ? resolveWorkspacePath("/", routePath) : undefined)
       }
       // 视频创作路由：工作区固定展示剪辑器，聊天跟随 URL 里的会话。
       if (isVideoRoute()) {
@@ -3632,7 +3638,7 @@ export const Chatbot = (props: ChatbotProps) => {
 
   /** Resolve an agent-supplied directory against the configured project root. */
   const absoluteProjectPath = (directory: string): string => {
-    const raw = directory.trim()
+    const raw = stripDriveRoot(directory.trim())
     if (isAbsolutePath(raw)) return raw.replace(/[\\/]+$/, "") || "/"
     const root = workspace()
     if (!root) throw new Error("还没有配置项目根目录")
