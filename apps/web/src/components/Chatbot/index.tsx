@@ -91,7 +91,8 @@ import {
   writeWorkbenchState,
 } from "../../services/route"
 import { handleAgentEvent, markTabActive, recordCommandOrigin, reportInteraction, tabHeartbeat, tabID, type CreateProjectArgs, type CreateProjectResult, type PageContent, type RefreshResult, type RefreshTarget, type SessionSnapshot, type UIActions } from "../../services/agentBridge"
-import type { FileRequest } from "../Workbench/FileWorkbench"
+import { markdownFromHtml, tidyMarkdown } from "../../services/markdownFromHtml"
+import type { AskContextPayload, FileRequest } from "../Workbench/FileWorkbench"
 import "./Chatbot.css"
 
 /** 把句子切成「字 + 紧随标点」的单元：换行只发生在单元之间，不会让标点单独成行。 */
@@ -739,6 +740,28 @@ export const Chatbot = (props: ChatbotProps) => {
   const [commandIndex, setCommandIndex] = createSignal(0)
   const [commandDismissed, setCommandDismissed] = createSignal(false)
   const [modelsInitialView, setModelsInitialView] = createSignal<"models" | "manage">("models")
+  // 工作区引用卡片：随下一条消息一起发送，发送后清空。
+  interface ComposerContextChip {
+    readonly id: string
+    readonly title: string
+    readonly detail: string
+    readonly content: string
+  }
+  const [contextChips, setContextChips] = createSignal<readonly ComposerContextChip[]>([])
+  let contextChipsKey: string | undefined
+  createEffect(() => {
+    const key = session()?.id ?? NEW_SESSION_KEY
+    if (key === contextChipsKey) return
+    contextChipsKey = key
+    setContextChips([])
+  })
+  const addContextChip = (context: AskContextPayload): void => {
+    setContextChips((list) => [
+      ...list,
+      { id: crypto.randomUUID(), title: context.title, detail: context.detail, content: context.content },
+    ])
+    queueMicrotask(() => composerInput?.focus())
+  }
   const sidebarMedia = window.matchMedia("(max-width: 767px)")
   const initialWorkbenchLocation = workbenchLocationFromURL()
   const initialWorkbenchOpen = initialWorkbenchLocation.open
@@ -3204,10 +3227,9 @@ export const Chatbot = (props: ChatbotProps) => {
     )
     setDraft((current) => {
       const token = `@${value}`
-      const next =
-        current.trim().length === 0
-          ? `${token} `
-          : `${current.replace(/\s+$/, "")} ${token} `
+      // 保留用户已有的空白（尤其是换行），只在需要时补一个空格。
+      const separator = current.length === 0 || /\s$/.test(current) ? "" : " "
+      const next = `${current}${separator}${token} `
       saveDraft(next)
       return next
     })
@@ -3222,16 +3244,8 @@ export const Chatbot = (props: ChatbotProps) => {
 
   /** 引用消息作为上下文：只取文本正文并截断，减少 token；以 markdown 引用块插入草稿。 */
   const QUOTE_LIMIT = 400
-  const quoteAsContext = (text: string) => {
-    const clean = text.trim()
-    if (clean.length === 0) return
-    const clipped =
-      clean.length > QUOTE_LIMIT ? `${clean.slice(0, QUOTE_LIMIT - 1)}…` : clean
-    const quoted = clipped
-      .split("\n")
-      .map((line) => `> ${line}`)
-      .join("\n")
-    const insertion = `${quoted}\n\n`
+  /** 在光标处插入文本（不覆盖已有内容），并把光标放到插入内容之后。 */
+  const insertIntoDraft = (insertion: string) => {
     const element = composerInput
     const atFocus =
       element && document.activeElement === element
@@ -3247,11 +3261,25 @@ export const Chatbot = (props: ChatbotProps) => {
       composerInput?.setSelectionRange(pos, pos)
     })
   }
+  const quoteAsContext = (text: string) => {
+    const clean = text.trim()
+    if (clean.length === 0) return
+    const clipped =
+      clean.length > QUOTE_LIMIT ? `${clean.slice(0, QUOTE_LIMIT - 1)}…` : clean
+    const quoted = clipped
+      .split("\n")
+      .map((line) => `> ${line}`)
+      .join("\n")
+    insertIntoDraft(`${quoted}\n\n`)
+  }
 
   const send = async (mode: "steer" | "queue" = "steer") => {
     const rawText = draft().trim()
-    if (!rawText && attachments().length === 0) return
-    const text = ensureAttachmentTokens(rawText, attachments())
+    // 工作区引用卡片并入本条消息，输入框本身只保留用户自己的文字。
+    const chipText = contextChips().map((chip) => chip.content).join("\n\n")
+    const merged = [chipText, rawText].filter((part) => part.length > 0).join("\n\n")
+    if (!merged && attachments().length === 0) return
+    const text = ensureAttachmentTokens(merged, attachments())
 
     // 只有匹配到已知命令（内置或已加载的自定义指令）才按命令发送；
     // 未知的 /xxx 一律当普通文本交给 AI，避免 SDK 隐式当作命令处理。
@@ -3350,6 +3378,7 @@ export const Chatbot = (props: ChatbotProps) => {
     const promptFiles = [...files, ...fileMentions]
     const delivery = busy ? mode : undefined
     clearDraft()
+    setContextChips([])
     window.clearTimeout(sendTimer)
 
     try {
@@ -5612,6 +5641,29 @@ export const Chatbot = (props: ChatbotProps) => {
               void addAttachments(files)
             }}
           >
+            <Show when={contextChips().length > 0}>
+              <div class="composer__attachments composer__contexts">
+                <For each={contextChips()}>
+                  {(chip) => (
+                    <div class="context-chip" title={`${chip.detail}\n${chip.title}`}>
+                      <span class="context-chip__icon" aria-hidden="true">引</span>
+                      <span class="context-chip__body">
+                        <strong>{chip.title}</strong>
+                        <span>{chip.detail}</span>
+                      </span>
+                      <button
+                        type="button"
+                        class="context-chip__remove"
+                        aria-label="移除引用"
+                        onClick={() => setContextChips((list) => list.filter((item) => item.id !== chip.id))}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
+                </For>
+              </div>
+            </Show>
             <Show when={attachments().length > 0}>
               <div class="composer__attachments">
                 <For each={attachments()}>
@@ -5679,7 +5731,20 @@ export const Chatbot = (props: ChatbotProps) => {
                 if (files.length > 0) {
                   event.preventDefault()
                   void addAttachments(files)
+                  return
                 }
+                // 富文本粘贴转成 Markdown，保留标题、列表、加粗等结构。
+                const html = data.getData("text/html")
+                if (html.length === 0) return
+                const markdown = tidyMarkdown(
+                  markdownFromHtml(new DOMParser().parseFromString(html, "text/html").body),
+                )
+                if (markdown.length === 0) return
+                // 转换没有带来任何结构时保持浏览器原生粘贴。
+                const plain = data.getData("text/plain")
+                if (markdown.replace(/\s+/g, "") === plain.replace(/\s+/g, "")) return
+                event.preventDefault()
+                insertIntoDraft(markdown)
               }}
               onInput={(event) => {
                 setDraft(event.currentTarget.value)
@@ -5964,7 +6029,7 @@ export const Chatbot = (props: ChatbotProps) => {
             fullscreen={workbenchFullscreen()}
             onToggleFullscreen={() => setWorkbenchFullscreen((value) => !value)}
             onSendToChat={sendFileToChat}
-            onAskAI={(prompt) => applyTaskPrompt(prompt)}
+            onAskAI={addContextChip}
             onAttachImage={(file) => void addAttachments([file])}
             fileRequest={fileRequest()}
             externalRefresh={workspaceRefreshNonce()}

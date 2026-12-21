@@ -1,6 +1,6 @@
 /* 橙子🍊 吉祥物：图片 + CSS 动画。情绪按 mood 分组，CSS 驱动动效。 */
 .orange-mascot {
-  /* 5.5rem，和输入框同级；定位在输入框右上角 */
+  /* 5.5rem，和输入框同级；始终相对输入框定位，与 wrap padding 无关 */
   width: 5.5rem;
   height: 5.5rem;
   display: block;
@@ -8,13 +8,8 @@
   user-select: none;
   z-index: -1;
   position: absolute;
-  top: -2.875rem;
-  right: 1.5rem;
-}
-/* workbench 模式下 wrap padding 变小（1.25rem 0.75rem），抵消后维持与图2一致的探出量 */
-.app--workbench .orange-mascot {
-  top: -3.375rem;
-  right: 0.5rem;
+  top: calc(var(--composer-pad-top, 1rem) - 3.875rem);
+  right: calc(var(--composer-pad-x, 1.75rem) - 0.25rem);
 }
 .om-img {
   width: 100%;

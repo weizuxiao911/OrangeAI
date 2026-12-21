@@ -8,6 +8,7 @@ import { MermaidBlock } from "./MermaidBlock"
 import { ChangesList } from "./ChangesList"
 import { FileDiffView } from "./FileDiffView"
 import { buildHtmlPreview } from "../../services/htmlPreview"
+import { listContextOf, markdownFromHtml } from "../../services/markdownFromHtml"
 import type Spreadsheet from "x-data-spreadsheet"
 import type { SheetData, SpreadsheetData } from "x-data-spreadsheet"
 import { zip } from "fflate"
@@ -19,6 +20,14 @@ interface FileEntry {
   readonly type: string
 }
 
+/** 选区在页面坐标系里的矩形。 */
+interface AskRect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
 /** 预览 / 代码里选中元素或文本后，交给 AI 的关联信息。 */
 interface AskContext {
   readonly kind: "element" | "text"
@@ -28,8 +37,22 @@ interface AskContext {
   readonly meta?: string
   readonly html?: string
   readonly text?: string
+  /** 选区的富文本片段（保留加粗、列表等结构），复制时写入 text/html。 */
+  readonly rich?: string
+  /** 选区的 Markdown 形式（保留标题、列表、加粗），填入对话输入框用。 */
+  readonly markdown?: string
   /** 选区在页面坐标系里的矩形，用于定位浮层。 */
-  readonly rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  readonly rect?: AskRect
+}
+
+/** 交给对话面板的引用卡片数据。 */
+export interface AskContextPayload {
+  /** 卡片标题：选择器或行号范围。 */
+  readonly title: string
+  /** 卡片副标题：文件路径。 */
+  readonly detail: string
+  /** 随消息一起发送的引用内容（Markdown）。 */
+  readonly content: string
 }
 
 /** 截图框选：冻结的一帧（data URL）与图片像素尺寸。 */
@@ -86,8 +109,8 @@ export interface FileWorkbenchProps {
   readonly onSelectProject: () => void
   readonly onToast: (message: string) => void
   readonly onSendToChat?: ((path: string, directory?: string) => void) | undefined
-  /** HTML 预览里选中元素后，把「文件 + 元素 + 要求」整理成提示词交给对话输入框。 */
-  readonly onAskAI?: ((prompt: string) => void) | undefined
+  /** HTML 预览里选中元素后，把「文件 + 选区」作为引用卡片交给对话输入框。 */
+  readonly onAskAI?: ((context: AskContextPayload) => void) | undefined
   /** 截图框选得到的图片附件，插入对话输入框。 */
   readonly onAttachImage?: ((file: File) => void) | undefined
   /** 在终端打开：传入目标绝对目录（文件取其所在目录）。 */
@@ -870,12 +893,13 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     })
   })
 
-  // ---- 预览 / 代码：选中元素或文本，把「文件 + 选区 + 要求」交给 AI ----
+  // ---- 预览 / 代码：选中元素或文本，把「文件 + 选区」作为引用交给 AI ----
   let htmlFrame: HTMLIFrameElement | undefined
-  let askInput: HTMLTextAreaElement | undefined
+  let askEl: HTMLDivElement | undefined
   const [pickerOn, setPickerOn] = createSignal(false)
   const [ask, setAsk] = createSignal<AskContext | null>(null)
-  const [askDraft, setAskDraft] = createSignal("")
+  /** 渲染后校正工具条位置，保证它永远不出屏。 */
+  const [askShift, setAskShift] = createSignal({ dx: 0, dy: 0 })
   let detachFrame: (() => void) | undefined
   let marked: HTMLElement | null = null
   let markedOutline = ""
@@ -908,7 +932,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     value.length > max ? `${value.slice(0, max)}…` : value
 
   /** 把 iframe 内的选区矩形换算到页面坐标。 */
-  const frameRect = (rect: DOMRect): NonNullable<AskContext["rect"]> => {
+  const frameRect = (rect: DOMRect): AskRect => {
     const frame = htmlFrame?.getBoundingClientRect()
     return {
       x: rect.x + (frame?.left ?? 0),
@@ -917,6 +941,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       height: rect.height,
     }
   }
+
 
   /** 文本选区在源码里定位行号（渲染后的文本可能丢了 Markdown 标记，故有去空白兜底）。 */
   const lineRangeOf = (text: string): string | undefined => {
@@ -954,25 +979,90 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   }
 
   const openAsk = (context: AskContext): void => {
+    setAskShift({ dx: 0, dy: 0 })
     setAsk(context)
-    window.setTimeout(() => askInput?.focus(), 0)
   }
 
   const closeAsk = (): void => {
     setAsk(null)
-    setAskDraft("")
   }
 
-  const openTextAsk = (text: string, title: string, rect?: DOMRect, meta?: string): void => {
+  /** 选区自带的富文本片段：复制时保留加粗、列表等结构；去掉行号等装饰节点。 */
+  const richFragment = (range: Range): string => {
+    const holder = document.createElement("div")
+    holder.append(range.cloneContents())
+    holder.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove())
+    return holder.innerHTML
+  }
+
+  const openTextAsk = (
+    text: string,
+    title: string,
+    rect?: DOMRect,
+    meta?: string,
+    extras?: { readonly range?: Range; readonly markdown?: string },
+  ): void => {
     if (text.trim().length === 0) return
     openAsk({
       kind: "text",
       title,
       ...(meta ? { meta } : {}),
       ...(rect ? { rect: frameRect(rect) } : {}),
+      ...(extras?.range ? { rich: richFragment(extras.range) } : {}),
+      ...(extras?.markdown ? { markdown: extras.markdown } : {}),
       text: clipText(text, 2000),
     })
   }
+
+  // 复制选中内容：有富文本片段时同时写 text/html（保留加粗、列表等），否则纯文本。
+  const [copied, setCopied] = createSignal(false)
+  let copiedTimer: number | undefined
+  const copyAskContent = async (): Promise<void> => {
+    const context = ask()
+    if (!context) return
+    const value = context.kind === "element" ? (context.html ?? "") : (context.text ?? "")
+    if (value.length === 0) return
+    try {
+      if (context.rich && typeof ClipboardItem !== "undefined") {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/plain": new Blob([value], { type: "text/plain" }),
+            "text/html": new Blob([context.rich], { type: "text/html" }),
+          }),
+        ])
+      } else {
+        await navigator.clipboard.writeText(value)
+      }
+    } catch {
+      const area = document.createElement("textarea")
+      area.value = value
+      area.style.position = "fixed"
+      area.style.opacity = "0"
+      document.body.append(area)
+      area.select()
+      document.execCommand("copy")
+      area.remove()
+    }
+    setCopied(true)
+    window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => setCopied(false), 1400)
+  }
+  onCleanup(() => window.clearTimeout(copiedTimer))
+
+  // 点浮层以外的地方就收起，不挡后续操作；当次打开的事件结束后再挂监听。
+  createEffect(() => {
+    if (!ask()) return
+    const onDown = (event: PointerEvent): void => {
+      const target = event.target
+      if (target instanceof Element && target.closest(".file-workbench__ask")) return
+      closeAsk()
+    }
+    const timer = window.setTimeout(() => document.addEventListener("pointerdown", onDown, true), 0)
+    onCleanup(() => {
+      window.clearTimeout(timer)
+      document.removeEventListener("pointerdown", onDown, true)
+    })
+  })
 
   const clearHighlight = (): void => {
     if (!marked) return
@@ -1019,7 +1109,13 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       const node = range.commonAncestorContainer
       const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement
       const lines = lineRangeOf(text)
-      openTextAsk(text, element ? selectorOf(element) : "选中文本", range.getBoundingClientRect(), lines ? `第 ${lines} 行` : undefined)
+      openTextAsk(
+        text,
+        element ? selectorOf(element) : "选中文本",
+        range.getBoundingClientRect(),
+        lines ? `第 ${lines} 行` : undefined,
+        { range, markdown: markdownFromHtml(range.cloneContents(), listContextOf(range)) },
+      )
     }
     const onClick = (event: MouseEvent): void => {
       if (!pickerOn()) return
@@ -1032,12 +1128,13 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       // 先撤掉悬停高亮，避免把垫片加的 outline 一起写进元素 HTML。
       clearHighlight()
       setPickerOn(false)
+      const rect = frameRect(target.getBoundingClientRect())
       openAsk({
         kind: "element",
         title: selectorOf(target),
         html: clipText(target.outerHTML, 1500),
         text: (target.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 300),
-        rect: frameRect(target.getBoundingClientRect()),
+        rect,
       })
     }
     const onKey = (event: KeyboardEvent): void => {
@@ -1094,51 +1191,92 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (text.trim().length === 0) return
     const range = selection.getRangeAt(0)
     const lineElements = [...container.querySelectorAll(".file-workbench__code-line")]
+    const hitLines = lineElements.filter((line) => range.intersectsNode(line))
     let meta: string | undefined
-    if (lineElements.length > 0) {
-      const hit = lineElements
-        .map((line, index) => ({ number: index + 1, hit: range.intersectsNode(line) }))
-        .filter((item) => item.hit)
-        .map((item) => item.number)
-      if (hit.length > 0) {
-        const label = hit[0] === hit[hit.length - 1] ? `${hit[0]}` : `${hit[0]}-${hit[hit.length - 1]}`
-        meta = `第 ${label} 行`
-      }
+    if (hitLines.length > 0) {
+      const numbers = hitLines.map((line) => lineElements.indexOf(line) + 1)
+      const label =
+        numbers[0] === numbers[numbers.length - 1]
+          ? `${numbers[0]}`
+          : `${numbers[0]}-${numbers[numbers.length - 1]}`
+      meta = `第 ${label} 行`
     }
     if (meta === undefined) {
       const lines = lineRangeOf(text)
       if (lines !== undefined) meta = `第 ${lines} 行`
     }
-    openTextAsk(text, "选中文本", range.getBoundingClientRect(), meta)
+    // 行号是独立渲染的，复制时只取代码文本，不把序号粘进代码。
+    const codeText =
+      hitLines.length > 0
+        ? hitLines.map((line) => line.querySelector("code")?.textContent ?? "").join("\n")
+        : text
+    openTextAsk(
+      codeText,
+      "选中文本",
+      range.getBoundingClientRect(),
+      meta,
+      lineElements.length > 0
+        ? { range }
+        : { range, markdown: markdownFromHtml(range.cloneContents(), listContextOf(range)) },
+    )
   }
 
+  /** 工具条贴着选区：默认在选区上方，空间不够时翻到下方。 */
   const askStyle = (context: AskContext): string => {
     const rect = context.rect
-    const width = Math.min(420, window.innerWidth - 24)
-    if (!rect) return `left:50%;bottom:1.5rem;transform:translateX(-50%);width:${width}px`
+    const shift = askShift()
+    const clamp = `transform:translate(${shift.dx}px,${shift.dy}px)`
+    if (!rect) return `left:50%;bottom:1.5rem;transform:translateX(-50%)`
+    const width = 360
     const left = Math.max(12, Math.min(rect.x, window.innerWidth - width - 12))
-    const below = rect.y + rect.height + 10
-    const top = below > window.innerHeight - 190 ? Math.max(12, rect.y - 180) : below
-    return `left:${left}px;top:${top}px;width:${width}px`
+    const above = rect.y - 46
+    const top = above >= 12 ? above : Math.min(window.innerHeight - 46, rect.y + rect.height + 8)
+    return `left:${left}px;top:${top}px;${clamp}`
   }
 
+  // 工具条渲染后量一次实际尺寸，越界就整体平移回来：任何窗口宽度都不会跑出可见区域。
+  createEffect(() => {
+    if (!ask()) return
+    requestAnimationFrame(() => {
+      const element = askEl
+      if (!element) return
+      const box = element.getBoundingClientRect()
+      const margin = 8
+      const dx =
+        box.left < margin
+          ? margin - box.left
+          : box.right > window.innerWidth - margin
+            ? window.innerWidth - margin - box.right
+            : 0
+      const dy =
+        box.top < margin
+          ? margin - box.top
+          : box.bottom > window.innerHeight - margin
+            ? window.innerHeight - margin - box.bottom
+            : 0
+      if (dx === 0 && dy === 0) return
+      const current = askShift()
+      setAskShift({ dx: current.dx + dx, dy: current.dy + dy })
+    })
+  })
+
+  /** 把上下文交给对话面板：显示为引用卡片，随消息一起发送。 */
   const sendAsk = (): void => {
     const context = ask()
     const file = selected()
-    const request = askDraft().trim()
-    if (!context || !file || request.length === 0) return
+    if (!context || !file) return
     const absolute = absoluteFromRelative(file.path) ?? file.path
-    const lines: string[] = [`请修改这个文件：${absolute}`]
-    if (context.kind === "element") {
-      lines.push(`我选中的元素：${context.title}`)
-      if (context.text) lines.push(`元素文本：${context.text}`)
-      lines.push("元素 HTML：", "```html", context.html ?? "", "```")
-    } else {
-      lines.push(`我选中的位置：${context.title}${context.meta ? `（${context.meta}）` : ""}`)
-      lines.push("选中的文本：", "```", context.text ?? "", "```")
-    }
-    lines.push(`我的要求：${request}`)
-    props.onAskAI?.(lines.join("\n"))
+    const title = context.kind === "element" ? context.title : (context.meta ?? "选中文本")
+    const content =
+      context.kind === "element"
+        ? [`引用：${absolute} · ${context.title}`, "```html", context.html ?? "", "```"].join("\n")
+        : [
+            `引用：${absolute}${context.meta ? ` · ${context.meta}` : ""}`,
+            "```markdown",
+            context.markdown ?? context.text ?? "",
+            "```",
+          ].join("\n")
+    props.onAskAI?.({ title, detail: absolute, content })
     closeAsk()
   }
 
@@ -2942,44 +3080,25 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       <Portal>
         <Show when={ask()}>
           {(context) => (
-            <div class="file-workbench__ask" style={askStyle(context())}>
-              <div class="file-workbench__ask-head">
-                <span class="file-workbench__ask-kind">{context().kind === "element" ? "元素" : "文本"}</span>
-                <code title={context().title}>{context().title}</code>
-                <Show when={context().meta}>
-                  {(meta) => <span class="file-workbench__ask-meta">{meta()}</span>}
-                </Show>
-                <button type="button" aria-label="关闭" onClick={closeAsk}>
-                  ×
-                </button>
-              </div>
-              <textarea
-                ref={(node) => (askInput = node)}
-                class="file-workbench__ask-input"
-                rows={2}
-                placeholder="想让 AI 怎么改？Enter 发送，Shift+Enter 换行"
-                value={askDraft()}
-                onInput={(event) => setAskDraft(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-                    event.preventDefault()
-                    sendAsk()
-                  }
-                }}
-              />
-              <div class="file-workbench__ask-actions">
-                <button type="button" class="file-workbench__ask-cancel" onClick={closeAsk}>
-                  取消
-                </button>
-                <button
-                  type="button"
-                  class="file-workbench__ask-send"
-                  disabled={askDraft().trim().length === 0}
-                  onClick={sendAsk}
-                >
-                  发给 AI
-                </button>
-              </div>
+            <div
+              ref={(node) => (askEl = node)}
+              class="file-workbench__ask"
+              style={askStyle(context())}
+              // 按下时不移动焦点，原生选区不会因点工具条而消失。
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              <span class="file-workbench__ask-kind">{context().kind === "element" ? "元素" : "文本"}</span>
+              <code title={context().title}>{context().title}</code>
+              <Show when={context().meta}>
+                {(meta) => <span class="file-workbench__ask-meta">{meta()}</span>}
+              </Show>
+              <span class="file-workbench__ask-gap" />
+              <button type="button" class="file-workbench__ask-action" onClick={() => void copyAskContent()}>
+                {copied() ? "已复制" : "复制"}
+              </button>
+              <button type="button" class="file-workbench__ask-action file-workbench__ask-action--primary" onClick={sendAsk}>
+                引用给 AI
+              </button>
             </div>
           )}
         </Show>

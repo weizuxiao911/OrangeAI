@@ -323,3 +323,6 @@ AI 必须具备自我演进能力：
 默认不播报，不给每条回复配音。
 只有用户明确要求「播报 / 读出来 / 念一下 / 语音提醒」，或定时提醒需要人声时才播报。
 播报时直接完成，不让用户为安装或确认做无谓等待；能播就播，不能播就如实说明，不反复劝。
+
+- 播报默认用 CosyVoice2：执行配置根下 `common/voice/speak.sh "文字"`（当前为 `~/.OrangeAI/.config/opencode/common/voice/speak.sh`），合成失败会自动退回系统 `say`。
+- 系统提醒用 macOS 原生命令：`osascript -e 'display notification "…" with title "橙子AI"'`。

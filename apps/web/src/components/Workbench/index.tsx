@@ -3,7 +3,7 @@ import { TaskCenter } from "../TaskCenter"
 import { VideoStudio } from "../VideoStudio"
 import { ConfigPanel, type ConfigPanelAgent, type ConfigPanelSkill } from "../ConfigCenter/ConfigPanel"
 import { BrowserPanel } from "./BrowserPanel"
-import { FileWorkbench, type FileRequest } from "./FileWorkbench"
+import { FileWorkbench, type AskContextPayload, type FileRequest } from "./FileWorkbench"
 import { TerminalDock } from "./TerminalDock"
 import type { AutomationInfo } from "../../services/automation"
 import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fileEvents"
@@ -38,8 +38,8 @@ export interface WorkbenchProps {
   readonly fullscreen?: boolean | undefined
   readonly onToggleFullscreen?: (() => void) | undefined
   readonly onSendToChat?: (path: string, directory?: string) => void
-  /** HTML 预览选中元素后，把整理好的提示词填进对话输入框。 */
-  readonly onAskAI?: ((prompt: string) => void) | undefined
+  /** HTML 预览选中元素后，把「文件 + 选区」作为引用卡片交给对话输入框。 */
+  readonly onAskAI?: ((context: AskContextPayload) => void) | undefined
   /** 截图框选的图片，作为附件插入对话输入框。 */
   readonly onAttachImage?: ((file: File) => void) | undefined
   readonly fileRequest?: FileRequest | undefined

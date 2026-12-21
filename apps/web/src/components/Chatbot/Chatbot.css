@@ -26,7 +26,10 @@
   width: 100%;
   max-width: var(--dialog-width);
   margin: 0 auto;
-  padding: 1rem 1.75rem 1.5rem;
+  /* 吉祥物 / 气泡按这两个变量定位：始终相对输入框，而不是相对外层 padding。 */
+  --composer-pad-top: 1rem;
+  --composer-pad-x: 1.75rem;
+  padding: var(--composer-pad-top) var(--composer-pad-x) 1.5rem;
   pointer-events: none;
 }
 .composer-wrap > .composer,
@@ -39,8 +42,9 @@
 /* 吉祥物对话气泡：像在说话，逐字蹦出操作提示。 */
 .composer-hints {
   position: absolute;
-  top: -2.625rem;
-  right: 7.5rem;
+  /* 相对输入框顶边固定偏移，与 wrap 的 padding 无关。 */
+  top: calc(var(--composer-pad-top) - 3.625rem);
+  right: calc(var(--composer-pad-x) + 5.75rem);
   max-width: 17rem;
   padding: 0.5rem 0.75rem;
   border-radius: 0.625rem;
@@ -92,9 +96,6 @@
     opacity: 0;
     transform: translateY(0.3rem) scale(0.6);
   }
-}
-.app--workbench .composer-hints {
-  right: 6.75rem;
 }
 @media (max-width: 720px) {
   .composer-hints {
@@ -427,6 +428,78 @@
   background: color-mix(in srgb, var(--tone-brown) 10%, transparent);
   color: var(--fg);
 }
+
+/* 工作区引用卡片：与附件同排，随消息一起发送。 */
+.context-chip {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 17rem;
+  height: 2.875rem;
+  padding: 0 1.5rem 0 0.3125rem;
+  border-radius: 0.625rem;
+  background: linear-gradient(140deg, rgba(255, 250, 243, 0.94), rgba(255, 239, 222, 0.82));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 86%, transparent),
+    0 0.1875rem 0.625rem color-mix(in srgb, var(--tone-ink) 5%, transparent);
+}
+
+.context-chip__icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  border-radius: 0.4375rem;
+  background: color-mix(in srgb, var(--tone-accent) 14%, transparent);
+  color: var(--accent-active);
+  font-size: 0.625rem;
+  font-weight: 650;
+}
+
+.context-chip__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.context-chip__body strong,
+.context-chip__body span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.25;
+  font-size: 0.6562rem;
+}
+
+.context-chip__body strong {
+  color: var(--accent-active);
+  font-weight: 650;
+}
+
+.context-chip__body span {
+  color: var(--fg-muted);
+}
+
+.context-chip__remove {
+  position: absolute;
+  top: 0.125rem;
+  right: 0.1875rem;
+  width: 1.0625rem;
+  height: 1.0625rem;
+  border-radius: 50%;
+  color: var(--fg-faint);
+  font-size: 0.8125rem;
+  line-height: 1;
+}
+
+.context-chip__remove:hover {
+  background: color-mix(in srgb, var(--tone-brown) 10%, transparent);
+  color: var(--fg);
+}
 .composer__bar {
   display: flex;
   align-items: center;
@@ -753,7 +826,9 @@
 }
 .app--workbench .composer-wrap {
   max-width: 100%;
-  padding: 1.25rem 0.75rem 2.25rem;
+  --composer-pad-top: 1.25rem;
+  --composer-pad-x: 0.75rem;
+  padding: var(--composer-pad-top) var(--composer-pad-x) 2.25rem;
 }
 .app--workbench .composer {
   padding: 0.75rem 0.75rem 0.5625rem;
@@ -772,12 +847,16 @@
 
 @media (max-width: 900px) {
   .composer-wrap {
-    padding: 1.5rem 1.125rem 2.375rem;
+    --composer-pad-top: 1.5rem;
+    --composer-pad-x: 1.125rem;
+    padding: var(--composer-pad-top) var(--composer-pad-x) 2.375rem;
   }
 }
 @media (max-width: 720px) {
   .composer-wrap {
-    padding: 1.25rem 0.75rem 2.25rem;
+    --composer-pad-top: 1.25rem;
+    --composer-pad-x: 0.75rem;
+    padding: var(--composer-pad-top) var(--composer-pad-x) 2.25rem;
   }
   .composer {
     min-height: 8.25rem;
@@ -804,7 +883,9 @@
     display: none;
   }
   .composer-wrap {
-    padding: 1.125rem 0.5rem 2.125rem;
+    --composer-pad-top: 1.125rem;
+    --composer-pad-x: 0.5rem;
+    padding: var(--composer-pad-top) var(--composer-pad-x) 2.125rem;
   }
 }
 
