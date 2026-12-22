@@ -57,7 +57,11 @@ bash scripts/build-desktop.sh        # macOS，产出 dist/橙子AI.dmg
 powershell scripts/build-desktop.ps1 # Windows，产出 dist/橙子AI-setup.exe
 ```
 
-流程：typecheck → webapp build → 组装 runtime 并打成 `runtime.tar`（保留符号链接）→ 把 `desktop/` 复制到应用根的 `build/`（源码在 `~/Documents` 下时避开 macOS TCC 导致的 `EPERM`）→ `cargo tauri build --bundles dmg` → 只把 dmg 复制到仓库根，并清理仓库根与构建目录里的 `.app` 中间产物。本地不交付 `.app`。可用 `BUILD_DIR` 指定编译目录。
+流程：typecheck → webapp build → 组装 runtime 并打成 `runtime.tar`（保留符号链接）→ 把 `desktop/` 复制到应用根的 `build/`（源码在 `~/Documents` 下时避开 macOS TCC 导致的 `EPERM`）→ `cargo tauri build --bundles dmg`（默认用 ad-hoc 身份把 `Info.plist` 与资源封进 bundle）→ 把 `launcher/首次打开橙子AI.command` 注入 dmg 并重新压缩 → 只把 dmg 复制到仓库根，并清理仓库根与构建目录里的 `.app` 中间产物。本地不交付 `.app`。可用 `BUILD_DIR` 指定编译目录。
+
+**macOS 签名与首次打开**：未设置证书时打包用 ad-hoc 签名封签整个 app bundle，下载后不再被 macOS 判为「已损坏」；dmg 内附带「首次打开橙子AI.command」，双击后由系统管理员授权弹窗完成复制到「应用程序」、清除下载隔离并启动应用。若有 Apple Developer 账号，可在打包时设置 `APPLE_SIGNING_IDENTITY="Developer ID Application: ..."` 以及 Apple ID/专用密码/Team ID（或 App Store Connect API Key），Tauri 构建流程会签名并自动尝试公证；此时用户可直接双击 app。
+
+**macOS 完整磁盘访问权限**：启动时主进程先读取 TCC.db 检测「完整磁盘访问权限」；未授权则弹窗说明并可直接打开 系统设置 → 隐私与安全性 → 完整磁盘访问权限（托盘菜单也保留「完整磁盘访问授权…」入口）。用户选择「稍后」时自动回退为逐项申请文稿、桌面、下载目录授权，再启动内置 server；这样工作区位于 `~/Documents` 等受保护目录时不会因 TCC `EPERM` 导致接口全部 500。托盘 helper 由主程序复制到应用根并单独做 ad-hoc 签名（不硬链接 .app 主二进制），避免 TCC 把主进程身份解析到 bundle 外的 helper 路径，确保完整磁盘访问授权被子进程正常继承。
 
 Windows 版对齐同一套流程：`build-desktop.ps1` 同样组装 runtime.tar（Windows 的 node_modules 是真实目录，无符号链接问题），编译目录默认 `$env:APP_ROOT\build`（可用 `BUILD_DIR` 覆盖），Tauri CLI 优先 `cargo tauri`、缺失时用 `bunx @tauri-apps/cli@2.11.4`，bundle 目标为 NSIS。Rust（MSVC）与 Windows SDK 是前置依赖。
 

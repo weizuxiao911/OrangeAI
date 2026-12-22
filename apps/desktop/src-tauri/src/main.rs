@@ -306,9 +306,95 @@ fn start_server(handle: &AppHandle) {
     start_server_locked(handle, &state, request);
 }
 
+/// 检测是否已获得 macOS「完整磁盘访问权限」：TCC.db 只有拿到该权限后
+/// 才能读取；这里用它作为是否还需要引导授权的判据。
+#[cfg(target_os = "macos")]
+fn has_full_disk_access() -> bool {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return false;
+    };
+    fs::File::open(home.join("Library/Application Support/com.apple.TCC/TCC.db")).is_ok()
+}
+
+/// 打开 系统设置 → 隐私与安全性 → 完整磁盘访问权限。
+#[cfg(target_os = "macos")]
+fn open_full_disk_access_settings() {
+    let modern = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles";
+    let legacy = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+    let failed = !Command::new("/usr/bin/open")
+        .arg(modern)
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if failed {
+        let _ = Command::new("/usr/bin/open").arg(legacy).spawn();
+    }
+}
+
+/// 用系统对话框引导用户开启完整磁盘访问权限；返回 true 表示用户选择去系统设置。
+#[cfg(target_os = "macos")]
+fn prompt_full_disk_access() -> bool {
+    let script = r#"display dialog "橙子AI 需要「完整磁盘访问权限」才能访问任意位置的工作区文件（包括外接磁盘和其他受保护目录）。点击「打开系统设置」，在「隐私与安全性 → 完整磁盘访问权限」中打开橙子AI（如果未列出，点 + 添加「应用程序/橙子AI.app」），然后重新打开橙子AI。选择「稍后」则只逐项申请文稿、桌面、下载权限。" with title "橙子AI 需要完整磁盘访问权限" buttons {"稍后", "打开系统设置"} default button "打开系统设置" cancel button "稍后"
+return "open""#;
+    match Command::new("/usr/bin/osascript").arg("-e").arg(script).output() {
+        Ok(output) if output.status.success() => {
+            String::from_utf8_lossy(&output.stdout).trim() == "open"
+        }
+        _ => false,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn prepare_macos_permissions() -> bool {
+    if has_full_disk_access() {
+        log("已获得完整磁盘访问权限");
+        return true;
+    }
+    log("尚未获得完整磁盘访问权限，弹出授权引导");
+    if prompt_full_disk_access() {
+        open_full_disk_access_settings();
+        log("已打开 系统设置 → 隐私与安全性 → 完整磁盘访问权限；授权后重新打开应用或点托盘「重启 server」");
+        return false;
+    }
+    // 用户选择稍后：退回按文档/桌面/下载目录逐项请求权限，保证应用仍可启动。
+    request_macos_folder_access();
+    true
+}
+
+/// macOS 受保护目录（文稿 / 桌面 / 下载）需要 TCC 授权。主进程先主动访问一次，
+/// 让系统用应用身份弹出授权窗口；子进程 bun 之后访问这些目录才能正常工作。
+#[cfg(target_os = "macos")]
+fn request_macos_folder_access() {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return;
+    };
+    for folder in ["Documents", "Desktop", "Downloads"] {
+        let path = home.join(folder);
+        if !path.is_dir() {
+            continue;
+        }
+        match fs::read_dir(&path) {
+            Ok(_) => log(&format!("已获得访问「{}」权限", path.display())),
+            Err(error) => log(&format!(
+                "访问「{}」失败：{error}（若系统未弹出授权窗，请到 系统设置 → 隐私与安全性 → 文件与文件夹 中允许橙子AI）",
+                path.display()
+            )),
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn request_macos_folder_access() {}
+
 fn start_server_locked(handle: &AppHandle, state: &ShellState, request: u64) {
     stop_server(state);
     *state.phase.lock().unwrap() = ServerPhase::Starting;
+    #[cfg(target_os = "macos")]
+    if !prepare_macos_permissions() {
+        *state.phase.lock().unwrap() = ServerPhase::Stopped;
+        push_tray_state(handle);
+        return;
+    }
 
     // 首次启动从 runtime.tar 解压（保留 bun 符号链接布局）
     if ensure_runtime_extracted().is_none() {
@@ -511,14 +597,12 @@ fn stop_tray_helper(state: &ShellState) {
 }
 
 /// 把当前可执行文件安装到数据目录供托盘 helper 使用。
-/// 优先硬链接：与 .app 内二进制同一 inode，签名始终有效，也不会复制到半个文件；
-/// 跨卷等不支持硬链接时，退回「临时文件 + 签名校验 + 原子替换」。
+/// 必须复制成独立文件并重新做 ad-hoc 签名，不能硬链接 .app 内主二进制：
+/// 硬链接会让 TCC / proc_pidpath 把主进程身份解析到 .app 外的 helper 路径，
+/// 而 bundle 内签名脱离 Info.plist 后校验失败，导致完整磁盘访问权限无法命中。
 fn install_tray_helper(current: &Path, target: &Path) -> Result<(), String> {
     if target.exists() {
         fs::remove_file(target).map_err(|error| format!("清理旧 helper 失败：{error}"))?;
-    }
-    if fs::hard_link(current, target).is_ok() {
-        return Ok(());
     }
 
     let temp = target.with_extension(format!("tmp-{}", std::process::id()));
@@ -530,10 +614,19 @@ fn install_tray_helper(current: &Path, target: &Path) -> Result<(), String> {
         fs::set_permissions(&temp, fs::Permissions::from_mode(0o755))
             .map_err(|error| format!("设置 helper 权限失败：{error}"))?;
     }
-    // 升级替换 .app 期间可能读到半个二进制，签名为空会被系统 SIGKILL（macOS 专属校验）。
+    // 升级替换 .app 期间可能读到半个二进制；复制出的 bundle 二进制脱离 Info.plist
+    // 后签名也无效，统一重新签成独立可执行文件再校验，避免被系统 SIGKILL 或 TCC 拒绝。
     #[cfg(target_os = "macos")]
     {
-        let checked = Command::new("codesign").arg("-v").arg(&temp).output();
+        let signed = Command::new("/usr/bin/codesign")
+            .args(["--force", "--sign", "-", "--identifier", "ai.orangeai.desktop.trayhelper"])
+            .arg(&temp)
+            .output();
+        if !matches!(signed, Ok(output) if output.status.success()) {
+            let _ = fs::remove_file(&temp);
+            return Err("helper 签名失败".into());
+        }
+        let checked = Command::new("/usr/bin/codesign").arg("--verify").arg("--strict").arg(&temp).output();
         if !matches!(checked, Ok(output) if output.status.success()) {
             let _ = fs::remove_file(&temp);
             return Err("helper 签名校验失败（源文件可能正在被替换）".into());
@@ -612,6 +705,10 @@ fn dispatch_menu(handle: &AppHandle, id: &str) {
             let h = handle.clone();
             std::thread::spawn(move || start_server(&h));
         }
+        "fda" => {
+            #[cfg(target_os = "macos")]
+            open_full_disk_access_settings();
+        }
         "logs" => {
             let dir = data_dir().map(|d| d.join("logs")).unwrap_or_default();
             let target = if dir.join("server.log").is_file() {
@@ -667,8 +764,13 @@ fn run_tray_helper() {
             let status = MenuItem::with_id(app, "status", "server：未运行", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "打开工作台", true, None::<&str>)?;
             let restart = MenuItem::with_id(app, "restart", "重启 server", true, None::<&str>)?;
+            #[cfg(target_os = "macos")]
+            let fda = MenuItem::with_id(app, "fda", "完整磁盘访问授权…", true, None::<&str>)?;
             let logs = MenuItem::with_id(app, "logs", "打开日志", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            #[cfg(target_os = "macos")]
+            let menu = Menu::with_items(app, &[&status, &open, &restart, &fda, &logs, &quit])?;
+            #[cfg(not(target_os = "macos"))]
             let menu = Menu::with_items(app, &[&status, &open, &restart, &logs, &quit])?;
 
             #[cfg(windows)]

@@ -138,11 +138,11 @@ const CONFIG_SECTION_LABEL: Record<ConfigSection, string> = {
   mcps: "连接器",
 }
 /** 内置用途的 agent（SDK 自带 + 应用预置），不给用户在「召唤专家」里选择：
- *  - SDK 自带：general/explore/compaction/title/summary/build/plan
+ *  - SDK 自带：general/explore/compaction/title/summary（build/plan 已作为可召唤专家放出）
  *  - 应用预置：默认 agent 由 boot.ai.agent 决定、任务管理/任务执行（定时任务）、应用管理（应用中心入口）
  * 这些通过各自的功能入口使用，不作为可召唤的业务专家。 */
 const SDK_BUILTIN_AGENTS = new Set([
-  "general", "explore", "compaction", "title", "summary", "build", "plan",
+  "general", "explore", "compaction", "title", "summary",
 ])
 
 /** 排序：primary / all 优先，其余按名字；不写死具体 agent id。 */
@@ -1780,8 +1780,8 @@ export const Chatbot = (props: ChatbotProps) => {
         await new Promise((resolve) => setTimeout(resolve, 250))
         list = await api.agents()
       }
-      // 只列项目配置的专家；SDK 内置（general/explore/compaction/title/summary/
-      // build/plan）不出现在选择器里。hidden 的专家不显示但 SDK 仍可使用。
+      // 只列项目配置的专家；SDK 内置（general/explore/compaction/title/summary）
+      // 不出现在选择器里（build/plan 已放出）。hidden 的专家不显示但 SDK 仍可使用。
       const visible = list.filter(
         (agent) => !agent.hidden && !SDK_BUILTIN_AGENTS.has(agent.id),
       )

@@ -14,5 +14,7 @@
   <string>橙子AI 需要访问“桌面”中的工作区文件，用于读取和编辑你的项目。</string>
   <key>NSRemovableVolumesUsageDescription</key>
   <string>橙子AI 需要访问外置磁盘中的工作区文件，用于读取和编辑你的项目。</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>橙子AI 需要通过系统脚本发送通知、播放提示音并打开授权相关窗口。</string>
 </dict>
 </plist>

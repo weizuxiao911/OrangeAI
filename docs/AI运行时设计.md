@@ -37,7 +37,7 @@ graph TD
 
 - **嵌入而非外挂**：host 跑在 server 进程内，通过内存 transport 通信，不另起 `opencode serve` 进程。
 - **单一运行时**：server 既托管 webapp，又提供 AI 能力，上层工作台只通过 HTTP/SSE 消费。
-- **配置驱动能力面**：出厂 `opencode.json` 声明模型、默认专家、插件、被禁用的内置 agent；专家/技能/插件/连接器四类能力由配置根表达。
+- **配置驱动能力面**：出厂 `opencode.json` 声明模型、默认专家、插件与内置 agent 的启停（`build` / `plan` 默认放出）；专家/技能/插件/连接器四类能力由配置根表达。
 
 ## 职责边界
 

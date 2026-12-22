@@ -7,6 +7,7 @@
 | 路径 | 职责 | 何时读 |
 | --- | --- | --- |
 | `src-tauri/src/main.rs` | 托盘壳、helper、server 生命周期（拉起/守护/重启/退出） | 改托盘行为 |
+| `launcher/首次打开橙子AI.command` | macOS 绿色版首次打开脚本（管理员授权复制、清除隔离并启动） | 改首次安装体验 |
 | `src-tauri/tauri.conf.json` / `Info.plist` | bundle 配置、LSUIElement | 改打包/权限 |
 | `src-tauri/icons/` | app 图标 + 托盘模板 | 改图标 |
 | `src-tauri/resources/` | runtime.tar（构建产物，不入库） | 排查打包资源 |
