@@ -26,7 +26,6 @@ import { ModelPicker, ProviderLogo } from "./ModelPicker"
 import { SessionHistory } from "../SessionHistory"
 import { RecycleBin } from "../RecycleBin"
 import { SettingsModal } from "../SettingsModal"
-import { BootInfoModal } from "../BootInfoModal"
 import { Sidebar, type RecentWorkProject, type SidebarPanel, type SidebarProject, type SidebarScene } from "../Sidebar"
 import { SessionViewSwitcher } from "../SessionViewSwitcher"
 import { Workbench } from "../Workbench"
@@ -56,6 +55,7 @@ import {
 } from "../../services/sessionStatus"
 import { clearSessionUnread, markSessionUnread } from "../../services/sessionUnread"
 import { formatElapsedFull } from "../../services/duration"
+import { isDark, setThemeMode } from "../../services/theme"
 import { ensureVideoProject } from "../../services/videoProject"
 import {
   codingLocationFromURL,
@@ -174,6 +174,31 @@ const emptyCatalog: Catalog = {
   integrations: [],
   defaultModel: null,
 }
+
+/** 顶栏主题切换：图标表示点它之后会切换到的主题（当前暗色→太阳切浅色）。 */
+const ThemeToggle = () => (
+  <button
+    type="button"
+    class="topbar__workbench-toggle topbar__theme-toggle"
+    aria-label={isDark() ? "切换到浅色主题" : "切换到深色主题"}
+    title={isDark() ? "切换到浅色主题" : "切换到深色主题"}
+    onClick={() => setThemeMode(isDark() ? "light" : "dark")}
+  >
+    <Show
+      when={isDark()}
+      fallback={
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" />
+        </svg>
+      }
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+      </svg>
+    </Show>
+  </button>
+)
 
 interface ProjectChoice {
   readonly id: string
@@ -577,7 +602,6 @@ export const Chatbot = (props: ChatbotProps) => {
   const [recycleSessions, setRecycleSessions] = createSignal<readonly SessionInfo[]>([])
   const [recycleLoading, setRecycleLoading] = createSignal(false)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
-  const [bootInfoOpen, setBootInfoOpen] = createSignal(false)
   const [settingsTab, setSettingsTab] = createSignal<
     "mcp" | "skills" | "agents" | "permissions" | "plugins"
   >("mcp")
@@ -5126,7 +5150,6 @@ export const Chatbot = (props: ChatbotProps) => {
               currentWorkDirectory={currentWorkDirectory()}
               onNewChat={() => enterSidebar(startChatInScene)}
               onOpenWork={() => enterSidebar(startNewChat)}
-              onOpenBootInfo={() => setBootInfoOpen(true)}
               onOpenCoding={() => enterSidebar(() => openCodingCenter())}
               onOpenVideo={() => enterSidebar(() => openVideoCenter())}
               onOpenGame={() => enterSidebar(() => openGameCenter())}
@@ -5445,6 +5468,7 @@ export const Chatbot = (props: ChatbotProps) => {
               </Show>
             </div>
           </Show>
+          <ThemeToggle />
           <Show
             when={
               activePanel() === "chat" ||
@@ -6262,10 +6286,6 @@ export const Chatbot = (props: ChatbotProps) => {
           onClose={() => setSettingsOpen(false)}
           onToast={toast}
         />
-      </Show>
-
-      <Show when={bootInfoOpen()}>
-        <BootInfoModal onClose={() => setBootInfoOpen(false)} />
       </Show>
 
       <Show when={infoOpen()}>

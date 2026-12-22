@@ -1,8 +1,6 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { SessionStatusMark } from "../SessionHistory/SessionStatusMark"
 import type { SessionStatus } from "../../services/sessionStatus"
-import { isDark, setThemeMode, type ThemeMode } from "../../services/theme"
-import { loadRuntimeInfo } from "../../services/runtimeInfo"
 import "./Sidebar.css"
 
 export type SidebarPanel = "chat" | "task" | "agents" | "skills" | "plugins" | "mcps"
@@ -62,8 +60,6 @@ interface SidebarProps {
   readonly onNewChat: () => void
   /** 回到日常会话场景（/session），侧栏「开始工作」入口。 */
   readonly onOpenWork: () => void
-  /** 打开全局版本信息弹窗（展示 /api/boot）。 */
-  readonly onOpenBootInfo: () => void
   /** 视频创作是独立路由页（/video），不走 panel 状态。 */
   readonly onOpenVideo?: () => void
   /** 编程开发是独立路由页（/coding），不走 panel 状态。 */
@@ -598,59 +594,6 @@ const SidebarRecentProjectRow = (props: {
   )
 }
 
-const SunIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="12" cy="12" r="4" />
-    <path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-  </svg>
-)
-
-const MoonIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" />
-  </svg>
-)
-
-const InfoIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 10.8v5.2M12 8h.01" />
-  </svg>
-)
-
-const ThemeFooter = (props: { readonly onOpenBootInfo: () => void }) => {
-  const [version, setVersion] = createSignal<string | null>(null)
-  onMount(() => {
-    void loadRuntimeInfo().then((info) => {
-      if (info.version) setVersion(info.version)
-    })
-  })
-  // 按钮图标表示「点它之后会切换到的主题」：当前暗色→太阳（切浅色），当前浅色→月亮（切深色）
-  const toggleTheme = (): void => setThemeMode(isDark() ? "light" : "dark")
-  return (
-    <div class="sidebar-theme-foot" role="group" aria-label="版本与主题">
-      <button
-        type="button"
-        class="sidebar-theme-foot__version"
-        title="版本信息"
-        onClick={props.onOpenBootInfo}
-      >
-        <InfoIcon />
-        <span>{version() !== null ? `v${version()}` : "版本信息"}</span>
-      </button>
-      <button
-        type="button"
-        class="sidebar-theme-foot__toggle"
-        title={isDark() ? "切换到浅色主题" : "切换到深色主题"}
-        aria-label={isDark() ? "切换到浅色主题" : "切换到深色主题"}
-        onClick={toggleTheme}
-      >
-        {isDark() ? <SunIcon /> : <MoonIcon />}
-      </button>
-    </div>
-  )
-}
-
 export const Sidebar = (props: SidebarProps) => {
   const [query, setQuery] = createSignal("")
   const [recentQuery, setRecentQuery] = createSignal("")
@@ -872,8 +815,6 @@ export const Sidebar = (props: SidebarProps) => {
           </Show>
         </div>
       </section>
-
-      <ThemeFooter onOpenBootInfo={props.onOpenBootInfo} />
     </div>
   )
 }
