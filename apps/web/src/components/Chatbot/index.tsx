@@ -1217,7 +1217,7 @@ export const Chatbot = (props: ChatbotProps) => {
       if (!project) {
         return Promise.resolve({
           ok: false,
-          error: `最近工作里没有目录 ${directory}`,
+          error: `最近项目里没有目录 ${directory}`,
         })
       }
       return renameRecentProject(project, args.name)

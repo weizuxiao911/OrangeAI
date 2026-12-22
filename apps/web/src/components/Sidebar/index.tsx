@@ -551,8 +551,8 @@ const SidebarRecentProjectRow = (props: {
                 <button
                   type="button"
                   class="side-icon"
-                  aria-label="移除最近工作"
-                  title="从最近工作移除，不会删除磁盘文件"
+                  aria-label="移除最近项目"
+                  title="从最近项目移除，不会删除磁盘文件"
                   onClick={(event) => {
                     event.stopPropagation()
                     setUnpinning(true)
@@ -567,7 +567,7 @@ const SidebarRecentProjectRow = (props: {
               type="button"
               class="side-recent-project__confirm"
               disabled={saving()}
-              title="仅从最近工作移除，不会删除磁盘文件"
+              title="仅从最近项目移除，不会删除磁盘文件"
               onClick={(event) => {
                 event.stopPropagation()
                 void unpin()
@@ -779,7 +779,7 @@ export const Sidebar = (props: SidebarProps) => {
 
         <section class="side-section side-section--recent">
           <header class="side-section__head">
-            <span>最近工作</span>
+            <span>最近项目</span>
           </header>
           <SideSearch
             value={recentQuery()}
@@ -792,7 +792,7 @@ export const Sidebar = (props: SidebarProps) => {
               when={recentProjects().length > 0}
               fallback={
                 <div class="side-empty">
-                  {recentQuery().trim().length > 0 ? "没有匹配的项目" : "还没有最近工作"}
+                  {recentQuery().trim().length > 0 ? "没有匹配的项目" : "还没有最近项目"}
                 </div>
               }
             >
