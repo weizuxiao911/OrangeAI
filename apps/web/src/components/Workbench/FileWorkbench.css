@@ -173,6 +173,66 @@
   text-align: left;
 }
 
+/* 资源管理树：按层级缩进，靠前的折叠箭头占固定宽度让同层文件对齐。 */
+.file-workbench__row--tree {
+  padding-left: calc(0.5rem + var(--tree-indent, 0rem));
+  gap: 0.3125rem;
+}
+.file-workbench__tree-caret {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 0.875rem;
+  height: 1rem;
+  color: var(--fg-faint);
+  transition: transform 0.14s ease, color 0.14s ease;
+}
+.file-workbench__tree-caret.is-open {
+  transform: rotate(90deg);
+}
+.file-workbench__tree-caret svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.file-workbench__row:hover .file-workbench__tree-caret,
+.file-workbench__row.is-scope .file-workbench__tree-caret {
+  color: var(--accent-active);
+}
+.file-workbench__row.is-scope {
+  background: color-mix(in srgb, var(--tone-accent) 6%, transparent);
+  color: var(--fg);
+}
+.file-workbench__tree-state {
+  display: flex;
+  align-items: center;
+  height: 1.75rem;
+  padding-left: calc(3.125rem + var(--tree-indent, 0rem));
+  overflow: hidden;
+  color: var(--fg-faint);
+  font-size: 0.7188rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.file-workbench__tree-state.is-error {
+  color: var(--tone-danger);
+}
+.file-workbench__tree-retry {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .file-workbench__row-label {
   flex: 1;
   min-width: 0;
@@ -1544,7 +1604,14 @@ html[data-theme="dark"] .hljs-selector-pseudo {
 .file-workbench__new-btn--up {
   padding: 0 0.5rem 0 0.25rem;
 }
+.file-workbench__new-title {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
 .file-workbench__new-root {
+  flex: none;
   display: inline-flex;
   align-items: center;
   height: 1.75rem;
@@ -1553,6 +1620,15 @@ html[data-theme="dark"] .hljs-selector-pseudo {
   color: var(--fg-faint);
   font-size: 0.7188rem;
   font-weight: 600;
+}
+.file-workbench__new-scope {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-faint);
+  font-size: 0.6875rem;
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .file-workbench__new-btn:hover {
   background: color-mix(in srgb, var(--tone-brown) 8%, transparent);

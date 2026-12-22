@@ -41,6 +41,27 @@ export const pathKey = (value: string): string => {
   return /^[A-Za-z]:/.test(normalized) ? normalized.toLowerCase() : normalized
 }
 
+/** 还原旧版本写出的 POSIX 根盘符形式（/D:/… → D:/…）。 */
+export const stripDriveRoot = (value: string): string => value.replace(/^\/([A-Za-z]:)(?=[\\/]|$)/, "$1")
+
+/** 解析为规范绝对路径：Windows 盘符路径输出反斜杠（与服务端 canonical 一致），其余保持 `/` 分隔。 */
+export const resolveWorkspacePath = (base: string, value: string): string => {
+  const root = stripDriveRoot(base)
+  const target = stripDriveRoot(value)
+  const absolute = target.startsWith("/") || /^[A-Za-z]:[\\/]/.test(target)
+  const joined = absolute
+    ? target.replace(/\\/g, "/")
+    : `${root.replace(/\\/g, "/")}/${target.replace(/\\/g, "/")}`
+  const drive = /^[A-Za-z]:/.exec(joined)?.[0]
+  const parts: string[] = []
+  for (const part of (drive ? joined.slice(drive.length) : joined).split("/")) {
+    if (part === "" || part === ".") continue
+    if (part === "..") parts.pop()
+    else parts.push(part)
+  }
+  return drive ? `${drive}\\${parts.join("\\")}` : `/${parts.join("/")}`
+}
+
 const cacheKey = pathKey
 
 const repoRootCache = new Map<string, string | undefined>()

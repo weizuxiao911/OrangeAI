@@ -41,7 +41,7 @@ import { notifyFilesChanged } from "../../services/fileEvents"
 import { loadRuntimeInfo } from "../../services/runtimeInfo"
 import { checkForUpdate, fetchCurrentVersion, type UpdateInfo } from "../../services/update"
 import type { AutomationInfo } from "../../services/automation"
-import { parentDir, pathKey } from "../../services/workspacePaths"
+import { parentDir, pathKey, resolveWorkspacePath, stripDriveRoot } from "../../services/workspacePaths"
 import {
   clearSessionAsking,
   markSessionAsking,
@@ -475,20 +475,29 @@ const withRevert = (info: SessionInfo, revert: SessionInfo["revert"]): SessionIn
   return rest
 }
 
+/** 每页历史消息条数（与 OpenCode 默认页大小一致）；向上滚动或点顶部按钮再取一页。 */
+const MESSAGE_PAGE_SIZE = 50
+
 const mergeMessages = (
   current: readonly SessionMessageInfo[],
   next: readonly SessionMessageInfo[],
 ): readonly SessionMessageInfo[] => {
-  // 服务端快照可能还没包含刚投递的用户消息（inbox item 先返回、message 稍后落库）。
-  // 按 id 保留快照里没有的用户消息，避免刚发的内容闪一下就消失；一旦快照包含
-  // 同 id 消息，就只用服务端版本。
+  // next 是最新一页（已按时间升序）。早于该页最早一条的当前消息属于已翻出的
+  // 历史页，必须保留；最新窗口里服务端快照没有的用户消息也保留（刚投递、尚未落库）。
+  // 其余以服务端为准，避免 revert 后用旧记录把已删消息当 pending 留在界面上。
   const nextIDs = new Set(next.map((message) => message.id))
-  const pending = current.filter(
-    (message) =>
-      !nextIDs.has(message.id) &&
-      (message.id.startsWith("local-") || message.type === "user"),
-  )
-  return [...pending, ...next].sort(compareMessages)
+  const oldest = next[0]
+  const pending: SessionMessageInfo[] = []
+  const olderHistory: SessionMessageInfo[] = []
+  for (const message of current) {
+    if (nextIDs.has(message.id)) continue
+    if (oldest !== undefined && compareMessages(message, oldest) < 0) {
+      olderHistory.push(message)
+      continue
+    }
+    if (message.id.startsWith("local-") || message.type === "user") pending.push(message)
+  }
+  return [...olderHistory, ...pending, ...next].sort(compareMessages)
 }
 const isMissingSession = (error: unknown): boolean => {
   if (error instanceof ApiError) {
@@ -584,7 +593,27 @@ export const Chatbot = (props: ChatbotProps) => {
   // 配置页专用会话的快照：进入配置页时保存日常会话，离开时恢复。
   let dailySessionSnapshot: SessionInfo | null = null
   const [messages, setMessages] = createSignal<readonly SessionMessageInfo[]>([])
-  // 对齐 TUI：revert boundary 之后的消息在 UI 层隐藏（服务端 message.list 返回全量）。
+  // 历史消息分页：首屏拿最新一页，向上滚动或点击顶部按钮按 cursor 继续取更早的一页。
+  const [historyPageCursor, setHistoryPageCursor] = createSignal<string | undefined>(undefined)
+  const [historyHasMore, setHistoryHasMore] = createSignal(false)
+  const [historyLoading, setHistoryLoading] = createSignal(false)
+  const [historyError, setHistoryError] = createSignal("")
+  const [historyExhausted, setHistoryExhausted] = createSignal(false)
+  let historyPagesLoaded = false
+  let historyEpoch = 0
+  let historyScrollLock = false
+  /** 切换会话 / 清空消息时重置分页状态；递增 epoch 使在途的历史请求失效。 */
+  const resetMessageHistory = (): void => {
+    historyEpoch += 1
+    historyPagesLoaded = false
+    historyScrollLock = false
+    setHistoryPageCursor(undefined)
+    setHistoryHasMore(false)
+    setHistoryLoading(false)
+    setHistoryError("")
+    setHistoryExhausted(false)
+  }
+  // 对齐 TUI：revert boundary 之后的消息在 UI 层隐藏（服务端 message.list 分页返回，按时间升序）。
   const revertBoundary = () => session()?.revert?.messageID
   const visibleMessages = createMemo(() => {
     const boundary = revertBoundary()
@@ -799,8 +828,6 @@ export const Chatbot = (props: ChatbotProps) => {
   const [workbenchDirectory, setWorkbenchDirectory] = createSignal<string | undefined>(undefined)
   const [urlWorkRoot, setUrlWorkRoot] = createSignal<string | undefined>(undefined)
   const [routeTick, setRouteTick] = createSignal(0)
-  /** 旧版本会把盘符路径写成 POSIX 根形式（/D:/…）；解析与比较前先还原成盘符形式。 */
-  const stripDriveRoot = (value: string): string => value.replace(/^\/([A-Za-z]:)(?=[\\/]|$)/, "$1")
   /** 绝对路径：POSIX 根（/）或 Windows 盘符（C:\、C:/，含历史的 /C:/ 形式）。 */
   const isAbsolutePath = (value: string): boolean => {
     const clean = stripDriveRoot(value)
@@ -844,9 +871,10 @@ export const Chatbot = (props: ChatbotProps) => {
       .statFile(target)
       .then((info) => {
         if (cancelled) return
-        setUrlWorkRoot(
-          info.type === "directory" ? target : (parentDir(target) ?? target),
-        )
+        const root = info.type === "directory" ? target : (parentDir(target) ?? target)
+        // parentDir 会为正斜杠；Windows 盘符根统一回 canonical 反斜杠，避免路径写法
+        // 在「根目录 ↔ 文件」之间来回切换导致工作区反复重载。
+        setUrlWorkRoot(resolveWorkspacePath("/", root))
       })
       .catch(() => {
         if (!cancelled) setUrlWorkRoot(undefined)
@@ -1081,26 +1109,6 @@ export const Chatbot = (props: ChatbotProps) => {
   /** 当前会话/项目的工作目录；工作区必须与它保持一致。 */
   const workspaceDirectory = (): string | undefined =>
     session() ? sessionDirectory(session()!) : selectedProject()?.canonical
-
-  /**
-   * 把路径解析成绝对路径；相对路径按 base 解析。
-   * Windows 盘符路径输出反斜杠形式（与服务端 canonical 一致），其余保持 `/` 分隔。
-   */
-  const resolveWorkspacePath = (base: string, value: string): string => {
-    const root = stripDriveRoot(base)
-    const target = stripDriveRoot(value)
-    const joined = isAbsolutePath(target)
-      ? target.replace(/\\/g, "/")
-      : `${root.replace(/\\/g, "/")}/${target.replace(/\\/g, "/")}`
-    const drive = /^[A-Za-z]:/.exec(joined)?.[0]
-    const parts: string[] = []
-    for (const part of (drive ? joined.slice(drive.length) : joined).split("/")) {
-      if (part === "" || part === ".") continue
-      if (part === "..") parts.pop()
-      else parts.push(part)
-    }
-    return drive ? `${drive}\\${parts.join("\\")}` : `/${parts.join("/")}`
-  }
 
   const uiActions: UIActions = {
     // URL 是当前窗口的第一事实源；配置/任务页没有会话路径时退回正在展示的会话。
@@ -1633,7 +1641,7 @@ export const Chatbot = (props: ChatbotProps) => {
     const id = sessionID ?? session()?.id
     if (!id) return
     const [nextMessages, nextPermissions, nextForms] = await Promise.all([
-      api.messages(id),
+      api.messages(id, { limit: MESSAGE_PAGE_SIZE, order: "desc" }),
       api.permissions(id).catch(() => []),
       api.forms(id).catch(() => []),
     ])
@@ -1648,6 +1656,16 @@ export const Chatbot = (props: ChatbotProps) => {
           [...nextMessages.data].sort(compareMessages),
         ),
       )
+    }
+    // 只取一页时记录更早历史的入口；已经翻过历史页后保留当前游标，避免退回
+    // 最新页后重复从第一页重新翻。cursor.next 在末页也会返回，是否还有更早
+    // 一页以本页是否满页判断（不满一页即已到头，避免对短会话显示多余按钮）。
+    if (!historyPagesLoaded) {
+      const next = nextMessages.cursor?.next ?? undefined
+      const hasMore = next !== undefined && nextMessages.data.length >= MESSAGE_PAGE_SIZE
+      setHistoryPageCursor(next)
+      setHistoryHasMore(hasMore)
+      if (!hasMore) setHistoryExhausted(false)
     }
     setPermissions(nextPermissions)
     setForms(nextForms)
@@ -2129,6 +2147,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     resetEsc()
     setMessages([])
+    resetMessageHistory()
     void restoreAttachments(info.id)
     setPermissions([])
     setForms([])
@@ -2433,6 +2452,7 @@ export const Chatbot = (props: ChatbotProps) => {
       if (event.type === "session.revert.committed") {
         // commit 真删了 boundary 及之后的消息；先清空本地避免 mergeMessages 把被删的 user 消息当 pending 保留。
         setMessages([])
+        resetMessageHistory()
         scheduleRefresh()
       } else if (event.type === "session.revert.cleared") {
         scheduleRefresh()
@@ -2810,11 +2830,84 @@ export const Chatbot = (props: ChatbotProps) => {
     scrollFrame = window.requestAnimationFrame(tick)
   }
 
+  /** 取上一页更早的消息并贴到列表顶部；保持当前阅读位置不跳动。 */
+  const loadOlderMessages = async (): Promise<void> => {
+    if (historyScrollLock) return
+    const id = session()?.id
+    const cursor = historyPageCursor()
+    if (!id || cursor === undefined || !historyHasMore()) return
+    const epoch = historyEpoch
+    historyScrollLock = true
+    setHistoryLoading(true)
+    setHistoryError("")
+    const previousHeight = scrollEl?.scrollHeight ?? 0
+    const previousTop = scrollEl?.scrollTop ?? 0
+    try {
+      const page = await api.messages(id, { limit: MESSAGE_PAGE_SIZE, cursor })
+      if (epoch !== historyEpoch || session()?.id !== id) return
+      setMessages((current) => {
+        const known = new Set(current.map((message) => message.id))
+        const older = page.data.filter((message) => !known.has(message.id))
+        return [...older, ...current].sort(compareMessages)
+      })
+      historyPagesLoaded = true
+      const next = page.cursor?.next ?? undefined
+      const hasMore = next !== undefined && page.data.length >= MESSAGE_PAGE_SIZE
+      setHistoryPageCursor(next)
+      setHistoryHasMore(hasMore)
+      if (!hasMore) setHistoryExhausted(true)
+      if (scrollEl && previousHeight > 0) {
+        // 等一帧让新插入的历史块先布局，再补偿滚动位置；部分内容（代码高亮等）
+        // 会在随后几十毫秒里继续撑高，用户没有继续滚动时再校正一次。
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => resolve())
+        })
+        if (epoch === historyEpoch && scrollEl) {
+          stickToBottom = false
+          let settled = previousTop + (scrollEl.scrollHeight - previousHeight)
+          if (settled > 0) scrollEl.scrollTop = settled
+          const refine = (): void => {
+            if (epoch !== historyEpoch || !scrollEl) return
+            // 用户已经自己滚动过就不再抢滚动条。
+            if (Math.abs(scrollEl.scrollTop - settled) > 2) return
+            const target = previousTop + (scrollEl.scrollHeight - previousHeight)
+            if (Math.abs(target - settled) > 1) {
+              settled = target
+              stickToBottom = false
+              scrollEl.scrollTop = target
+            }
+          }
+          // 高亮、公式等可能在随后几百毫秒里继续撑高，分几次校正阅读位置。
+          for (const delay of [120, 300, 650, 1200]) window.setTimeout(refine, delay)
+        }
+      }
+    } catch (error) {
+      if (epoch === historyEpoch) {
+        setHistoryError(error instanceof Error ? error.message : "加载历史消息失败")
+      }
+    } finally {
+      if (epoch === historyEpoch) {
+        setHistoryLoading(false)
+        historyScrollLock = false
+      }
+    }
+  }
+
   const onChatScroll = () => {
     if (!scrollEl || autoScrolling || jumpingToLatest) return
     stickToBottom =
       scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 56
     setJumpVisible(!stickToBottom)
+    // 滚到顶部自动续上一页；加载失败后不反复自动重试，交给顶部按钮手动重试。
+    if (
+      !historyScrollLock &&
+      scrollEl.scrollTop <= 72 &&
+      historyHasMore() &&
+      !historyLoading() &&
+      historyError().length === 0
+    ) {
+      void loadOlderMessages()
+    }
   }
 
   /** 一键回到最新消息：抢回自动跟随并平滑滚到底。 */
@@ -3020,6 +3113,7 @@ export const Chatbot = (props: ChatbotProps) => {
         return next
       })
       setMessages([])
+      resetMessageHistory()
       scheduleSessionsRefresh()
       return created
     }
@@ -3470,6 +3564,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setSession(null)
     resetEsc()
     setMessages([])
+    resetMessageHistory()
     setInbox([])
     setPermissions([])
     setForms([])
@@ -5430,6 +5525,11 @@ export const Chatbot = (props: ChatbotProps) => {
               messages={visibleMessages()}
               sending={sending()}
               base={currentWorkDirectory()}
+              historyHasMore={historyHasMore()}
+              historyLoading={historyLoading()}
+              historyError={historyError()}
+              historyExhausted={historyExhausted()}
+              onLoadHistory={() => void loadOlderMessages()}
               onBackground={backgroundCurrent}
               onOpenImage={(src, name) => openImagePreview(src, name)}
               onOpenFile={(path) => uiActions.openFile(path, undefined)}
@@ -6016,12 +6116,6 @@ export const Chatbot = (props: ChatbotProps) => {
             onOpenConfigPlugin={(id) => openConfigPlugin(id)}
             directory={urlWorkRoot() ?? workbenchDirectory() ?? workspaceDirectory()}
             routePath={routePath()}
-            onOpenDirectory={(absolute) => {
-              setWorkbenchDirectory(absolute)
-              setApiDirectory(absolute)
-              setFileRequest(undefined)
-              writeWorkbenchState({ open: true, path: absolute })
-            }}
             onToast={toast}
             onOpenRun={openTaskRun}
             onSelectProject={openProjectPicker}

@@ -497,8 +497,21 @@ export const api = {
       method: "POST",
       body: JSON.stringify({}),
     }),
-  messages: (sessionID: string) =>
-    request<{ data: SessionMessageInfo[] }>(`/api/session/${encodeURIComponent(sessionID)}/message`),
+  /** 会话历史消息分页：不传 limit 时服务端默认只返回最新一页（50 条），用 cursor.next 继续向前翻。 */
+  messages: (
+    sessionID: string,
+    options?: { readonly limit?: number; readonly order?: "asc" | "desc"; readonly cursor?: string },
+  ) => {
+    const query = new URLSearchParams()
+    if (options?.limit !== undefined) query.set("limit", String(options.limit))
+    if (options?.order !== undefined) query.set("order", options.order)
+    if (options?.cursor !== undefined) query.set("cursor", options.cursor)
+    const search = query.toString()
+    return request<{
+      data: SessionMessageInfo[]
+      cursor: { readonly previous?: string | null; readonly next?: string | null }
+    }>(`/api/session/${encodeURIComponent(sessionID)}/message${search ? `?${search}` : ""}`)
+  },
   sessionInfo: (sessionID: string) =>
     dataOf<SessionInfo>(`/api/session/${encodeURIComponent(sessionID)}`),
   contextUsage: (sessionID: string) =>

@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import { Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { TaskCenter } from "../TaskCenter"
 import { VideoStudio } from "../VideoStudio"
 import { ConfigPanel, type ConfigPanelAgent, type ConfigPanelSkill } from "../ConfigCenter/ConfigPanel"
@@ -9,7 +9,7 @@ import type { AutomationInfo } from "../../services/automation"
 import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fileEvents"
 import { writeWorkbenchState, type ConfigSection } from "../../services/route"
 import { api } from "../../services/api"
-import { findRepoRoot, normalizeDir, pathKey } from "../../services/workspacePaths"
+import { findRepoRoot, pathKey, resolveWorkspacePath } from "../../services/workspacePaths"
 import "./Workbench.css"
 
 export interface WorkbenchProps {
@@ -27,10 +27,8 @@ export interface WorkbenchProps {
   readonly onOpenConfigFile?: ((path: string) => void) | undefined
   readonly onOpenConfigPlugin?: ((pluginID: string) => void) | undefined
   readonly directory?: string | undefined
-  /** URL 的 ?path=：绝对路径，目录直接显示，文件按其父目录定位并打开。 */
+  /** URL 的 ?path=：绝对路径，文件会在资源管理树中展开到所在目录并打开。 */
   readonly routePath?: string | undefined
-  /** 请求把工作区根切到某个绝对路径（点击顶栏路径段时触发）。 */
-  readonly onOpenDirectory?: ((absolute: string) => void) | undefined
   readonly onToast: (message: string) => void
   readonly onOpenRun: (task: AutomationInfo) => void
   readonly onSelectProject: () => void
@@ -101,9 +99,6 @@ const SearchIcon = () => (
 )
 
 export const Workbench = (props: WorkbenchProps) => {
-  // ?path= 显式指定目录/文件绝对路径；currentPath 保持相对工作区根，供文件树与面包屑使用。
-  const [currentPath, setCurrentPath] = createSignal("")
-  const [currentFile, setCurrentFile] = createSignal<string | undefined>(undefined)
   const [refreshNonce, setRefreshNonce] = createSignal(0)
   const [changedPaths, setChangedPaths] = createSignal<readonly string[]>([])
   const [changedOpen, setChangedOpen] = createSignal<string | undefined>(undefined)
@@ -151,84 +146,54 @@ export const Workbench = (props: WorkbenchProps) => {
   /** 工作区自己写入的最后一个 ?path=；用于区分「外部 URL 变化」与「自己刚写的定位」。 */
   let lastWrittenPath: string | undefined
   // URL 的 ?path= 每次外部变化都重新定位；刷新、前进后退、手动改地址都走这里。
+  // 比较用 pathKey（统一分隔符与盘符大小写）：Windows 上目录/文件可能是反斜杠或正斜杠混写，
+  // 逐字符比较会让自身写入被当成外部变化，触发「打开文件 → 重载 → 再打开」死循环。
   let routeNonce = 0
   createEffect(() => {
     const target = props.routePath
     if (!target) return
-    if (target === lastWrittenPath) return
+    if (lastWrittenPath !== undefined && pathKey(target) === pathKey(lastWrittenPath)) return
     setNavigateRequest({ path: "", nonce: ++routeNonce, absolute: target })
   })
   const [terminalRequest, setTerminalRequest] = createSignal<
     { readonly directory: string; readonly nonce: number } | undefined
   >(undefined)
 
-  /** 顶栏完整路径：项目根 + 工作区内相对子路径。终端以此为默认目录，与顶栏显示一致。 */
-  const currentAbsolutePath = (): string => {
-    const root = props.directory?.replace(/\/+$/, "") ?? ""
-    const relative = currentPath().replace(/^\/+/, "")
-    return relative.length > 0 ? `${root}/${relative}` : root
-  }
+  /** 当前项目根路径：终端默认目录与顶栏展示都以它为准。 */
+  const currentAbsolutePath = (): string =>
+    props.directory?.replace(/[\\/]+$/, "") ?? ""
 
-  const syncURL = (path: string, file: string | undefined): void => {
-    const root = props.directory?.replace(/\/+$/, "") ?? ""
-    const base = path.length > 0 ? `${root}/${path.replace(/^\/+/, "")}` : root
-    const absolute = file ? `${base}/${file.replace(/^\/+/, "")}` : base
+  /** 选中文件时把 URL 的 ?path= 定位到文件；传 undefined 表示清空定位回到项目根。 */
+  const syncURL = (file: string | undefined): void => {
+    // 与 URL 的 ?path= 用同一套规范化（Windows 盘符反斜杠、折叠 ..、去尾分隔符），
+    // 保证这里写入的绝对路径能与 Chatbot 解析出的 routePath 对齐（pathKey 比较）。
+    const root = props.directory
+    const relative = (file ?? "").replace(/\\/g, "/").replace(/^\/+/, "")
+    const absolute = root ? resolveWorkspacePath(root, relative) : ""
     lastWrittenPath = absolute || undefined
     writeWorkbenchState({ open: true, path: absolute || undefined })
   }
 
-  /** 绝对路径分段：每一段可点击切到对应的系统目录。POSIX 与 Windows 盘符都支持。 */
-  const absoluteCrumbs = (): ReadonlyArray<{ label: string; path: string }> => {
-    const dir = normalizeDir(props.directory ?? "")
-    if (!dir) return []
-    const drive = /^[A-Za-z]:/.exec(dir)?.[0]
-    const parts = (drive ? dir.slice(drive.length) : dir).split("/").filter(Boolean)
-    const root = drive ? `${drive}/` : "/"
-    return parts.map((label, index) => ({
-      label,
-      path: `${root}${parts.slice(0, index + 1).join("/")}`,
-    }))
-  }
-
-  /** 工作目录内的相对子路径分段。 */
-  const breadcrumbs = () => {
-    const parts = currentPath().split("/").filter(Boolean)
-    return parts.map((label, index) => ({
-      label,
-      path: parts.slice(0, index + 1).join("/"),
-    }))
-  }
-
-  const navigate = (path: string, file?: string) => {
-    setSearchQuery("")
-    setCurrentPath(path)
-    setCurrentFile(file)
-    syncURL(path, file)
-    setNavigateRequest({ path, nonce: Date.now(), ...(file ? { file } : {}) })
-  }
-
-  const handlePathChange = (path: string): void => {
-    if (path !== currentPath()) setSearchQuery("")
-    setCurrentPath(path)
-    const file = currentFile()
-    if (!file) {
-      syncURL(path, undefined)
-      return
-    }
-    const prefix = path.length > 0 ? `${path}/` : ""
-    const name = file.startsWith(prefix) ? file.slice(prefix.length) : ""
-    if (name.length === 0 || name.includes("/")) {
-      setCurrentFile(undefined)
-      syncURL(path, undefined)
-      return
-    }
-    syncURL(path, file)
+  /** 顶栏展示当前项目根路径：单行完整路径，过长省略，悬停看完整值。 */
+  const displayProjectPath = (): string => {
+    const raw = props.directory ?? props.project
+    if (raw.length <= 1) return raw
+    const trimmed = raw.replace(/[\\/]+$/, "")
+    return trimmed.length > 0 ? trimmed : raw
   }
 
   const handleSelectChange = (file: string | undefined): void => {
-    setCurrentFile(file)
-    // file 相对工作区根、已含子目录；不能再叠加 currentPath，否则会出现 docs/docs。
-    syncURL("", file)
+    syncURL(file)
+  }
+
+  let rootResetNonce = 0
+  /** 点击顶栏项目路径：把 ?path= 重置为项目根目录，并让资源管理树回到根视图。 */
+  const resetToProjectRoot = (): void => {
+    const root = props.directory
+    if (!root) return
+    setSearchQuery("")
+    syncURL(undefined)
+    setNavigateRequest({ path: "", nonce: ++rootResetNonce, absolute: root })
   }
 
   let lastDirectory: string | undefined
@@ -241,9 +206,7 @@ export const Workbench = (props: WorkbenchProps) => {
     }
     if (directory === lastDirectory) return
     lastDirectory = directory
-    setCurrentPath("")
-    setCurrentFile(undefined)
-    // 目录变化只重置内部视图。URL 由调用方（会话切换、面包屑、agent 指令）显式写入，
+    // 目录变化只重置内部视图。URL 由调用方（会话切换、agent 指令）显式写入，
     // 这里不再反向写回，避免刷新时把 ?path= 改写成根目录；
     // URL 有 ?path= 时按它定位，不被根目录重载覆盖。
     // 仅当 URL 定位落在新工作目录内时才按它还原；否则可能是同一批更新里的旧
@@ -273,7 +236,11 @@ export const Workbench = (props: WorkbenchProps) => {
               </strong>
             }
           >
-            <nav class="workbench-panel__breadcrumbs" aria-label="工作目录路径">
+            <nav
+              class="workbench-panel__breadcrumbs"
+              aria-label="当前项目路径"
+              title={displayProjectPath()}
+            >
               <button
                 type="button"
                 class="workbench-panel__location"
@@ -283,36 +250,15 @@ export const Workbench = (props: WorkbenchProps) => {
               >
                 <LocationIcon />
               </button>
-              <For each={absoluteCrumbs()}>
-                {(crumb, index) => (
-                  <>
-                    <Show when={index() > 0}><span class="workbench-panel__sep">/</span></Show>
-                    <button
-                      type="button"
-                      class="workbench-panel__crumb workbench-panel__crumb--root"
-                      title={crumb.path}
-                      onClick={() => props.onOpenDirectory?.(crumb.path)}
-                    >
-                      {crumb.label}
-                    </button>
-                  </>
-                )}
-              </For>
-              <For each={breadcrumbs()}>
-                {(crumb) => (
-                  <>
-                    <span class="workbench-panel__sep">/</span>
-                    <button
-                      type="button"
-                      class="workbench-panel__crumb"
-                      title={crumb.path}
-                      onClick={() => navigate(crumb.path)}
-                    >
-                      {crumb.label}
-                    </button>
-                  </>
-                )}
-              </For>
+              <button
+                type="button"
+                class="workbench-panel__path"
+                title={`${displayProjectPath()}（点击回到项目根目录）`}
+                aria-label="回到项目根目录"
+                onClick={resetToProjectRoot}
+              >
+                {displayProjectPath()}
+              </button>
             </nav>
           </Show>
         </div>
@@ -475,7 +421,6 @@ export const Workbench = (props: WorkbenchProps) => {
             <FileWorkbench
               directory={props.directory}
               filter={searchQuery()}
-              onPathChange={handlePathChange}
               onSelectChange={handleSelectChange}
               navigateRequest={navigateRequest()}
               refreshNonce={refreshNonce() + (props.externalRefresh ?? 0)}

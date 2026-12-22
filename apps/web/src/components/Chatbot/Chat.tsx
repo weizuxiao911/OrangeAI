@@ -42,6 +42,13 @@ export interface ChatProps {
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
   /** 点击消息里的外链：在工作区内置浏览器打开。 */
   readonly onOpenURL?: ((url: string) => void) | undefined
+  /** 是否还有更早的历史消息可分页加载。 */
+  readonly historyHasMore?: boolean | undefined
+  readonly historyLoading?: boolean | undefined
+  readonly historyError?: string | undefined
+  /** 已翻完更早的历史页（用于顶部给出结束提示，不再显示加载按钮）。 */
+  readonly historyExhausted?: boolean | undefined
+  readonly onLoadHistory?: (() => void) | undefined
 }
 
 const toolInput = (
@@ -1356,6 +1363,43 @@ export const Chat = (props: ChatProps) => {
       }
     >
       <div class="messages">
+        <Show
+          when={
+            props.historyHasMore === true ||
+            props.historyLoading === true ||
+            (props.historyError?.length ?? 0) > 0 ||
+            props.historyExhausted === true
+          }
+        >
+          <div class="history-more">
+            <Show
+              when={
+                props.historyHasMore === true ||
+                props.historyLoading === true ||
+                (props.historyError?.length ?? 0) > 0
+              }
+              fallback={<span class="history-more__status">已加载全部历史消息</span>}
+            >
+              <button
+                type="button"
+                class="history-more__button"
+                disabled={props.historyLoading === true}
+                title={props.historyError || undefined}
+                onClick={() => props.onLoadHistory?.()}
+              >
+                <Show
+                  when={props.historyLoading === true}
+                  fallback={
+                    (props.historyError?.length ?? 0) > 0 ? "加载失败，点击重试" : "加载更早的消息"
+                  }
+                >
+                  <span class="history-more__spinner" aria-hidden="true" />
+                  正在加载更早的消息…
+                </Show>
+              </button>
+            </Show>
+          </div>
+        </Show>
         <Index each={blocks()}>
           {(block) => {
             const user = () => {

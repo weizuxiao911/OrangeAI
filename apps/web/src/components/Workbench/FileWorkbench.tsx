@@ -115,7 +115,6 @@ export interface FileWorkbenchProps {
   readonly onAttachImage?: ((file: File) => void) | undefined
   /** 在终端打开：传入目标绝对目录（文件取其所在目录）。 */
   readonly onOpenTerminal?: ((directory: string) => void) | undefined
-  readonly onPathChange?: ((path: string) => void) | undefined
   readonly onSelectChange?: ((path: string | undefined) => void) | undefined
   readonly navigateRequest?: { readonly path: string; readonly nonce: number; readonly file?: string; readonly absolute?: string } | undefined
   readonly refreshNonce?: number | undefined
@@ -540,12 +539,6 @@ const NewFileIcon = () => (
   </svg>
 )
 
-const BackIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="m14 6-6 6 6 6" />
-  </svg>
-)
-
 const SendIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="m22 2-7 20-4-9-9-4Z" />
@@ -643,8 +636,13 @@ const toSpreadsheetData = (workbook: import("xlsx").WorkBook): SpreadsheetData =
 let cachedXLSX: typeof import("xlsx") | undefined
 
 export const FileWorkbench = (props: FileWorkbenchProps) => {
-  const [path, setPath] = createSignal("")
-  const [entries, setEntries] = createSignal<readonly FileEntry[]>([])
+  // 资源管理树：根目录固定为当前项目根（props.directory）。按目录懒加载子项，
+  // key 为相对项目根的路径（根为 ""，统一 '/' 分隔）；value 的 entry.path 为相对根的完整路径。
+  const [childrenByDir, setChildrenByDir] = createSignal<ReadonlyMap<string, readonly FileEntry[]>>(new Map())
+  const [expandedDirs, setExpandedDirs] = createSignal<ReadonlySet<string>>(new Set())
+  const [loadingDirs, setLoadingDirs] = createSignal<ReadonlySet<string>>(new Set())
+  const [dirErrors, setDirErrors] = createSignal<ReadonlyMap<string, string>>(new Map())
+  const [activeDir, setActiveDir] = createSignal("")
   // Git 变更面板：列表与补丁来自 vcs.diff（路径相对仓库根），与文件树共享刷新信号。
   const [changes, setChanges] = createSignal<readonly VcsDiffFile[] | undefined>(undefined)
   const [changesLoading, setChangesLoading] = createSignal(false)
@@ -716,17 +714,86 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     props.onChangesCount?.(changes()?.length ?? 0)
   })
 
-  const filteredEntries = createMemo(() => {
-    const needle = (props.filter ?? "").trim().toLowerCase()
-    if (needle.length === 0) return entries()
-    return entries().filter((entry) => entry.path.toLowerCase().includes(needle))
-  })
-  // Rendering a whole node_modules directory (thousands of rows) locks the
-  // renderer; show the first page and let the filter reach the rest.
-  const visibleEntries = createMemo(() => filteredEntries().slice(0, 400))
-  const hiddenEntryCount = createMemo(() => filteredEntries().length - visibleEntries().length)
   const [loading, setLoading] = createSignal(false)
   const [error, setError] = createSignal("")
+  interface TreeEntryItem {
+    readonly kind: "entry"
+    readonly entry: FileEntry
+    readonly depth: number
+    readonly expanded: boolean
+    readonly loading: boolean
+  }
+  interface TreeStateItem {
+    readonly kind: "state"
+    readonly depth: number
+    readonly text: string
+    readonly isError: boolean
+    readonly parent: string
+    readonly retryDir?: string | undefined
+  }
+  type TreeItem = TreeEntryItem | TreeStateItem
+  const treeItems = createMemo<readonly TreeItem[]>(() => {
+    const children = childrenByDir()
+    const opened = expandedDirs()
+    const loadingSet = loadingDirs()
+    const errors = dirErrors()
+    const items: TreeItem[] = []
+    const walk = (dir: string, depth: number): void => {
+      const list = children.get(dir)
+      if (!list) return
+      for (const entry of list) {
+        const isDirectory = entry.type === "directory"
+        const isOpen = isDirectory && opened.has(entry.path)
+        const loadingDir = loadingSet.has(entry.path)
+        items.push({ kind: "entry", entry, depth, expanded: isOpen, loading: loadingDir })
+        if (!isDirectory || !isOpen) continue
+        const failure = errors.get(entry.path)
+        const loaded = children.has(entry.path)
+        if (failure) {
+          items.push({
+            kind: "state",
+            depth: depth + 1,
+            text: `读取目录失败：${failure}`,
+            isError: true,
+            parent: entry.path,
+            retryDir: entry.path,
+          })
+        } else if (loadingDir && !loaded) {
+          items.push({ kind: "state", depth: depth + 1, text: "正在读取目录…", isError: false, parent: entry.path })
+        }
+        if (loaded) {
+          walk(entry.path, depth + 1)
+          if (!failure && !loadingDir && (children.get(entry.path)?.length ?? 0) === 0) {
+            items.push({ kind: "state", depth: depth + 1, text: "空目录", isError: false, parent: entry.path })
+          }
+        }
+      }
+    }
+    walk("", 0)
+    return items
+  })
+  const filteredTreeItems = createMemo<readonly TreeItem[]>(() => {
+    const items = treeItems()
+    const needle = (props.filter ?? "").trim().toLowerCase()
+    if (needle.length === 0) return items
+    const keep = new Set<string>()
+    for (const item of items) {
+      if (item.kind !== "entry") continue
+      if (!item.entry.path.toLowerCase().includes(needle)) continue
+      let current = item.entry.path
+      while (current.length > 0) {
+        keep.add(current)
+        const slash = current.lastIndexOf("/")
+        current = slash > 0 ? current.slice(0, slash) : ""
+      }
+    }
+    return items.filter((item) =>
+      item.kind === "entry" ? keep.has(item.entry.path) : keep.has(item.parent),
+    )
+  })
+  // 渲染上限避免整棵超大目录树（例如展开 node_modules）锁死渲染进程。
+  const visibleItems = createMemo(() => filteredTreeItems().slice(0, 400))
+  const hiddenEntryCount = createMemo(() => filteredTreeItems().length - visibleItems().length)
   const [selected, setSelected] = createSignal<FileEntry | null>(null)
   const [kind, setKind] = createSignal<PreviewKind>("text")
   const [mode, setMode] = createSignal<Mode>("read")
@@ -769,6 +836,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   let pptxBuffer: ArrayBuffer | undefined
   let highlightVersion = 0
   let fileInput: HTMLInputElement | undefined
+  let entriesEl: HTMLDivElement | undefined
   let listStartX = 0
   let listStartWidth = 0
   let listBodyWidth = 0
@@ -1391,54 +1459,165 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     return trimmed.replace(/^[\\/]+/, "")
   }
 
-  const load = async (input: string): Promise<void> => {
-    const directory = props.directory
-    if (!directory) {
-      setEntries([])
-      setPath("")
-      setSelected(null)
-      return
-    }
-    const relative = asRelative(input)
-    setLoading(true)
-    setError("")
-    const previous = selected()
-    setSelected(null)
-    if (previous) props.onSelectChange?.(undefined)
-    resetPreview()
-    try {
-      const full = relative.length > 0 ? `${directory}/${relative}` : directory
-      const result = await api.listDirectory(full)
-      const sorted = [...result.entries].sort((left, right) => {
-        const leftDir = left.type === "directory" ? 0 : 1
-        const rightDir = right.type === "directory" ? 0 : 1
-        if (leftDir !== rightDir) return leftDir - rightDir
-        return left.path.localeCompare(right.path, "zh-CN")
-      })
-      setPath(relative)
-      props.onPathChange?.(relative)
-      setEntries(sorted)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "目录加载失败")
-      setEntries([])
-    } finally {
-      setLoading(false)
-    }
+  const normalizeRelative = (value: string): string =>
+    value.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+$/, "")
+
+  /** 路径在项目根内时返回相对根（'/' 分隔）；不在根内返回 undefined。 */
+  const relativeInsideRoot = (value: string): string | undefined => {
+    const root = props.directory
+    if (!root) return undefined
+    const unifiedBase = root.replace(/[\\/]+$/, "").replace(/\\/g, "/")
+    const unified = value.replace(/\\/g, "/")
+    const key = pathKey(unified)
+    const baseKey = pathKey(unifiedBase)
+    if (key === baseKey) return ""
+    if (!key.startsWith(`${baseKey}/`)) return undefined
+    return unified.slice(unifiedBase.length).replace(/^\/+/, "")
   }
 
-  let loadedDirectory: string | undefined
+  /** 把相对项目根的路径拼成绝对路径（无工作目录时返回 undefined）。 */
+  const absoluteFromRelative = (relative: string): string | undefined => {
+    const root = props.directory
+    if (!root) return undefined
+    const base = root.replace(/[\\/]+$/, "") || root
+    const clean = normalizeRelative(relative)
+    return clean.length === 0 ? base : `${base}/${clean}`
+  }
+
+  let treeEpoch = 0
+  const dirTokens = new Map<string, number>()
+  const pendingDirLoads = new Map<string, Promise<boolean>>()
+
+  const setDirExpanded = (dir: string, open: boolean): void => {
+    setExpandedDirs((current) => {
+      if (current.has(dir) === open) return current
+      const next = new Set(current)
+      if (open) next.add(dir)
+      else next.delete(dir)
+      return next
+    })
+  }
+
+  const setDirLoading = (dir: string, busy: boolean): void => {
+    setLoadingDirs((current) => {
+      if (current.has(dir) === busy) return current
+      const next = new Set(current)
+      if (busy) next.add(dir)
+      else next.delete(dir)
+      return next
+    })
+  }
+
+  const setDirError = (dir: string, message: string): void => {
+    setDirErrors((current) => {
+      if (message.length === 0) {
+        if (!current.has(dir)) return current
+        const next = new Map(current)
+        next.delete(dir)
+        return next
+      }
+      const next = new Map(current)
+      next.set(dir, message)
+      return next
+    })
+  }
+
+  /** 读取一个目录的子项（懒加载树节点）；force 时绕过缓存重新读取。 */
+  const loadDirectory = async (dirInput: string, options?: { readonly force?: boolean }): Promise<boolean> => {
+    const directory = props.directory
+    if (!directory) return false
+    const dir = normalizeRelative(dirInput)
+    const force = options?.force === true
+    if (!force) {
+      if (childrenByDir().has(dir)) return true
+      const pending = pendingDirLoads.get(dir)
+      if (pending) return pending
+    }
+    const epoch = treeEpoch
+    const token = (dirTokens.get(dir) ?? 0) + 1
+    dirTokens.set(dir, token)
+    setDirLoading(dir, true)
+    const request = (async (): Promise<boolean> => {
+      try {
+        const absolute = absoluteFromRelative(dir)
+        if (!absolute) return false
+        const result = await api.listDirectory(absolute)
+        if (epoch !== treeEpoch || props.directory !== directory || dirTokens.get(dir) !== token) return false
+        const prefix = dir.length > 0 ? `${dir}/` : ""
+        const nodes = result.entries
+          .map((entry) => ({
+            path: `${prefix}${entry.path.replace(/\\/g, "/").replace(/^\/+/, "")}`,
+            type: entry.type,
+          }))
+          .sort((left, right) => {
+            const leftDir = left.type === "directory" ? 0 : 1
+            const rightDir = right.type === "directory" ? 0 : 1
+            if (leftDir !== rightDir) return leftDir - rightDir
+            return baseName(left.path).localeCompare(baseName(right.path), "zh-CN")
+          })
+        setChildrenByDir((current) => {
+          const next = new Map(current)
+          next.set(dir, nodes)
+          return next
+        })
+        setDirError(dir, "")
+        return true
+      } catch (cause) {
+        if (epoch !== treeEpoch || props.directory !== directory || dirTokens.get(dir) !== token) return false
+        setDirError(dir, cause instanceof Error ? cause.message : "目录加载失败")
+        return false
+      } finally {
+        if (epoch === treeEpoch && dirTokens.get(dir) === token) setDirLoading(dir, false)
+      }
+    })()
+    pendingDirLoads.set(dir, request)
+    void request.finally(() => {
+      if (pendingDirLoads.get(dir) === request) pendingDirLoads.delete(dir)
+    })
+    return request
+  }
+
+  const toggleDirectory = async (relative: string): Promise<void> => {
+    const dir = normalizeRelative(relative)
+    setActiveDir(dir)
+    if (expandedDirs().has(dir)) {
+      setDirExpanded(dir, false)
+      return
+    }
+    setDirExpanded(dir, true)
+    await loadDirectory(dir)
+  }
+
+  let loadedRoot: string | undefined
   createEffect(() => {
     const directory = props.directory
-    if (loadedDirectory === directory) return
-    loadedDirectory = directory
-    // A URL-provided file/dir is restored by the navigate request; don't race it
-    // with a root reload.
-    if (directory && props.navigateRequest) return
-    void load("")
+    if (loadedRoot === directory) return
+    loadedRoot = directory
+    treeEpoch += 1
+    dirTokens.clear()
+    pendingDirLoads.clear()
+    setChildrenByDir(new Map<string, readonly FileEntry[]>())
+    setExpandedDirs(new Set<string>())
+    setLoadingDirs(new Set<string>())
+    setDirErrors(new Map<string, string>())
+    setActiveDir("")
+    setSelected(null)
+    resetPreview()
+    setError("")
+    if (!directory) {
+      setLoading(false)
+      return
+    }
+    const epoch = treeEpoch
+    setLoading(true)
+    void loadDirectory("", { force: true }).then((ok) => {
+      if (epoch !== treeEpoch) return
+      setLoading(false)
+      if (!ok) setError(dirErrors().get("") ?? "目录加载失败")
+    })
   })
 
-  const fullPathOf = (entry: FileEntry): string =>
-    path().length > 0 ? `${path()}/${entry.path}` : entry.path
+  const fullPathOf = (entry: FileEntry): string => entry.path
 
   // 目录聚合状态优先级：修改 > 新增 > 删除，取目录下变更文件里最高的一项。
   const VCS_RANK: Readonly<Record<VcsDiffFile["status"], number>> = {
@@ -1472,15 +1651,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       if (file.startsWith(prefix) && (!best || VCS_RANK[status] > VCS_RANK[best])) best = status
     }
     return best ? { status: best } : undefined
-  }
-
-  /** 把相对工作区根目录的路径拼成绝对路径（无工作目录时返回 undefined）。 */
-  const absoluteFromRelative = (relative: string): string | undefined => {
-    const root = props.directory
-    if (!root) return undefined
-    const base = root.replace(/\/+$/, "") || "/"
-    const clean = asRelative(relative)
-    return clean.length === 0 ? base : `${base}/${clean}`
   }
 
   const highlightText = async (text: string, extension: string): Promise<void> => {
@@ -1584,22 +1754,18 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
    * soft=true 用于 AI 改动命中当前预览文件时的"内容刷新"：只重新拉取内容，
    * 不清空正在编辑的草稿、不改选中态、不抢焦点，避免用户看到的内容被重置。
    */
-  const openEntry = async (entry: FileEntry, soft = false): Promise<void> => {
-    const full = fullPathOf(entry)
-    if (entry.type === "directory") {
-      await load(full)
-      return
-    }
+  const openFileByPath = async (relativeInput: string, soft = false): Promise<void> => {
+    const directory = props.directory
+    if (!directory) return
+    const full = normalizeRelative(asRelative(relativeInput))
+    if (full.length === 0) return
     if (soft) {
       releaseMedia()
     } else {
-      setSelected({ path: full, type: entry.type })
+      setSelected({ path: full, type: "file" })
       props.onSelectChange?.(full)
       resetPreview()
     }
-    const directory = props.directory
-    if (!directory) return
-    setLoading(true)
     try {
       const url = `/api/fs/read/${encodePath(full)}`
       const headers = { "x-opencode-directory": encodeURIComponent(directory) }
@@ -1769,8 +1935,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
     } catch (cause) {
       setPreviewError(cause instanceof Error ? cause.message : "文件读取失败")
-    } finally {
-      setLoading(false)
     }
   }
 
@@ -1780,13 +1944,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (!request || request.nonce === lastNavigateNonce) return
     if (!props.directory) return
     lastNavigateNonce = request.nonce
-    if (request.absolute) {
-      void revealPath(request.absolute)
-      return
-    }
-    void load(request.path).then(async () => {
-      if (request.file) await openEntry({ path: request.file, type: "file" })
-    })
+    const target = request.absolute ?? request.path
+    if (target.length > 0) void revealPath(target)
   })
 
   let lastRefreshNonce = 0
@@ -1794,20 +1953,21 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     const nonce = props.refreshNonce ?? 0
     if (nonce === lastRefreshNonce) return
     lastRefreshNonce = nonce
-    if (nonce <= 0) return
-    const currentPath = path()
+    if (nonce <= 0 || !props.directory) return
+    const epoch = treeEpoch
     const current = selected()
-    void load(currentPath).then(async () => {
-      if (current?.type !== "file") return
-      const prefix = currentPath.length > 0 ? `${currentPath}/` : ""
-      if (!current.path.startsWith(prefix)) return
-      const name = current.path.slice(prefix.length)
-      if (name.length === 0 || name.includes("/")) return
-      await openEntry({ path: name, type: "file" })
-    })
+    void (async () => {
+      const rootOk = await loadDirectory("", { force: true })
+      if (epoch !== treeEpoch) return
+      setError(rootOk ? "" : (dirErrors().get("") ?? "目录加载失败"))
+      const dirs = Array.from(expandedDirs())
+      await Promise.all(dirs.map((dir) => loadDirectory(dir, { force: true })))
+      if (epoch !== treeEpoch || mode() === "edit") return
+      if (current?.type === "file") await openFileByPath(current.path, true)
+    })()
   })
 
-  // AI 改完文件后：命中当前预览就重载内容，命中当前目录就刷新列表。
+  // AI 改完文件后：刷新已加载的目录树；命中当前预览时软重载内容。
   let lastChangedNonce = 0
   createEffect(() => {
     const nonce = props.changedNonce ?? 0
@@ -1816,20 +1976,14 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     const root = props.directory
     const paths = props.changedPaths ?? []
     if (!root || paths.length === 0) return
-    const prefix = root.endsWith("/") ? root : `${root}/`
     const locals = paths
-      .filter((file) => file === root || file.startsWith(prefix))
-      .map((file) => (file === root ? "" : file.slice(prefix.length)))
-      .filter((file) => file.length > 0)
+      .map((file) => relativeInsideRoot(file))
+      .filter((file): file is string => file !== undefined && file.length > 0)
     if (locals.length === 0) return
     const openTarget = props.changedOpen
+    let openedOther = false
     if (openTarget !== undefined && mode() !== "edit") {
-      const local =
-        openTarget === root
-          ? ""
-          : openTarget.startsWith(prefix)
-            ? openTarget.slice(prefix.length)
-            : undefined
+      const local = relativeInsideRoot(openTarget)
       const parts = local?.split("/") ?? []
       if (
         local !== undefined &&
@@ -1838,72 +1992,101 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         !parts.includes(".tmp") &&
         !parts.includes("node_modules")
       ) {
-        const parent = local.includes("/") ? local.slice(0, local.lastIndexOf("/")) : ""
-        const name = local.slice(parent.length > 0 ? parent.length + 1 : 0)
-        if (name.length > 0 && !name.includes("/")) {
-          void load(parent).then(() => openEntry({ path: name, type: "file" }))
+        openedOther = true
+        void revealPath(local)
+      }
+    }
+    const epoch = treeEpoch
+    const current = selected()
+    void (async () => {
+      const dirs = Array.from(new Set(["", ...childrenByDir().keys()]))
+      await Promise.all(dirs.map((dir) => loadDirectory(dir, { force: true })))
+      if (epoch !== treeEpoch || mode() === "edit") return
+      if (!openedOther && current?.type === "file" && locals.includes(current.path)) {
+        await openFileByPath(current.path, true)
+      }
+    })()
+  })
+
+  /** 确保根到指定目录链（逐级段名）都已加载并展开。 */
+  const ensureDirChain = async (parts: readonly string[]): Promise<void> => {
+    await loadDirectory("")
+    let current = ""
+    for (const part of parts) {
+      if (part.length === 0) continue
+      current = current.length > 0 ? `${current}/${part}` : part
+      setDirExpanded(current, true)
+      await loadDirectory(current)
+    }
+  }
+
+  /** 按绝对/相对路径在资源树里定位并展开：文件会选中预览，目录会展开显示子项。 */
+  const revealPath = async (input: string): Promise<void> => {
+    if (!props.directory) return
+    const relative = normalizeRelative(asRelative(input))
+    const epoch = treeEpoch
+    if (relative.length === 0) {
+      setActiveDir("")
+      setExpandedDirs(new Set<string>())
+      if (selected()) {
+        setSelected(null)
+        resetPreview()
+      }
+      await ensureDirChain([])
+      requestAnimationFrame(() => entriesEl?.scrollTo({ top: 0 }))
+      return
+    }
+    const full = absoluteFromRelative(relative)
+    if (!full) return
+    const target = await api.statFile(full).catch(() => undefined)
+    if (epoch !== treeEpoch) return
+    const parts = relative.split("/").filter(Boolean)
+    if (target?.type === "directory") {
+      setActiveDir(relative)
+      if (selected()) {
+        setSelected(null)
+        resetPreview()
+      }
+      await ensureDirChain(parts)
+      revealTreeRow(relative)
+      return
+    }
+    const parentParts = parts.slice(0, -1)
+    setActiveDir(parentParts.join("/"))
+    await ensureDirChain(parentParts)
+    if (epoch !== treeEpoch) return
+    if (target?.type === "file") {
+      await openFileByPath(relative)
+      revealTreeRow(relative)
+    } else if (selected()) {
+      setSelected(null)
+      resetPreview()
+    }
+  }
+
+  /** 把定位到的树节点滚进可见区域（不影响主预览滚动）。 */
+  const revealTreeRow = (relative: string): void => {
+    requestAnimationFrame(() => {
+      const nodes = entriesEl?.querySelectorAll<HTMLElement>(".file-workbench__row-shell[data-path]")
+      if (!nodes) return
+      for (const node of nodes) {
+        if (node.dataset.path === relative) {
+          node.scrollIntoView({ block: "nearest" })
           return
         }
       }
-    }
-    const currentPath = path()
-    const current = selected()
-    // 用户正在编辑时，AI 的文件改动不刷新视图，避免覆盖未保存的草稿。
-    if (mode() === "edit") return
-    if (current?.type === "file" && locals.includes(current.path)) {
-      const currentPrefix = currentPath.length > 0 ? `${currentPath}/` : ""
-      const name = current.path.startsWith(currentPrefix)
-        ? current.path.slice(currentPrefix.length)
-        : current.path
-      if (name.length > 0 && !name.includes("/")) {
-        void openEntry({ path: name, type: "file" }, true)
-        return
-      }
-    }
-    const listChanged = locals.some((file) => {
-      const slash = file.lastIndexOf("/")
-      return (slash < 0 ? "" : file.slice(0, slash)) === currentPath
     })
-    if (!listChanged) return
-    void load(currentPath).then(async () => {
-      if (current?.type !== "file") return
-      const currentPrefix = currentPath.length > 0 ? `${currentPath}/` : ""
-      if (!current.path.startsWith(currentPrefix)) return
-      const name = current.path.slice(currentPrefix.length)
-      if (name.length === 0 || name.includes("/")) return
-      await openEntry({ path: name, type: "file" }, true)
-    })
-  })
-
-  /** 按绝对路径定位：URL 是唯一真相源，目标是什么就显示什么。 */
-  const revealPath = async (input: string): Promise<void> => {
-    const directory = props.directory
-    if (!directory) return
-    const normalized = asRelative(input)
-    const parts = normalized.split("/").filter(Boolean)
-    if (parts.length === 0) {
-      await load("")
-      return
-    }
-    const full = `${directory.replace(/\/+$/, "")}/${normalized}`
-    const parent = parts.slice(0, -1).join("/")
-    const name = parts[parts.length - 1]!
-    // 目标不存在时 statFile 会失败：退到父目录，不打断工作区加载。
-    const target = await api.statFile(full).catch(() => undefined)
-    if (target?.type === "directory") {
-      await load(normalized)
-      return
-    }
-    await load(parent)
-    if (target?.type === "file") await openEntry({ path: name, type: "file" })
   }
 
   /** Directory of the markdown file being previewed, for relative links/images. */
   const markdownBase = (): string | undefined => {
     const directory = props.directory
     if (!directory) return undefined
-    const relative = path()
-    return relative.length > 0 ? `${directory}/${relative}` : directory
+    const current = selected()
+    if (!current) return directory
+    const slash = current.path.lastIndexOf("/")
+    const parent = slash >= 0 ? current.path.slice(0, slash) : ""
+    return absoluteFromRelative(parent)
   }
 
   /** Open a local markdown link target inside the workbench. */
@@ -1955,12 +2138,13 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (!response.ok) throw new Error(`保存失败：${response.status}`)
   }
 
-  /** 把选中/拖入的文件上传到当前目录，逐个写入并维护占位状态。 */
+  /** 把选中/拖入的文件上传到当前选中的目录，逐个写入并维护占位状态。 */
   const uploadFiles = async (files: readonly File[]): Promise<void> => {
     const directory = props.directory
     if (!directory || files.length === 0) return
+    const targetDir = normalizeRelative(activeDir())
     const tasks: UploadTask[] = files.map((file) => ({
-      path: path().length > 0 ? `${path()}/${file.name}` : file.name,
+      path: targetDir.length > 0 ? `${targetDir}/${file.name}` : file.name,
       name: file.name,
       size: file.size,
       phase: "uploading",
@@ -1989,7 +2173,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       }
     }
     props.onToast("上传已结束")
-    await load(path())
+    await ensureDirChain(targetDir.length > 0 ? targetDir.split("/") : [])
+    await loadDirectory(targetDir, { force: true })
     window.setTimeout(() => {
       setUploads((current) => current.filter((item) => !tasks.some((task) => task.path === item.path)))
     }, 1500)
@@ -2011,7 +2196,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     void uploadFiles(files)
   }
 
-  /** 在当前目录新建目录或空文件；名称校验后创建并刷新列表。 */
+  /** 在当前选中的目录新建目录或空文件；名称校验后创建并刷新树。 */
   const submitCreate = async (): Promise<void> => {
     const kind = creating()
     const name = createName().trim()
@@ -2020,7 +2205,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       setCreateError("名称不能包含 / 或为 . / ..")
       return
     }
-    const relative = path().length > 0 ? `${path()}/${name}` : name
+    const targetDir = normalizeRelative(activeDir())
+    const relative = targetDir.length > 0 ? `${targetDir}/${name}` : name
     const absolute = absoluteFromRelative(relative)
     if (!absolute) {
       setCreateError("尚未选择工作目录")
@@ -2032,14 +2218,15 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       else await writeRaw(absolute, "")
       setCreating(null)
       setCreateName("")
-      await load(path())
+      await ensureDirChain(targetDir.length > 0 ? targetDir.split("/") : [])
+      await loadDirectory(targetDir, { force: true })
       props.onToast(kind === "directory" ? "已创建目录" : "已创建文件")
     } catch (cause) {
       setCreateError(cause instanceof Error ? cause.message : "创建失败")
     }
   }
 
-  /** 删除文件或目录；目录用 recursive。删除后刷新列表，若删的是当前预览则清空。 */
+  /** 删除文件或目录；目录用 recursive。删除后刷新父目录，若删的是当前预览则清空。 */
   const confirmDelete = async (entry: FileEntry): Promise<void> => {
     const relative = fullPathOf(entry)
     const absolute = absoluteFromRelative(relative)
@@ -2054,9 +2241,29 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       if (current && (current.path === relative || current.path.startsWith(`${relative}/`))) {
         setSelected(null)
         resetPreview()
+        props.onSelectChange?.(undefined)
       }
+      if (entry.type === "directory") {
+        setExpandedDirs((prev) => new Set([...prev].filter((dir) => dir !== relative && !dir.startsWith(`${relative}/`))))
+        setChildrenByDir((prev) => {
+          const next = new Map(prev)
+          for (const dir of next.keys()) {
+            if (dir === relative || dir.startsWith(`${relative}/`)) next.delete(dir)
+          }
+          return next
+        })
+        setDirErrors((prev) => {
+          const next = new Map(prev)
+          for (const dir of next.keys()) {
+            if (dir === relative || dir.startsWith(`${relative}/`)) next.delete(dir)
+          }
+          return next
+        })
+      }
+      const parent = relative.includes("/") ? relative.slice(0, relative.lastIndexOf("/")) : ""
+      if (activeDir() === relative || activeDir().startsWith(`${relative}/`)) setActiveDir(parent)
       setDeleting(null)
-      await load(path())
+      await loadDirectory(parent, { force: true })
       props.onToast(entry.type === "directory" ? "已删除目录" : "已删除文件")
     } catch (cause) {
       props.onToast(cause instanceof Error ? cause.message : "删除失败")
@@ -2337,18 +2544,17 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         >
           <aside class="file-workbench__list">
             <div class="file-workbench__new-bar">
-              <Show when={path().length > 0} fallback={<span class="file-workbench__new-root">工作目录</span>}>
-                <button
-                  type="button"
-                  class="file-workbench__new-btn file-workbench__new-btn--up"
-                  title="上一级"
-                  aria-label="上一级"
-                  onClick={() => void load(parentOf(path()))}
-                >
-                  <BackIcon />
-                  <span>上一级</span>
-                </button>
-              </Show>
+              <div class="file-workbench__new-title">
+                <span class="file-workbench__new-root" title={props.directory}>资源管理</span>
+                <Show when={activeDir().length > 0}>
+                  <span
+                    class="file-workbench__new-scope"
+                    title={absoluteFromRelative(activeDir()) ?? activeDir()}
+                  >
+                    {activeDir()}
+                  </span>
+                </Show>
+              </div>
               <div class="file-workbench__new-actions">
                 <button
                   type="button"
@@ -2409,6 +2615,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
             </Show>
             <div
               class="file-workbench__entries"
+              ref={entriesEl}
               classList={{ "is-drag-over": dragOver() }}
               onDragEnter={(event) => {
                 event.preventDefault()
@@ -2424,7 +2631,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
               onDrop={onDropFiles}
             >
             <Show when={dragOver()}>
-              <div class="file-workbench__drop-hint">松开鼠标上传文件到当前目录</div>
+              <div class="file-workbench__drop-hint">松开鼠标上传文件到当前选中的目录</div>
             </Show>
             <Show when={uploads().length > 0}>
               <For each={uploads()}>
@@ -2457,138 +2664,182 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
             <Show when={!loading()} fallback={<div class="file-workbench__state">正在读取目录…</div>}>
               <Show when={!error()} fallback={<div class="file-workbench__state file-workbench__state--error">{error()}</div>}>
                 <Show
-                  when={entries().length > 0}
-                  fallback={<div class="file-workbench__state">这个目录是空的</div>}
+                  when={visibleItems().length > 0}
+                  fallback={
+                    <div class="file-workbench__state">
+                      {(props.filter ?? "").trim().length > 0 ? "没有匹配的文件或目录" : "这个目录是空的"}
+                    </div>
+                  }
                 >
-                  <Show
-                    when={visibleEntries().length > 0}
-                    fallback={<div class="file-workbench__state">没有匹配的文件或目录</div>}
-                  >
-                    <For each={visibleEntries()}>
-                    {(entry) => (
-                      <div
-                        class="file-workbench__row-shell"
-                        classList={{ "is-menu-open": menu()?.entry.path === fullPathOf(entry) }}
-                        onContextMenu={(event) => {
-                          event.preventDefault()
-                          event.stopPropagation()
-                          openMenuAt(entry, event.clientX, event.clientY)
-                        }}
-                      >
-                        <button
-                          type="button"
-                          class="file-workbench__row"
-                          classList={{ "is-active": selected()?.path === fullPathOf(entry) }}
-                          title={fullPathOf(entry)}
-                          onClick={() => void openEntry(entry)}
-                        >
-                          <span
-                          class="file-workbench__row-icon"
-                          data-type={entry.type}
-                          data-kind={entry.type === "directory" ? "folder" : fileKind(entry.path)}
-                        >
-                          <Show
-                            when={entry.type === "directory"}
-                            fallback={<FileTypeIcon kind={fileKind(entry.path)} />}
+                  <For each={visibleItems()}>
+                    {(item) => {
+                      if (item.kind === "state") {
+                        return (
+                          <div
+                            class="file-workbench__tree-state"
+                            classList={{ "is-error": item.isError }}
+                            style={`--tree-indent:${item.depth * 0.875}rem`}
                           >
-                            <FolderIcon />
-                          </Show>
-                        </span>
-                          <span
-                            class="file-workbench__row-label"
-                            title={fullPathOf(entry)}
-                            onPointerEnter={(event) => startLabelMarquee(event.currentTarget)}
-                            onPointerLeave={(event) => stopLabelMarquee(event.currentTarget)}
+                            <Show
+                              when={item.retryDir}
+                              fallback={<span>{item.text}</span>}
+                            >
+                              {(dir) => (
+                                <button
+                                  type="button"
+                                  class="file-workbench__tree-retry"
+                                  onClick={() => void loadDirectory(dir(), { force: true })}
+                                >
+                                  {item.text}（点击重试）
+                                </button>
+                              )}
+                            </Show>
+                          </div>
+                        )
+                      }
+                      const entry = item.entry
+                      const isDirectory = entry.type === "directory"
+                      const absolute = () => absoluteFromRelative(entry.path) ?? entry.path
+                      return (
+                        <div
+                          class="file-workbench__row-shell"
+                          data-path={entry.path}
+                          style={`--tree-indent:${item.depth * 0.875}rem`}
+                          classList={{ "is-menu-open": menu()?.entry.path === entry.path }}
+                          onContextMenu={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            openMenuAt(entry, event.clientX, event.clientY)
+                          }}
+                        >
+                          <button
+                            type="button"
+                            class="file-workbench__row file-workbench__row--tree"
+                            classList={{
+                              "is-active": selected()?.path === entry.path,
+                              "is-scope": isDirectory && activeDir() === entry.path,
+                            }}
+                            title={absolute()}
+                            onClick={() => void (isDirectory ? toggleDirectory(entry.path) : openFileByPath(entry.path))}
                           >
-                            <span class="file-workbench__row-label-text">{baseName(entry.path)}</span>
-                          </span>
-                          {/* 徽标放在可截断的文件名容器外，悬停/选中出现行操作时也不会被裁掉。 */}
-                          <Show when={vcsOf(entry)}>
-                            {(change) => (
-                              <span
-                                class="file-workbench__vcs"
-                                title={entry.type === "directory"
-                                  ? `git: ${change().status}（目录内变更聚合）`
-                                  : `git: ${change().status}`}
+                            <span
+                              class="file-workbench__tree-caret"
+                              classList={{ "is-open": item.expanded }}
+                              aria-hidden="true"
+                            >
+                              <Show when={isDirectory}>
+                                <svg viewBox="0 0 24 24">
+                                  <path d="m9 6 6 6-6 6" />
+                                </svg>
+                              </Show>
+                            </span>
+                            <span
+                              class="file-workbench__row-icon"
+                              data-type={entry.type}
+                              data-kind={isDirectory ? "folder" : fileKind(entry.path)}
+                            >
+                              <Show
+                                when={isDirectory}
+                                fallback={<FileTypeIcon kind={fileKind(entry.path)} />}
                               >
-                                <VcsStatusIcon status={change().status} />
-                              </span>
-                            )}
-                          </Show>
-                        </button>
-                        <div class="file-workbench__row-actions">
-                          <button
-                            type="button"
-                            class="file-workbench__row-action"
-                            classList={{ "is-busy": downloading() === fullPathOf(entry) }}
-                            title={entry.type === "directory" ? "下载为 zip" : "下载"}
-                            aria-label={entry.type === "directory" ? "下载为 zip" : "下载"}
-                            disabled={downloading().length > 0}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              void downloadEntry(entry)
-                            }}
-                          >
-                            <DownloadIcon />
+                                <FolderIcon />
+                              </Show>
+                            </span>
+                            <span
+                              class="file-workbench__row-label"
+                              title={absolute()}
+                              onPointerEnter={(event) => startLabelMarquee(event.currentTarget)}
+                              onPointerLeave={(event) => stopLabelMarquee(event.currentTarget)}
+                            >
+                              <span class="file-workbench__row-label-text">{baseName(entry.path)}</span>
+                            </span>
+                            {/* 徽标放在可截断的文件名容器外，悬停/选中出现行操作时也不会被裁掉。 */}
+                            <Show when={vcsOf(entry)}>
+                              {(change) => (
+                                <span
+                                  class="file-workbench__vcs"
+                                  title={isDirectory
+                                    ? `git: ${change().status}（目录内变更聚合）`
+                                    : `git: ${change().status}`}
+                                >
+                                  <VcsStatusIcon status={change().status} />
+                                </span>
+                              )}
+                            </Show>
                           </button>
-                          <button
-                            type="button"
-                            class="file-workbench__row-action"
-                            title="复制完整路径"
-                            aria-label="复制完整路径"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              const absolute = absoluteFromRelative(fullPathOf(entry))
-                              if (absolute) void copyPath(absolute)
-                              else props.onToast("尚未选择工作目录")
-                            }}
-                          >
-                            <CopyIcon />
-                          </button>
-                          <Show when={props.onSendToChat}>
+                          <div class="file-workbench__row-actions">
                             <button
                               type="button"
                               class="file-workbench__row-action"
-                              title="发送给 AI"
-                              aria-label="发送给 AI"
+                              classList={{ "is-busy": downloading() === entry.path }}
+                              title={isDirectory ? "下载为 zip" : "下载"}
+                              aria-label={isDirectory ? "下载为 zip" : "下载"}
+                              disabled={downloading().length > 0}
                               onClick={(event) => {
                                 event.stopPropagation()
-                                props.onSendToChat?.(fullPathOf(entry), props.directory)
+                                void downloadEntry(entry)
                               }}
                             >
-                              <SendIcon />
+                              <DownloadIcon />
                             </button>
-                          </Show>
-                          <button
-                            type="button"
-                            class="file-workbench__row-action file-workbench__row-action--more"
-                            classList={{ "is-open": menu()?.entry.path === fullPathOf(entry) }}
-                            title="操作"
-                            aria-label="操作"
-                            aria-haspopup="menu"
-                            aria-expanded={menu()?.entry.path === fullPathOf(entry)}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              const current = menu()
-                              if (current?.entry.path === fullPathOf(entry)) {
-                                setMenu(null)
-                                return
-                              }
-                              const rect = event.currentTarget.getBoundingClientRect()
-                              openMenuAt(entry, rect.right, rect.bottom + 4)
-                            }}
-                          >
-                            <MoreIcon />
-                          </button>
+                            <button
+                              type="button"
+                              class="file-workbench__row-action"
+                              title="复制完整路径"
+                              aria-label="复制完整路径"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                const target = absoluteFromRelative(entry.path)
+                                if (target) void copyPath(target)
+                                else props.onToast("尚未选择工作目录")
+                              }}
+                            >
+                              <CopyIcon />
+                            </button>
+                            <Show when={props.onSendToChat}>
+                              <button
+                                type="button"
+                                class="file-workbench__row-action"
+                                title="发送给 AI"
+                                aria-label="发送给 AI"
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  props.onSendToChat?.(entry.path, props.directory)
+                                }}
+                              >
+                                <SendIcon />
+                              </button>
+                            </Show>
+                            <button
+                              type="button"
+                              class="file-workbench__row-action file-workbench__row-action--more"
+                              classList={{ "is-open": menu()?.entry.path === entry.path }}
+                              title="操作"
+                              aria-label="操作"
+                              aria-haspopup="menu"
+                              aria-expanded={menu()?.entry.path === entry.path}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                const current = menu()
+                                if (current?.entry.path === entry.path) {
+                                  setMenu(null)
+                                  return
+                                }
+                                const rect = event.currentTarget.getBoundingClientRect()
+                                openMenuAt(entry, rect.right, rect.bottom + 4)
+                              }}
+                            >
+                              <MoreIcon />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    )}
-                    </For>
-                    <Show when={hiddenEntryCount() > 0}>
-                      <div class="file-workbench__state">
-                        还有 {hiddenEntryCount()} 项未显示，用顶部过滤缩小范围
-                      </div>
-                    </Show>
+                      )
+                    }}
+                  </For>
+                  <Show when={hiddenEntryCount() > 0}>
+                    <div class="file-workbench__state">
+                      还有 {hiddenEntryCount()} 项未显示，用顶部过滤缩小范围
+                    </div>
                   </Show>
                 </Show>
               </Show>
