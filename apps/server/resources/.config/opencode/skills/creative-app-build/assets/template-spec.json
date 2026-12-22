@@ -1,0 +1,65 @@
+{
+  "name": "creative-app-golden-template",
+  "stack": {
+    "language": "TypeScript",
+    "monorepo": "pnpm workspace",
+    "backend": "Fastify + TypeBox + Drizzle ORM",
+    "shell": "uni-app (Vue3 + TS)",
+    "platformAdmin": "Vue3 + Element Plus",
+    "database": "SQLite per app, separate platform database",
+    "tests": "Vitest + Playwright",
+    "deploy": "Docker multi-stage, one image instance per app"
+  },
+  "targets": ["h5", "mp-weixin", "app"],
+  "layout": {
+    "platform": "platform/",
+    "golden": "templates/golden/",
+    "app": "apps/<app_id>/",
+    "server": "apps/<app_id>/server/",
+    "shell": "apps/<app_id>/shell/",
+    "shared": "apps/<app_id>/shared/",
+    "appDatabase": "apps/<app_id>/data/<app_id>.sqlite",
+    "readme": "apps/<app_id>/README.md",
+    "dockerfile": "apps/<app_id>/Dockerfile"
+  },
+  "contracts": {
+    "source": "TypeBox schemas under apps/<app_id>/shared/",
+    "openapi": "apps/<app_id>/shared/openapi.json",
+    "clientTypes": "apps/<app_id>/shared/api.ts"
+  },
+  "fixedByTemplate": [
+    "authentication (H5 cookie, miniapp/app header)",
+    "unified response and error format",
+    "pagination",
+    "file upload",
+    "/health check",
+    "structured logging",
+    "CORS and rate limiting",
+    "H5 static hosting"
+  ],
+  "scripts": {
+    "dev": "pnpm --filter <app_id> dev",
+    "typecheck": "pnpm --filter <app_id> typecheck",
+    "test": "pnpm --filter <app_id> test",
+    "build": "pnpm --filter <app_id> build",
+    "build:h5": "pnpm --filter <app_id> build:h5",
+    "build:mp-weixin": "pnpm --filter <app_id> build:mp-weixin",
+    "build:app": "pnpm --filter <app_id> build:app",
+    "smoke": "pnpm --filter <app_id> smoke"
+  },
+  "gates": [
+    "typecheck passes",
+    "Vitest + Playwright pass",
+    "build passes",
+    "/health and key business endpoints return 200",
+    "two apps cannot see each other's data via API",
+    "deleting an app removes only its directory and SQLite file",
+    "miniapp artifact compiles in WeChat DevTools",
+    "app artifact documents packaging prerequisites"
+  ],
+  "externalPrerequisites": [
+    "HTTPS domain and ICP filing for WeChat miniapp release",
+    "WeChat DevTools and review for miniapp",
+    "signing certificates and store accounts for iOS/Android App"
+  ]
+}

@@ -75,6 +75,23 @@ export const FORM_CONFIG = {
         .filter((line) => line.length > 0)
         .join("\n"),
   },
+  creativeApp: {
+    eyebrow: "CREATIVE APP",
+    title: "创意APP开发",
+    desc: "说清想法和目标端，确认后按统一技术选型生成含前后端的工程需求。",
+    first: "creativeIdea",
+    required: [["creativeIdea", "应用想法"]],
+    prompt: (value) =>
+      [
+        "用「创意APP开发」专家与 creative-app-build 技能，按统一技术选型把下面的想法做成含前后端的生产级应用工程：",
+        `应用想法：${value.creativeIdea}`,
+        `目标端：${value.creativeTargets}`,
+        value.creativeExtra.length > 0 ? `补充要求：${value.creativeExtra}` : "",
+        "先澄清页面与数据模型并简明确认，再基于黄金模板生成 TypeScript 全链路工程（Fastify + TypeBox + Drizzle + 每应用独立 SQLite + uni-app 三端 + 共享 OpenAPI 契约），完成构建、冒烟与预览，并给出三端产物和上线前置条件。",
+      ]
+        .filter((line) => line.length > 0)
+        .join("\n"),
+  },
   task: {
     eyebrow: "AUTOMATION",
     title: "定时任务",
@@ -288,6 +305,25 @@ export const FormModal = () => (
           <label class="preset-field">
             <span class="preset-field__label">风格偏好（选填）</span>
             <input class="preset-field__input" type="text" placeholder="例如：克制、留白多、暖色。" ref={(el) => (formState.fields.protoStyle = el)} />
+          </label>
+        </div>
+        <div class="preset-form__group" ref={(el) => (formState.groups.creativeApp = el)} hidden>
+          <label class="preset-field">
+            <span class="preset-field__label">应用想法</span>
+            <textarea class="preset-field__textarea" placeholder="例如：给线下读书会做报名与签到工具，能发通知和导出名单。" ref={(el) => (formState.fields.creativeIdea = el)} />
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">目标端</span>
+            <select class="preset-field__select" ref={(el) => (formState.fields.creativeTargets = el)}>
+              <option>全部（H5 + 微信小程序 + 移动端 App）</option>
+              <option>H5</option>
+              <option>微信小程序</option>
+              <option>移动端 App</option>
+            </select>
+          </label>
+          <label class="preset-field">
+            <span class="preset-field__label">补充要求（选填）</span>
+            <input class="preset-field__input" type="text" placeholder="例如：需要管理员审核报名、支持微信支付。" ref={(el) => (formState.fields.creativeExtra = el)} />
           </label>
         </div>
         <div class="preset-form__group" ref={(el) => (formState.groups.task = el)} hidden>
@@ -678,6 +714,12 @@ export const Styles = () => (
     <div class="preset-groups">
       <section class="preset-group">
         <div class="preset-group__label">开发</div>
+        <ActionCard
+          kind="creativeApp"
+          title="创意APP开发"
+          desc="一句话生成 H5、微信小程序与移动端 App 全栈工程。"
+          icon='<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M3.5 9h17M8 12.5h3M8 15.5h6" /></svg>'
+        />
         <ActionCard
           kind="code"
           title="代码结构分析"
