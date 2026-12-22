@@ -423,9 +423,11 @@ const readPreference = (key: string): string | null => {
   }
 }
 
+/** 默认分栏：对话面板与工作区 1:2（工作区占 2/3），用户拖动后按存储值恢复。 */
+const DEFAULT_SPLIT_RATIO = 2 / 3
 const readSplitRatio = (): number => {
   const value = Number(readPreference(SPLIT_STORAGE_KEY))
-  return Number.isFinite(value) && value >= 0.2 && value <= 0.8 ? value : 0.6
+  return Number.isFinite(value) && value >= 0.2 && value <= 0.8 ? value : DEFAULT_SPLIT_RATIO
 }
 
 const savePreference = (key: string, value: string | null): void => {
@@ -943,7 +945,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setSplitRatio(clampSplit(Math.min(max, Math.max(min, splitStartRatio - delta))))
   }
   const resetSplit = (): void => {
-    setSplitRatio(0.6)
+    setSplitRatio(DEFAULT_SPLIT_RATIO)
     try {
       localStorage.removeItem(SPLIT_STORAGE_KEY)
     } catch {
