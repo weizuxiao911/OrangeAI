@@ -624,7 +624,7 @@ export const Sidebar = (props: SidebarProps) => {
 
   return (
     <div class="sidebar__body sidebar-body">
-      <nav class="side-nav" aria-label="功能">
+      <div class="sidebar-fixed-top">
         <button
           type="button"
           class="side-nav__item side-nav__new-chat"
@@ -633,188 +633,192 @@ export const Sidebar = (props: SidebarProps) => {
           <NewChatIcon />
           <span>新建对话</span>
         </button>
-        <div class="side-nav__group">
-          <span class="side-nav__label">常用功能</span>
-          <button
-            type="button"
-            class="side-nav__item"
-            classList={{ "is-active": sceneActive("session") }}
-            onClick={props.onOpenWork}
-          >
-            <WorkIcon />
-            <span>开始工作</span>
-          </button>
-          <Show when={props.onOpenCoding}>
+      </div>
+      <div class="sidebar-scroll">
+        <nav class="side-nav" aria-label="功能">
+          <div class="side-nav__group">
+            <span class="side-nav__label">常用功能</span>
             <button
               type="button"
               class="side-nav__item"
-              classList={{ "is-active": sceneActive("coding") }}
-              onClick={() => props.onOpenCoding?.()}
+              classList={{ "is-active": sceneActive("session") }}
+              onClick={props.onOpenWork}
             >
-              <CodingIcon />
-              <span>编程开发</span>
+              <WorkIcon />
+              <span>开始工作</span>
             </button>
-          </Show>
-          <Show when={props.onOpenVideo}>
+            <Show when={props.onOpenCoding}>
+              <button
+                type="button"
+                class="side-nav__item"
+                classList={{ "is-active": sceneActive("coding") }}
+                onClick={() => props.onOpenCoding?.()}
+              >
+                <CodingIcon />
+                <span>编程开发</span>
+              </button>
+            </Show>
+            <Show when={props.onOpenVideo}>
+              <button
+                type="button"
+                class="side-nav__item"
+                classList={{ "is-active": sceneActive("video") }}
+                onClick={() => props.onOpenVideo?.()}
+              >
+                <VideoIcon />
+                <span>视频创作</span>
+              </button>
+            </Show>
+            <Show when={props.onOpenGame}>
+              <button
+                type="button"
+                class="side-nav__item"
+                classList={{ "is-active": sceneActive("game") }}
+                onClick={() => props.onOpenGame?.()}
+              >
+                <GameIcon />
+                <span>游戏制作</span>
+              </button>
+            </Show>
+            <Show when={props.onOpenTesting}>
+              <button
+                type="button"
+                class="side-nav__item"
+                classList={{ "is-active": sceneActive("testing") }}
+                onClick={() => props.onOpenTesting?.()}
+              >
+                <TestingIcon />
+                <span>开发测试</span>
+              </button>
+            </Show>
+          </div>
+          <div class="side-nav__group side-nav__group--secondary">
+            <span class="side-nav__label">系统功能</span>
             <button
               type="button"
               class="side-nav__item"
-              classList={{ "is-active": sceneActive("video") }}
-              onClick={() => props.onOpenVideo?.()}
+              classList={{ "is-active": sceneActive("task") }}
+              onClick={() => props.onSelectPanel("task")}
             >
-              <VideoIcon />
-              <span>视频创作</span>
+              <TasksIcon />
+              <span>定时任务</span>
             </button>
-          </Show>
-          <Show when={props.onOpenGame}>
             <button
               type="button"
               class="side-nav__item"
-              classList={{ "is-active": sceneActive("game") }}
-              onClick={() => props.onOpenGame?.()}
+              classList={{ "is-active": sceneActive("app") }}
+              onClick={() => props.onSelectPanel("agents")}
             >
-              <GameIcon />
-              <span>游戏制作</span>
-            </button>
-          </Show>
-          <Show when={props.onOpenTesting}>
-            <button
-              type="button"
-              class="side-nav__item"
-              classList={{ "is-active": sceneActive("testing") }}
-              onClick={() => props.onOpenTesting?.()}
-            >
-              <TestingIcon />
-              <span>开发测试</span>
-            </button>
-          </Show>
-        </div>
-        <div class="side-nav__group side-nav__group--secondary">
-          <span class="side-nav__label">系统功能</span>
-          <button
-            type="button"
-            class="side-nav__item"
-            classList={{ "is-active": sceneActive("task") }}
-            onClick={() => props.onSelectPanel("task")}
-          >
-            <TasksIcon />
-            <span>定时任务</span>
-          </button>
-          <button
-            type="button"
-            class="side-nav__item"
-            classList={{ "is-active": sceneActive("app") }}
-            onClick={() => props.onSelectPanel("agents")}
-          >
-            <CapabilityIcon />
-            <span>应用管理</span>
-          </button>
-        </div>
-      </nav>
-
-      <Show when={SHOW_PROJECTS}>
-      <section class="side-section side-section--projects">
-        <header class="side-section__head">
-          <span>项目</span>
-          <div class="side-section__tools">
-            <button
-              type="button"
-              class="side-section__refresh"
-              aria-label="管理项目"
-              title="管理项目：加入或取消收藏"
-              onClick={props.onManageProjects}
-            >
-              管理
+              <CapabilityIcon />
+              <span>应用管理</span>
             </button>
           </div>
-        </header>
-        <SideSearch
-          value={query()}
-          placeholder="搜索项目"
-          label="搜索项目"
-          onInput={setQuery}
-        />
-        <div class="side-section__list">
-          <Show
-            when={projects().length > 0}
-            fallback={
-              <div class="side-empty">
-                {query().trim().length > 0 ? "没有匹配的项目" : "还没有收藏项目"}
-                <Show when={query().trim().length === 0}>
-                  <button type="button" class="side-empty__link" onClick={props.onManageProjects}>
-                    去管理
-                  </button>
-                </Show>
-              </div>
-            }
-          >
-            <For each={projects()}>
-              {(project) => (
-                <SidebarProjectRow
-                  project={project}
-                  active={props.selectedProjectID === project.id}
-                  editing={editingID() === project.id}
-                  onSelect={() => props.onSelectProject(project)}
-                  onStartRename={() => setEditingID(project.id)}
-                  onCancelRename={() =>
-                    setEditingID((current) => (current === project.id ? null : current))
-                  }
-                  onRename={async (name) => {
-                    await props.onRenameProject(project, name)
-                    setEditingID((current) => (current === project.id ? null : current))
-                  }}
-                  onUnpin={async () => {
-                    await props.onUnpinProject(project)
-                  }}
-                />
-              )}
-            </For>
-          </Show>
-        </div>
-      </section>
-      </Show>
+        </nav>
 
-      <section class="side-section side-section--recent">
-        <header class="side-section__head">
-          <span>最近工作</span>
-        </header>
-        <SideSearch
-          value={recentQuery()}
-          placeholder="搜索项目"
-          label="搜索项目"
-          onInput={setRecentQuery}
-        />
-        <div class="side-section__list">
-          <Show
-            when={recentProjects().length > 0}
-            fallback={
-              <div class="side-empty">
-                {recentQuery().trim().length > 0 ? "没有匹配的项目" : "还没有最近工作"}
-              </div>
-            }
-          >
-            <For each={recentProjects()}>
-              {(project) => (
-                <SidebarRecentProjectRow
-                  project={project}
-                  active={project.canonical === props.currentWorkDirectory}
-                  editing={editingRecentID() === project.canonical}
-                  onOpen={() => props.onOpenRecentProject(project)}
-                  onStartRename={() => setEditingRecentID(project.canonical)}
-                  onCancelRename={() =>
-                    setEditingRecentID((current) => (current === project.canonical ? null : current))
-                  }
-                  onRename={async (name) => {
-                    await props.onRenameRecentProject(project, name)
-                    setEditingRecentID((current) => (current === project.canonical ? null : current))
-                  }}
-                  onUnpin={() => props.onDeleteRecentProject(project)}
-                />
-              )}
-            </For>
-          </Show>
-        </div>
-      </section>
+        <Show when={SHOW_PROJECTS}>
+        <section class="side-section side-section--projects">
+          <header class="side-section__head">
+            <span>项目</span>
+            <div class="side-section__tools">
+              <button
+                type="button"
+                class="side-section__refresh"
+                aria-label="管理项目"
+                title="管理项目：加入或取消收藏"
+                onClick={props.onManageProjects}
+              >
+                管理
+              </button>
+            </div>
+          </header>
+          <SideSearch
+            value={query()}
+            placeholder="搜索项目"
+            label="搜索项目"
+            onInput={setQuery}
+          />
+          <div class="side-section__list">
+            <Show
+              when={projects().length > 0}
+              fallback={
+                <div class="side-empty">
+                  {query().trim().length > 0 ? "没有匹配的项目" : "还没有收藏项目"}
+                  <Show when={query().trim().length === 0}>
+                    <button type="button" class="side-empty__link" onClick={props.onManageProjects}>
+                      去管理
+                    </button>
+                  </Show>
+                </div>
+              }
+            >
+              <For each={projects()}>
+                {(project) => (
+                  <SidebarProjectRow
+                    project={project}
+                    active={props.selectedProjectID === project.id}
+                    editing={editingID() === project.id}
+                    onSelect={() => props.onSelectProject(project)}
+                    onStartRename={() => setEditingID(project.id)}
+                    onCancelRename={() =>
+                      setEditingID((current) => (current === project.id ? null : current))
+                    }
+                    onRename={async (name) => {
+                      await props.onRenameProject(project, name)
+                      setEditingID((current) => (current === project.id ? null : current))
+                    }}
+                    onUnpin={async () => {
+                      await props.onUnpinProject(project)
+                    }}
+                  />
+                )}
+              </For>
+            </Show>
+          </div>
+        </section>
+        </Show>
+
+        <section class="side-section side-section--recent">
+          <header class="side-section__head">
+            <span>最近工作</span>
+          </header>
+          <SideSearch
+            value={recentQuery()}
+            placeholder="搜索项目"
+            label="搜索项目"
+            onInput={setRecentQuery}
+          />
+          <div class="side-section__list">
+            <Show
+              when={recentProjects().length > 0}
+              fallback={
+                <div class="side-empty">
+                  {recentQuery().trim().length > 0 ? "没有匹配的项目" : "还没有最近工作"}
+                </div>
+              }
+            >
+              <For each={recentProjects()}>
+                {(project) => (
+                  <SidebarRecentProjectRow
+                    project={project}
+                    active={project.canonical === props.currentWorkDirectory}
+                    editing={editingRecentID() === project.canonical}
+                    onOpen={() => props.onOpenRecentProject(project)}
+                    onStartRename={() => setEditingRecentID(project.canonical)}
+                    onCancelRename={() =>
+                      setEditingRecentID((current) => (current === project.canonical ? null : current))
+                    }
+                    onRename={async (name) => {
+                      await props.onRenameRecentProject(project, name)
+                      setEditingRecentID((current) => (current === project.canonical ? null : current))
+                    }}
+                    onUnpin={() => props.onDeleteRecentProject(project)}
+                  />
+                )}
+              </For>
+            </Show>
+          </div>
+        </section>
+      </div>
     </div>
   )
 }

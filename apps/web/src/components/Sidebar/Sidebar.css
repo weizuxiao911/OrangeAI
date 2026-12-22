@@ -4,17 +4,32 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  /* 整个侧栏统一滚动：高度不足时「最近工作」仍可完整查看，不再靠内部小列表挤空间。 */
+  background: transparent;
+}
+
+/* 顶栏与「新建对话」固定：只有下方分组区域滚动。 */
+.sidebar-fixed-top {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.125rem 0.625rem 0;
+}
+
+/* 分组滚动容器：磁吸分组头以它为定位上下文。 */
+.sidebar-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: transparent;
 }
 
 .side-nav {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  padding: 0.125rem 0.625rem 0.5rem;
+  padding: 0 0.625rem 0.5rem;
 }
 
 .side-nav__group {
@@ -28,13 +43,20 @@
   margin-top: 0.625rem;
 }
 
+/* 磁吸分组头：滚动时贴在容器顶部，下一组到达时被顶走（同模型选择器的分组效果）。 */
 .side-nav__label {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   padding: 0.375rem 0.4375rem 0.25rem;
   color: var(--fg-faint);
   font-size: 0.6875rem;
   font-weight: 500;
   letter-spacing: 0.08em;
   user-select: none;
+  background: color-mix(in srgb, var(--tone-surface) 82%, transparent);
+  -webkit-backdrop-filter: blur(0.75rem);
+  backdrop-filter: blur(0.75rem);
 }
 
 .side-nav__item {
@@ -138,7 +160,11 @@ html[data-theme="dark"] .side-nav__new-chat:hover {
   background: transparent;
 }
 
+/* 磁吸分组头：与导航分组标签同一套效果。 */
 .side-section__head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -148,6 +174,9 @@ html[data-theme="dark"] .side-nav__new-chat:hover {
   font-size: 0.6875rem;
   font-weight: 500;
   letter-spacing: 0.08em;
+  background: color-mix(in srgb, var(--tone-surface) 82%, transparent);
+  -webkit-backdrop-filter: blur(0.75rem);
+  backdrop-filter: blur(0.75rem);
 }
 
 .side-section__head > span {

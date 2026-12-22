@@ -5468,7 +5468,6 @@ export const Chatbot = (props: ChatbotProps) => {
               </Show>
             </div>
           </Show>
-          <ThemeToggle />
           <Show
             when={
               activePanel() === "chat" ||
@@ -5505,6 +5504,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 </button>
               </Show>
             </Show>
+            <ThemeToggle />
             <Show when={(activePanel() === "chat" || activePanel() === "task" || isConfigSection(activePanel())) && !workbenchOpen()}>
             <button
               type="button"
