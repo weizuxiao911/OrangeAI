@@ -7,15 +7,15 @@
  *   /{scene}/{sessionID}/work?path=X 对话面板 + 工作区打开 X（目录或文件绝对路径）
  *   /{scene}/{sessionID}/work?nav=1  三栏：左侧栏 + 对话面板 + 工作区
  *
- * scene ∈ session | task | video | coding | game | testing | agents | skills | plugins | mcps
+ * scene ∈ session | task | video | coding | game | creative | testing | agents | skills | plugins | mcps
  * 服务端 SPA fallback 对白名单路径返回 index.html（server.ts setNotFoundHandler），
  * 不触碰 200 个 operation 契约。工作区开合用 replaceState，不污染历史栈。
  */
 
-export type Scene = "session" | "task" | "video" | "coding" | "game" | "testing" | "agents" | "skills" | "plugins" | "mcps"
+export type Scene = "session" | "task" | "video" | "coding" | "game" | "creative" | "testing" | "agents" | "skills" | "plugins" | "mcps"
 export type ConfigSection = "agents" | "skills" | "plugins" | "mcps"
 
-const PATH_RE = /^\/(session|task|video|coding|game|testing|agents|skills|plugins|mcps)(?:\/(ses_[^/]+))?(?:\/work)?\/?$/
+const PATH_RE = /^\/(session|task|video|coding|game|creative|testing|agents|skills|plugins|mcps)(?:\/(ses_[^/]+))?(?:\/work)?\/?$/
 
 /** 从当前 URL 解析出的完整路由状态。 */
 export interface RouteState {
@@ -248,6 +248,26 @@ export const isGameRoute = (): boolean => routeStateFromURL()?.scene === "game"
 /** Navigate to the game-studio page or one game session. */
 export const writeGameURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
   writeSceneRoute("game", sessionID, true, mode)
+}
+
+export interface CreativeLocation {
+  readonly creative: boolean
+  readonly sessionID?: string
+}
+
+/** Parse the creative-studio route from the current pathname. */
+export const creativeLocationFromURL = (): CreativeLocation => {
+  const state = routeStateFromURL()
+  if (state?.scene !== "creative") return { creative: false }
+  return state.sessionID ? { creative: true, sessionID: state.sessionID } : { creative: true }
+}
+
+/** Whether the current URL is the creative-studio route (list or session). */
+export const isCreativeRoute = (): boolean => routeStateFromURL()?.scene === "creative"
+
+/** Navigate to the creative-studio page or one creative session. */
+export const writeCreativeURL = (sessionID: string | undefined, mode: "push" | "replace" = "push"): void => {
+  writeSceneRoute("creative", sessionID, true, mode)
 }
 
 export interface TestingLocation {

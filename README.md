@@ -42,11 +42,12 @@
 | 编程开发 | `全栈开发` | `/coding/{sessionID}` | 工作区 |
 | 视频创作 | `视频创作` | `/video/{sessionID}` | 视频编辑器 |
 | 游戏制作 | `游戏制作` | `/game/{sessionID}` | 工作区 |
-| 开发测试 | `自动化测试` | `/testing/{sessionID}` | 工作区 |
+| 创意制造 | `创意大师` | `/creative/{sessionID}` | 工作区 |
+| 功能测试 | `自动化测试` | `/testing/{sessionID}` | 工作区 |
 | 定时任务 | `任务管理` | `/task/{sessionID}` | 定时任务卡片 |
 | 应用管理 | `应用管理` | `/agents/{sessionID}` | 配置管理面板（`/skills`、`/plugins`、`/mcps` 同构） |
 
-空消息时按场景加载 `public/presets/{session,coding,game,testing,video,task,agents}.mdx`：欢迎语 + 引导卡片，点击卡片把提示词填入输入框，不自动发送。顶栏「历史会话」只在有明确项目或会话目录时出现；未选项目时打开工作区会提示「请选择项目」。
+空消息时按场景加载 `public/presets/{session,coding,game,creative,testing,video,task,agents}.mdx`：欢迎语 + 引导卡片，点击卡片把提示词填入输入框，不自动发送。顶栏「历史会话」只在有明确项目或会话目录时出现；未选项目时打开工作区会提示「请选择项目」。
 
 ## 快速安装
 

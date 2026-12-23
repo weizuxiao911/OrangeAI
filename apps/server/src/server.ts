@@ -206,7 +206,7 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
       /^\/video(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
       /^\/coding(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
       /^\/game(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
-      /^\/testing(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
+      /^\/creative(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
       /^\/testing(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
       /^\/(?:agents|skills|plugins|mcps)(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
     ]

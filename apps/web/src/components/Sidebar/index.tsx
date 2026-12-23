@@ -48,7 +48,7 @@ export interface RecentWorkProject {
   readonly updated: number
 }
 
-export type SidebarScene = "session" | "task" | "video" | "coding" | "game" | "testing" | "app"
+export type SidebarScene = "session" | "task" | "video" | "coding" | "game" | "creative" | "testing" | "app"
 
 interface SidebarProps {
   readonly scene: SidebarScene
@@ -66,7 +66,9 @@ interface SidebarProps {
   readonly onOpenCoding?: () => void
   /** 游戏制作是独立路由页（/game），不走 panel 状态。 */
   readonly onOpenGame?: () => void
-  /** 开发测试是独立路由页（/testing），不走 panel 状态。 */
+  /** 创意制造是独立路由页（/creative），不走 panel 状态。 */
+  readonly onOpenCreative?: () => void
+  /** 功能测试是独立路由页（/testing），不走 panel 状态。 */
   readonly onOpenTesting?: () => void
   readonly onSelectPanel: (panel: Exclude<SidebarPanel, "chat">) => void
   readonly onCreateProject: () => void
@@ -146,6 +148,13 @@ const GameIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M7 7.5h10a4.5 4.5 0 0 1 4.4 5.4l-.7 3.4a2.6 2.6 0 0 1-4.5 1.2l-1.2-1.4h-6l-1.2 1.4a2.6 2.6 0 0 1-4.5-1.2l-.7-3.4A4.5 4.5 0 0 1 7 7.5Z" />
     <path d="M8.5 11v3M7 12.5h3M15.2 11.6h.1M17 13.4h.1" />
+  </svg>
+)
+
+const CreativeIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 3.5a5.5 5.5 0 0 1 3.2 9.97c-.5.36-.8.93-.8 1.53v.5H9.6v-.5c0-.6-.3-1.17-.8-1.53A5.5 5.5 0 0 1 12 3.5Z" />
+    <path d="M10 18h4M10.8 20.5h2.4" />
   </svg>
 )
 
@@ -680,6 +689,17 @@ export const Sidebar = (props: SidebarProps) => {
                 <span>游戏制作</span>
               </button>
             </Show>
+            <Show when={props.onOpenCreative}>
+              <button
+                type="button"
+                class="side-nav__item"
+                classList={{ "is-active": sceneActive("creative") }}
+                onClick={() => props.onOpenCreative?.()}
+              >
+                <CreativeIcon />
+                <span>创意制造</span>
+              </button>
+            </Show>
             <Show when={props.onOpenTesting}>
               <button
                 type="button"
@@ -688,7 +708,7 @@ export const Sidebar = (props: SidebarProps) => {
                 onClick={() => props.onOpenTesting?.()}
               >
                 <TestingIcon />
-                <span>开发测试</span>
+                <span>功能测试</span>
               </button>
             </Show>
           </div>

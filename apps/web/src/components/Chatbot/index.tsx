@@ -61,9 +61,11 @@ import {
   codingLocationFromURL,
   configSectionFromLocation,
   configSessionFromLocation,
+  creativeLocationFromURL,
   gameLocationFromURL,
   isCodingRoute,
   isConfigRoute,
+  isCreativeRoute,
   isGameRoute,
   isTasksRoute,
   isTestingRoute,
@@ -74,6 +76,7 @@ import {
   testingLocationFromURL,
   videoLocationFromURL,
   writeCodingURL,
+  writeCreativeURL,
   writeGameURL,
   writeTestingURL,
   writeVideoURL,
@@ -827,7 +830,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const [workbenchOpen, setWorkbenchOpen] = createSignal(initialWorkbenchOpen)
   const [workbenchFullscreen, setWorkbenchFullscreen] = createSignal(false)
   // 当前业务场景：由入口决定，不由 URL 推断。所有标题、空态、会话 URL 都从这里派生。
-  type Scene = "session" | "task" | "video" | "coding" | "game" | "testing" | "app"
+  type Scene = "session" | "task" | "video" | "coding" | "game" | "creative" | "testing" | "app"
   const sceneFromURL = (): Scene =>
     isVideoRoute()
       ? "video"
@@ -835,8 +838,10 @@ export const Chatbot = (props: ChatbotProps) => {
         ? "coding"
         : isGameRoute()
           ? "game"
-          : isTestingRoute()
-            ? "testing"
+          : isCreativeRoute()
+            ? "creative"
+            : isTestingRoute()
+              ? "testing"
             : isTasksRoute()
               ? "task"
               : isConfigRoute()
@@ -1068,9 +1073,18 @@ export const Chatbot = (props: ChatbotProps) => {
     startFreshChat({ panel: "chat", agent, writeURL: () => writeGameURL(undefined, "replace") })
   }
 
+  const CREATIVE_AGENT: AgentChoice = { id: "创意大师", name: "创意大师", mode: "primary" }
+
+  /** 创意制造：进入场景总览，默认「创意大师」代理，写 /creative。 */
+  const openCreativeCenter = (): void => {
+    setScene("creative")
+    const agent = agents().find((item) => item.id === "创意大师") ?? CREATIVE_AGENT
+    startFreshChat({ panel: "chat", agent, writeURL: () => writeCreativeURL(undefined, "replace") })
+  }
+
   const TESTING_AGENT: AgentChoice = { id: "自动化测试", name: "自动化测试", mode: "primary" }
 
-  /** 开发测试：进入场景总览，默认「自动化测试」代理，写 /testing。 */
+  /** 功能测试：进入场景总览，默认「自动化测试」代理，写 /testing。 */
   const openTestingCenter = (): void => {
     setScene("testing")
     const agent = agents().find((item) => item.id === "自动化测试") ?? TESTING_AGENT
@@ -1320,8 +1334,10 @@ export const Chatbot = (props: ChatbotProps) => {
         ? "coding"
         : scene() === "game"
           ? "game"
-          : scene() === "testing"
-            ? "testing"
+          : scene() === "creative"
+            ? "creative"
+            : scene() === "testing"
+              ? "testing"
             : scene() === "task"
               ? "task"
               : scene() === "app"
@@ -2023,7 +2039,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }),
   )
 
-  const SCENE_KEYS: readonly Scene[] = ["session", "task", "video", "coding", "game", "testing", "app"]
+  const SCENE_KEYS: readonly Scene[] = ["session", "task", "video", "coding", "game", "creative", "testing", "app"]
   /** 会话的场景标记落在 metadata.scene，缺失或非法时回退到普通对话。 */
   const sceneOfSession = (info: SessionInfo): Scene => {
     const raw = (info.metadata as Record<string, unknown> | undefined)?.scene
@@ -2113,6 +2129,7 @@ export const Chatbot = (props: ChatbotProps) => {
     if (scene() === "video") writeVideoURL(sessionID, mode)
     else if (scene() === "coding") writeCodingURL(sessionID, mode)
     else if (scene() === "game") writeGameURL(sessionID, mode)
+    else if (scene() === "creative") writeCreativeURL(sessionID, mode)
     else if (scene() === "testing") writeTestingURL(sessionID, mode)
     else if (scene() === "task") writeTasksURL(sessionID, mode)
     else if (scene() === "app") writeConfigURL(
@@ -2645,6 +2662,17 @@ export const Chatbot = (props: ChatbotProps) => {
         }
         return
       }
+      if (isCreativeRoute()) {
+        setScene("creative")
+        const creativeID = creativeLocationFromURL().sessionID
+        if (creativeID) {
+          const match = sessions().find((info) => info.id === creativeID)
+          if (match && session()?.id !== creativeID) void openSession(match, { writeURL: false })
+        } else {
+          setSelectedAgent(agents().find((item) => item.id === "创意大师") ?? CREATIVE_AGENT)
+        }
+        return
+      }
       if (isTestingRoute()) {
         setScene("testing")
         const testingID = testingLocationFromURL().sessionID
@@ -2714,6 +2742,15 @@ export const Chatbot = (props: ChatbotProps) => {
         if (gameID) {
           const match = sessions().find((info) => info.id === gameID)
           if (match && session()?.id !== gameID) void openSession(match, { writeURL: false })
+        }
+        return
+      }
+      if (isCreativeRoute()) {
+        setScene("creative")
+        const creativeID = creativeLocationFromURL().sessionID
+        if (creativeID) {
+          const match = sessions().find((info) => info.id === creativeID)
+          if (match && session()?.id !== creativeID) void openSession(match, { writeURL: false })
         }
         return
       }
@@ -3718,6 +3755,10 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     if (target === "game") {
       openGameCenter()
+      return
+    }
+    if (target === "creative") {
+      openCreativeCenter()
       return
     }
     if (target === "testing") {
@@ -5155,6 +5196,7 @@ export const Chatbot = (props: ChatbotProps) => {
               onOpenCoding={() => enterSidebar(() => openCodingCenter())}
               onOpenVideo={() => enterSidebar(() => openVideoCenter())}
               onOpenGame={() => enterSidebar(() => openGameCenter())}
+              onOpenCreative={() => enterSidebar(() => openCreativeCenter())}
               onOpenTesting={() => enterSidebar(() => openTestingCenter())}
               onSelectPanel={(panel) => {
                 enterSidebar(() => {})
@@ -5238,8 +5280,10 @@ export const Chatbot = (props: ChatbotProps) => {
                           ? "编程开发"
                           : scene() === "game"
                             ? "游戏制作"
-                            : scene() === "testing"
-                              ? "开发测试"
+                            : scene() === "creative"
+                              ? "创意制造"
+                              : scene() === "testing"
+                                ? "功能测试"
                               : scene() === "task"
                                 ? "定时任务"
                                 : "开始对话")}
