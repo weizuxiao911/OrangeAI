@@ -33,6 +33,8 @@ export type Keyframe = {
   readonly t: number
   readonly opacity?: number
   readonly scale?: number
+  /** 到下一个关键帧之间的插值曲线，默认线性。 */
+  readonly easing?: "linear" | "ease-in" | "ease-out" | "ease-in-out"
 }
 
 /** 入转场：画面叠加层的进入方式。 */
@@ -170,10 +172,13 @@ export const parseEditDoc = (raw: unknown): EditDoc => {
           ? {
               keyframes: item.keyframes
                 .filter((frame): frame is Record<string, unknown> => Boolean(frame) && typeof frame === "object")
-                .map((frame) => ({
+                .map((frame): Keyframe => ({
                   t: Math.max(0, num(frame.t, 0)),
                   ...(typeof frame.opacity === "number" ? { opacity: clamp(num(frame.opacity, 1), 0, 1) } : {}),
                   ...(typeof frame.scale === "number" ? { scale: clamp(num(frame.scale, 1), 0.1, 4) } : {}),
+                  ...(frame.easing === "ease-in" || frame.easing === "ease-out" || frame.easing === "ease-in-out" || frame.easing === "linear"
+                    ? { easing: frame.easing }
+                    : {}),
                 }))
                 .sort((left, right) => left.t - right.t),
             }

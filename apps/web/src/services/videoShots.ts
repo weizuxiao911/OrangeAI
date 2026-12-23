@@ -148,7 +148,15 @@ const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath()
 }
 
-/** 关键帧线性插值：取最近的两个有效关键帧，超出范围取端点。 */
+/** 关键帧缓动：默认线性，可按段选择曲线。 */
+const easeKeyframe = (t: number, easing: Keyframe["easing"]): number => {
+  if (easing === "ease-in") return t * t
+  if (easing === "ease-out") return 1 - (1 - t) * (1 - t)
+  if (easing === "ease-in-out") return t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
+  return t
+}
+
+/** 关键帧插值：取最近的两个有效关键帧，超出范围取端点，段内按缓动曲线。 */
 export const keyframeValue = (
   frames: readonly Keyframe[] | undefined,
   t: number,
@@ -158,7 +166,7 @@ export const keyframeValue = (
   if (!frames || frames.length === 0) return fallback
   const points = frames
     .filter((frame) => frame[prop] !== undefined)
-    .map((frame) => ({ t: frame.t, v: frame[prop] as number }))
+    .map((frame) => ({ t: frame.t, v: frame[prop] as number, easing: frame.easing }))
     .sort((left, right) => left.t - right.t)
   if (points.length === 0) return fallback
   if (t <= points[0]!.t) return points[0]!.v
@@ -166,7 +174,7 @@ export const keyframeValue = (
     const a = points[index - 1]!
     const b = points[index]!
     if (t <= b.t) {
-      const k = (t - a.t) / Math.max(1e-6, b.t - a.t)
+      const k = easeKeyframe((t - a.t) / Math.max(1e-6, b.t - a.t), a.easing)
       return a.v + (b.v - a.v) * k
     }
   }

@@ -884,6 +884,66 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
         playhead() < clip.start + clip.duration,
     )
 
+  /** 素材叠加层的转场/淡入淡出。 */
+  const overlayStyle = (clip: MergedClip): string => {
+    const local = playhead() - clip.start
+    const transition = transitionEffect(clip.transitionIn, local)
+    const fadeIn = clip.fadeIn > 0 ? Math.min(1, Math.max(0, local / clip.fadeIn)) : 1
+    const fadeOut = clip.fadeOut > 0 ? Math.min(1, Math.max(0, (clip.duration - local) / clip.fadeOut)) : 1
+    const opacity = Math.max(0, Math.min(1, transition.opacity * fadeIn * fadeOut))
+    return `opacity:${opacity.toFixed(3)};transform:translate(${transition.dx.toFixed(1)}px, ${transition.dy.toFixed(1)}px)`
+  }
+
+  // 多轨音频预览：插入的音频素材按音量/淡入淡出跟随播放头播放。
+  const audioMix = new Map<string, HTMLAudioElement>()
+  createEffect(() => {
+    const now = playhead()
+    const isPlaying = playing()
+    void editDoc()
+    const active = merged().filter(
+      (clip) =>
+        clip.source === "asset" &&
+        clip.kind === "audio" &&
+        clip.track !== "画面" &&
+        now >= clip.start &&
+        now < clip.start + clip.duration,
+    )
+    const activeIDs = new Set(active.map((clip) => clip.id))
+    for (const [id, element] of [...audioMix]) {
+      if (activeIDs.has(id) && isPlaying) continue
+      element.pause()
+      audioMix.delete(id)
+    }
+    if (!isPlaying) return
+    const directory = project()?.directory
+    if (!directory) return
+    for (const clip of active) {
+      let element = audioMix.get(clip.id)
+      if (!element) {
+        element = new Audio(mediaURL(directory, clip.path ?? ""))
+        audioMix.set(clip.id, element)
+      }
+      const local = now - clip.start
+      const fadeIn = clip.fadeIn > 0 ? Math.min(1, local / clip.fadeIn) : 1
+      const fadeOut = clip.fadeOut > 0 ? Math.min(1, (clip.duration - local) / clip.fadeOut) : 1
+      element.volume = Math.min(1, Math.max(0, clip.gain * Math.min(fadeIn, fadeOut)))
+      const expected = clip.in + local * clip.speed
+      if (Math.abs(element.currentTime - expected) > 0.35) element.currentTime = expected
+      if (element.paused) void element.play().catch(() => undefined)
+    }
+  })
+  onCleanup(() => {
+    for (const element of audioMix.values()) element.pause()
+    audioMix.clear()
+  })
+
+  const checkConsistency = (): void => {
+    const roundTrip = parseEditDoc(serializeEditDoc(editDoc()))
+    const again = mergeClips(baseClips(), roundTrip)
+    const same = JSON.stringify(again) === JSON.stringify(merged())
+    setNote(same ? `一致性检查通过：${again.length} 个片段` : "一致性检查失败：合并结果不一致")
+  }
+
   const [composing, setComposing] = createSignal(false)
 
   /** 用 ffmpeg 把插入素材真正合进成片，输出 dist/02_编辑成片.mp4。 */
@@ -1083,6 +1143,28 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     const rest = current.filter((frame) => Math.abs(frame.t - t) > 0.01)
     const frame: Keyframe = prop === "opacity" ? { t, opacity: value } : { t, scale: value }
     patchMerged(clip, { keyframes: [...rest, frame].sort((left, right) => left.t - right.t) })
+  }
+
+  const easingAtPlayhead = (clip: MergedClip): string => {
+    const t = localTimeOf(clip)
+    return editDoc().clips[clip.id]?.keyframes?.find((frame) => Math.abs(frame.t - t) <= 0.01)?.easing ?? "linear"
+  }
+
+  /** 设置播放头所在关键帧的缓动曲线；没有关键帧时按当前值补一个。 */
+  const setKeyframeEasing = (clip: MergedClip, easing: NonNullable<Keyframe["easing"]>): void => {
+    const t = localTimeOf(clip)
+    const current = editDoc().clips[clip.id]?.keyframes ?? []
+    const existing = current.find((frame) => Math.abs(frame.t - t) <= 0.01)
+    const base: Keyframe = existing ?? {
+      t,
+      opacity: keyframeValue(current, t, "opacity", 1),
+      scale: keyframeValue(current, t, "scale", 1),
+    }
+    const updated: Keyframe = { ...base, easing }
+    const frames: Keyframe[] = [...current.filter((frame) => Math.abs(frame.t - t) > 0.01), updated].sort(
+      (left, right) => left.t - right.t,
+    )
+    patchMerged(clip, { keyframes: frames })
   }
 
   // 镜头预览：按播放头把命中的镜头画在视频上方的 Canvas。
@@ -1652,6 +1734,18 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                                 />
                               </label>
                             </div>
+                            <label class="vinspector__wide">
+                              关键帧缓动
+                              <select
+                                value={easingAtPlayhead(clip())}
+                                onChange={(event) => setKeyframeEasing(clip(), event.currentTarget.value as NonNullable<Keyframe["easing"]>)}
+                              >
+                                <option value="linear">线性</option>
+                                <option value="ease-in">缓入</option>
+                                <option value="ease-out">缓出</option>
+                                <option value="ease-in-out">缓入缓出</option>
+                              </select>
+                            </label>
                             <div class="vinspector__actions">
                               <button
                                 type="button"
@@ -1695,9 +1789,9 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                             <For each={activeVisual()}>
                               {(clip) =>
                                 clip.kind === "image" ? (
-                                  <img src={mediaURL(project()!.directory, clip.path ?? "")} alt="" />
+                                  <img src={mediaURL(project()!.directory, clip.path ?? "")} alt="" style={overlayStyle(clip)} />
                                 ) : (
-                                  <video src={mediaURL(project()!.directory, clip.path ?? "")} muted autoplay={playing()} />
+                                  <video src={mediaURL(project()!.directory, clip.path ?? "")} muted autoplay={playing()} style={overlayStyle(clip)} />
                                 )
                               }
                             </For>
@@ -1745,6 +1839,9 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                           onClick={() => void exportProject()}
                         >
                           {composing() ? "合成中…" : "导出剪辑成片"}
+                        </button>
+                        <button type="button" class="vstudio__ghost vinfo__compose" onClick={checkConsistency}>
+                          一致性检查
                         </button>
 
                       </aside>
