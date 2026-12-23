@@ -31,7 +31,8 @@ import {
   type Keyframe,
   type VideoTrack,
 } from "../../services/videoEdit"
-import { SHOT_LIBRARY, drawShot, drawSubtitle, keyframeValue, shotRecipe, transitionEffect, type ShotRecipe } from "../../services/videoShots"
+import { SHOT_LIBRARY, keyframeValue, shotRecipe, transitionEffect, type ShotRecipe } from "../../services/videoShots"
+import { buildFrameLayers, renderFrameLayers } from "../../services/videoLayers"
 import { FileWorkbench } from "../Workbench/FileWorkbench"
 import "./index.css"
 
@@ -607,10 +608,6 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     merged().filter((clip) => clip.track === track)
   const assetClips = (): readonly MergedClip[] =>
     merged().filter((clip) => clip.source === "asset")
-  const shotClips = (): readonly MergedClip[] => merged().filter((clip) => clip.source === "shot")
-  /** 播放头命中的镜头；同一时刻多层镜头按插入顺序叠加。 */
-  const activeShots = (): readonly MergedClip[] =>
-    shotClips().filter((clip) => playhead() >= clip.start && playhead() < clip.start + clip.duration)
 
   const total = () => {
     const base = project()?.timeline?.total ?? 0
@@ -875,11 +872,12 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
 
   /** 点轨道「+」：当场创建 file input 并等待选择，选完按当前轨道插入。 */
   /** 当前播放头落在哪些「画面」插入片段里（用于预览叠加）。 */
+  // 视频素材仍由 DOM 播放（需要原生播放与声音）；图片素材已并入统一图层。
   const activeVisual = () =>
     assetClips().filter(
       (clip) =>
         clip.track === "画面" &&
-        (clip.kind === "image" || clip.kind === "video") &&
+        clip.kind === "video" &&
         playhead() >= clip.start &&
         playhead() < clip.start + clip.duration,
     )
@@ -945,6 +943,11 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
   }
 
   const [composing, setComposing] = createSignal(false)
+  // 逐帧导出：预览与成片共用同一个渲染函数。
+  const [exportFrom, setExportFrom] = createSignal(0)
+  const [exportTo, setExportTo] = createSignal(10)
+  const [exportFps, setExportFps] = createSignal(12)
+  const [exporting, setExporting] = createSignal(false)
 
   /** 用 ffmpeg 把插入素材真正合进成片，输出 dist/02_编辑成片.mp4。 */
   const composeEdits = async (): Promise<void> => {
@@ -1060,6 +1063,74 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     setNote("没有可执行的渲染脚本；剪辑清单已保存到 剪辑/edit.json")
   }
 
+  const seekVideoFrame = (video: HTMLVideoElement, t: number): Promise<void> =>
+    new Promise((resolveSeek) => {
+      const done = (): void => {
+        video.removeEventListener("seeked", done)
+        resolveSeek()
+      }
+      video.addEventListener("seeked", done)
+      const limit = Number.isFinite(video.duration) ? Math.max(0, video.duration - 0.001) : t
+      video.currentTime = Math.max(0, Math.min(t, limit))
+    })
+
+  /**
+   * 逐帧导出：按图层图渲染每一帧（底片 + 镜头 + 字幕 + 图片），
+   * 写 PNG 序列后用 ffmpeg 编码，预览与成片共用同一个渲染函数。
+   */
+  const exportFrames = async (): Promise<void> => {
+    const current = project()
+    const video = videoEl
+    if (!current || !video || video.videoWidth === 0) {
+      setNote("需要先加载成片才能逐帧导出")
+      return
+    }
+    const from = Math.max(0, exportFrom())
+    const to = Math.max(from + 0.5, exportTo())
+    const fps = Math.min(30, Math.max(6, Math.round(exportFps())))
+    const count = Math.min(1200, Math.ceil((to - from) * fps))
+    const canvas = document.createElement("canvas")
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return
+    const wasPlaying = !video.paused
+    video.pause()
+    setExporting(true)
+    try {
+      for (let index = 0; index < count; index += 1) {
+        const time = from + index / fps
+        setPlayhead(time)
+        await seekVideoFrame(video, time)
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+        renderFrameLayers(ctx, buildFrameLayers(merged(), editDoc(), time), resolveMedia, canvas.width, canvas.height)
+        const blob = await new Promise<Blob | null>((resolveBlob) => canvas.toBlob(resolveBlob, "image/png"))
+        if (!blob) throw new Error("帧编码失败")
+        await writeText(current.directory, `剪辑/frames/f${String(index).padStart(5, "0")}.png`, blob)
+        if (index % 10 === 0) setNote(`逐帧导出 ${index + 1}/${count}`)
+      }
+      const base = current.dist.find((file) => file.name.endsWith(".mp4"))
+      const out = `${current.outputDir}/剪辑导出.mp4`
+      const command = [
+        "ffmpeg -y -v error",
+        `-framerate ${fps} -i 剪辑/frames/f%05d.png`,
+        ...(base ? [`-i "${current.outputDir}/${base.name}"`] : []),
+        "-map 0:v",
+        ...(base ? ["-map 1:a?", "-shortest"] : []),
+        "-c:v libx264 -pix_fmt yuv420p",
+        `"${out}"`,
+      ].join(" ")
+      await api.runShell(props.sessionID, `cd "${current.directory}" && ${command}`)
+      setNote(`已导出 ${out}（${count} 帧 · ${fps}fps）`)
+      void reload()
+    } catch (cause) {
+      setNote(cause instanceof Error ? cause.message : "导出失败")
+    } finally {
+      setExporting(false)
+      if (wasPlaying) void video.play().catch(() => undefined)
+    }
+  }
+
   const pickMedia = (track: TrackName): void => {
     setInsertTrack(track)
     const input = document.createElement("input")
@@ -1167,17 +1238,31 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     patchMerged(clip, { keyframes: frames })
   }
 
-  // 镜头预览：按播放头把命中的镜头画在视频上方的 Canvas。
+  // 统一图层预览：镜头、字幕、图片素材都由同一个渲染函数画在视频上方。
+  const mediaCache = new Map<string, HTMLImageElement>()
+  const resolveMedia = (path: string): HTMLImageElement | undefined => {
+    const directory = project()?.directory
+    if (!directory) return undefined
+    const url = mediaURL(directory, path)
+    let image = mediaCache.get(url)
+    if (!image) {
+      image = new Image()
+      image.onload = () => setMediaNonce((value) => value + 1)
+      image.src = url
+      mediaCache.set(url, image)
+    }
+    return image.complete && image.naturalWidth > 0 ? image : undefined
+  }
+
   createEffect(() => {
-    // 依赖视频视图与元数据就绪：画布晚于首次渲染出现时也能重新绘制。
     if (viewer().kind !== "video") return
     void mediaNonce()
     const canvas = shotCanvas ?? document.querySelector<HTMLCanvasElement>(".vstage__shot")
     const time = playhead()
-    const shots = activeShots()
     const doc = editDoc()
+    const clips = merged()
     if (!canvas) return
-    // 画布对齐视频实际显示区域（含黑边），镜头文字不会跑出画面。
+    // 画布对齐视频实际显示区域（含黑边），图层不会跑出画面。
     const stage = canvas.parentElement
     const video = stage?.querySelector("video")
     if (stage && video) {
@@ -1200,24 +1285,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     if (!ctx) return
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     ctx.clearRect(0, 0, width, height)
-    for (const clip of shots) {
-      if (!clip.shot) continue
-      const entry = doc.clips[clip.id]
-      const local = time - clip.start
-      const transition = transitionEffect(entry?.transitionIn, local)
-      drawShot(ctx, clip.shot, entry?.params, local, clip.duration, width, height, {
-        opacity: keyframeValue(entry?.keyframes, local, "opacity", 1) * transition.opacity,
-        scale: keyframeValue(entry?.keyframes, local, "scale", 1),
-        dx: transition.dx,
-        dy: transition.dy,
-      })
-    }
-    // 字幕层：当前时间命中的字幕片段按覆盖样式绘制在最上层。
-    for (const clip of merged()) {
-      if (clip.track !== "字幕") continue
-      if (time < clip.start || time >= clip.start + clip.duration) continue
-      drawSubtitle(ctx, clip.text ?? "", doc.clips[clip.id]?.style, width, height)
-    }
+    renderFrameLayers(ctx, buildFrameLayers(clips, doc, time), resolveMedia, width, height)
   })
 
   const [shotQuery, setShotQuery] = createSignal("")
@@ -1788,11 +1856,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                           <div class="vstage__overlay" aria-hidden="true">
                             <For each={activeVisual()}>
                               {(clip) =>
-                                clip.kind === "image" ? (
-                                  <img src={mediaURL(project()!.directory, clip.path ?? "")} alt="" style={overlayStyle(clip)} />
-                                ) : (
-                                  <video src={mediaURL(project()!.directory, clip.path ?? "")} muted autoplay={playing()} style={overlayStyle(clip)} />
-                                )
+                                <video src={mediaURL(project()!.directory, clip.path ?? "")} muted autoplay={playing()} style={overlayStyle(clip)} />
                               }
                             </For>
                           </div>
@@ -1842,6 +1906,28 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                         </button>
                         <button type="button" class="vstudio__ghost vinfo__compose" onClick={checkConsistency}>
                           一致性检查
+                        </button>
+                        <div class="vinspector__grid vinfo__export">
+                          <label>
+                            起始秒
+                            <input type="number" min="0" step="1" value={exportFrom()} onChange={(event) => setExportFrom(Math.max(0, Number(event.currentTarget.value) || 0))} />
+                          </label>
+                          <label>
+                            结束秒
+                            <input type="number" min="0" step="1" value={exportTo()} onChange={(event) => setExportTo(Math.max(0, Number(event.currentTarget.value) || 0))} />
+                          </label>
+                          <label>
+                            帧率
+                            <input type="number" min="6" max="30" step="1" value={exportFps()} onChange={(event) => setExportFps(Math.min(30, Math.max(6, Number(event.currentTarget.value) || 12)))} />
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          class="vstudio__primary vinfo__compose"
+                          disabled={exporting()}
+                          onClick={() => void exportFrames()}
+                        >
+                          {exporting() ? "逐帧导出中…" : "逐帧导出"}
                         </button>
 
                       </aside>
