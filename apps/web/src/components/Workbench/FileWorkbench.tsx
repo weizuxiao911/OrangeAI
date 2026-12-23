@@ -2402,6 +2402,11 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     setUploadPop(null)
   }
 
+  // 列表清空后收起状态面板（成功项自动清除时不会留下空面板）。
+  createEffect(() => {
+    if (uploads().length === 0) setUploadPop(null)
+  })
+
   /** 在当前选中的目录新建目录或空文件；名称校验后创建并刷新树。 */
   const submitCreate = async (): Promise<void> => {
     const kind = creating()
