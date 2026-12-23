@@ -857,6 +857,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   // 上传任务：按目标相对路径维护，上传中的行在目录区占位且不可打开。
   const [uploads, setUploads] = createSignal<readonly UploadTask[]>([])
   const [dragOver, setDragOver] = createSignal(false)
+  // 树内拖拽：正在拖的条目与悬停的目标目录（"" 表示根目录）。
+  const [dragPath, setDragPath] = createSignal<string | null>(null)
+  const [dropDir, setDropDir] = createSignal<string | null>(null)
   // 当前操作菜单：记录目标行与弹出坐标（右键取光标、更多按钮取其位置）。
   const [menu, setMenu] = createSignal<MenuState | null>(null)
   const [creating, setCreating] = createSignal<"directory" | "file" | null>(null)
@@ -1638,6 +1641,95 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     }
     setDirExpanded(dir, true)
     await loadDirectory(dir)
+  }
+
+  const TREE_DRAG_TYPE = "application/x-orangeai-tree"
+  /** 是否来自资源管理树自身的拖拽（外部文件拖入仍走上传）。 */
+  const isTreeDrag = (event: DragEvent): boolean =>
+    dragPath() !== null || Array.from(event.dataTransfer?.types ?? []).includes(TREE_DRAG_TYPE)
+  const parentOfRelative = (value: string): string =>
+    value.includes("/") ? value.slice(0, value.lastIndexOf("/")) : ""
+
+  /** 把树内条目移动到目标目录：不覆盖同名项，成功后刷新两处目录并让选中项跟随。 */
+  const moveEntry = async (sourceInput: string, targetInput: string): Promise<void> => {
+    const source = normalizeRelative(sourceInput)
+    const target = normalizeRelative(targetInput)
+    setDragPath(null)
+    setDropDir(null)
+    if (source.length === 0) return
+    const parent = parentOfRelative(source)
+    if (parent === target) return
+    if (source === target || target.startsWith(`${source}/`)) {
+      props.onToast("不能移动到自身或它的子目录")
+      return
+    }
+    const name = baseName(source)
+    const dest = target.length > 0 ? `${target}/${name}` : name
+    const fromAbsolute = absoluteFromRelative(source)
+    const toAbsolute = absoluteFromRelative(dest)
+    if (!fromAbsolute || !toAbsolute) {
+      props.onToast("尚未选择工作目录")
+      return
+    }
+    if (await api.statFile(toAbsolute).catch(() => undefined)) {
+      props.onToast(`目标目录已有「${name}」`)
+      return
+    }
+    try {
+      await api.movePath(fromAbsolute, toAbsolute)
+    } catch (cause) {
+      props.onToast(cause instanceof Error ? cause.message : "移动失败")
+      return
+    }
+    // 被移动目录的缓存与展开状态整体失效，避免残留在旧路径下。
+    const dropPrefix = (map: Map<string, unknown>): void => {
+      for (const key of [...map.keys()]) {
+        if (key === source || key.startsWith(`${source}/`)) map.delete(key)
+      }
+    }
+    setChildrenByDir((current) => {
+      const next = new Map(current)
+      dropPrefix(next)
+      return next
+    })
+    setDirErrors((current) => {
+      const next = new Map(current)
+      dropPrefix(next)
+      return next
+    })
+    setExpandedDirs((current) =>
+      new Set([...current].filter((dir) => dir !== source && !dir.startsWith(`${source}/`))),
+    )
+    if (activeDir() === source || activeDir().startsWith(`${source}/`)) setActiveDir(target)
+    if (target.length > 0) setDirExpanded(target, true)
+    await Promise.all([
+      loadDirectory(parent, { force: true }),
+      loadDirectory(target, { force: true }),
+    ])
+    // 选中项跟随移动后的位置，URL 的 ?path= 同步更新。
+    const remap = (value: string): string =>
+      value === source ? dest : value.startsWith(`${source}/`) ? `${dest}${value.slice(source.length)}` : value
+    const currentFile = selected()
+    let revealAfter: string | undefined
+    if (currentFile && (currentFile.path === source || currentFile.path.startsWith(`${source}/`))) {
+      const nextPath = remap(currentFile.path)
+      setSelected({ path: nextPath, type: currentFile.type })
+      props.onSelectChange?.(nextPath)
+      revealAfter = parentOfRelative(nextPath)
+    } else {
+      const currentDir = selectedDir()
+      if (currentDir && (currentDir === source || currentDir.startsWith(`${source}/`))) {
+        const nextPath = remap(currentDir)
+        setSelectedDir(nextPath)
+        props.onSelectChange?.(nextPath)
+        revealAfter = parentOfRelative(nextPath)
+      }
+    }
+    // 选中项被移到折叠目录里时展开其所在链路，保持可见。
+    if (revealAfter !== undefined) {
+      await ensureDirChain(revealAfter.split("/").filter(Boolean))
+    }
+    props.onToast(`已移动「${name}」`)
   }
 
   let loadedRoot: string | undefined
@@ -2672,19 +2764,36 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
             <div
               class="file-workbench__entries"
               ref={entriesEl}
-              classList={{ "is-drag-over": dragOver() }}
+              classList={{
+                "is-drag-over": dragOver(),
+                "is-drop-root": dragPath() !== null && dropDir() === "",
+              }}
               onDragEnter={(event) => {
                 event.preventDefault()
                 if (Array.from(event.dataTransfer?.types ?? []).includes("Files")) setDragOver(true)
               }}
               onDragOver={(event) => {
                 event.preventDefault()
+                if (isTreeDrag(event)) {
+                  if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+                  setDropDir("")
+                  return
+                }
                 if (event.dataTransfer) event.dataTransfer.dropEffect = "copy"
               }}
               onDragLeave={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOver(false)
+                if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+                setDragOver(false)
+                setDropDir(null)
               }}
-              onDrop={onDropFiles}
+              onDrop={(event) => {
+                if (!isTreeDrag(event)) {
+                  onDropFiles(event)
+                  return
+                }
+                event.preventDefault()
+                void moveEntry(dragPath() ?? event.dataTransfer?.getData(TREE_DRAG_TYPE) ?? "", "")
+              }}
             >
             <Show when={dragOver()}>
               <div class="file-workbench__drop-hint">松开鼠标上传文件到当前选中的目录</div>
@@ -2756,12 +2865,50 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                       const entry = item.entry
                       const isDirectory = entry.type === "directory"
                       const absolute = () => absoluteFromRelative(entry.path) ?? entry.path
+                      // 目录拖入自身；文件拖入它所在的目录。
+                      const dropTarget = (): string =>
+                        isDirectory ? entry.path : parentOfRelative(entry.path)
                       return (
                         <div
                           class="file-workbench__row-shell"
                           data-path={entry.path}
                           style={`--tree-indent:${item.depth * 0.875}rem`}
-                          classList={{ "is-menu-open": menu()?.entry.path === entry.path }}
+                          classList={{
+                            "is-menu-open": menu()?.entry.path === entry.path,
+                            "is-dragging": dragPath() === entry.path,
+                          }}
+                          draggable={true}
+                          onDragStart={(event) => {
+                            if (!event.dataTransfer) return
+                            event.dataTransfer.effectAllowed = "move"
+                            event.dataTransfer.setData(TREE_DRAG_TYPE, entry.path)
+                            event.dataTransfer.setData("text/plain", entry.path)
+                            setDragPath(entry.path)
+                          }}
+                          onDragEnd={() => {
+                            setDragPath(null)
+                            setDropDir(null)
+                          }}
+                          onDragOver={(event) => {
+                            if (!isTreeDrag(event)) return
+                            event.preventDefault()
+                            event.stopPropagation()
+                            if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+                            setDropDir(dropTarget())
+                          }}
+                          onDragLeave={(event) => {
+                            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+                            if (dropDir() === dropTarget()) setDropDir(null)
+                          }}
+                          onDrop={(event) => {
+                            if (!isTreeDrag(event)) return
+                            event.preventDefault()
+                            event.stopPropagation()
+                            void moveEntry(
+                              dragPath() ?? event.dataTransfer?.getData(TREE_DRAG_TYPE) ?? "",
+                              dropTarget(),
+                            )
+                          }}
                           onContextMenu={(event) => {
                             event.preventDefault()
                             event.stopPropagation()
@@ -2774,6 +2921,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             classList={{
                               "is-active": selected()?.path === entry.path || (isDirectory && selectedDir() === entry.path),
                               "is-scope": isDirectory && activeDir() === entry.path,
+                              "is-drop-target": isDirectory && dropDir() === entry.path,
                             }}
                             title={absolute()}
                             onClick={() => void (isDirectory ? toggleDirectory(entry.path) : openFileByPath(entry.path))}
