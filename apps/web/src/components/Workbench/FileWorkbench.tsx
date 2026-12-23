@@ -856,6 +856,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [deleteBusy, setDeleteBusy] = createSignal(false)
   // 上传任务：按目标相对路径维护，上传中的行在目录区占位且不可打开。
   const [uploads, setUploads] = createSignal<readonly UploadTask[]>([])
+  // 上传状态面板：固定定位在胶囊按钮下方，不占资源管理区布局。
+  const [uploadPop, setUploadPop] = createSignal<{ readonly x: number; readonly y: number } | null>(null)
+  let uploadPillEl: HTMLButtonElement | undefined
   const [dragOver, setDragOver] = createSignal(false)
   // 树内拖拽：正在拖的条目与悬停的目标目录（"" 表示根目录）。
   const [dragPath, setDragPath] = createSignal<string | null>(null)
@@ -2297,7 +2300,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       size: file.size,
       phase: "uploading",
     }))
-    setUploads((current) => [...current, ...tasks])
+    // 新一批上传替换上一批已结束的记录，只保留仍在进行的任务。
+    setUploads((current) => [...current.filter((item) => item.phase === "uploading"), ...tasks])
     for (let index = 0; index < files.length; index += 1) {
       const file = files[index]!
       const task = tasks[index]!
@@ -2320,12 +2324,19 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         patch({ phase: "error", error: cause instanceof Error ? cause.message : "上传失败" })
       }
     }
-    props.onToast("上传已结束")
+    const failed = uploads().filter(
+      (item) => item.phase === "error" && tasks.some((task) => task.path === item.path),
+    ).length
+    props.onToast(failed > 0 ? `上传结束：${failed} 个失败` : "上传已结束")
+    if (failed > 0 && uploadPillEl) openUploadPopover(uploadPillEl)
     await ensureDirChain(targetDir.length > 0 ? targetDir.split("/") : [])
     await loadDirectory(targetDir, { force: true })
+    // 成功的条目短暂展示后清除；失败条目保留到用户点「清除」或开始下一批上传。
     window.setTimeout(() => {
-      setUploads((current) => current.filter((item) => !tasks.some((task) => task.path === item.path)))
-    }, 1500)
+      setUploads((current) =>
+        current.filter((item) => item.phase !== "done" || !tasks.some((task) => task.path === item.path)),
+      )
+    }, 4000)
   }
 
   const onPickFiles = (event: Event): void => {
@@ -2342,6 +2353,53 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     const files = Array.from(event.dataTransfer?.files ?? [])
     if (files.length === 0) return
     void uploadFiles(files)
+  }
+
+  const uploadStats = createMemo(() => {
+    const list = uploads()
+    return {
+      total: list.length,
+      uploading: list.filter((task) => task.phase === "uploading").length,
+      done: list.filter((task) => task.phase === "done").length,
+      error: list.filter((task) => task.phase === "error").length,
+    }
+  })
+  const uploadBusy = (): boolean => uploadStats().uploading > 0
+  const uploadLabel = (): string => {
+    const stats = uploadStats()
+    if (stats.uploading > 0) return `${stats.done + stats.error}/${stats.total}`
+    if (stats.error > 0) return `${stats.error} 个失败`
+    return "上传完成"
+  }
+  const uploadTitle = (): string =>
+    uploads()
+      .map((task) =>
+        `${task.name}：${
+          task.phase === "uploading" ? "上传中" : task.phase === "done" ? "已上传" : (task.error ?? "失败")
+        }`,
+      )
+      .join("\n")
+
+  /** 状态面板贴在胶囊下方；下方放不下就翻到上方，并夹在视口内。 */
+  const openUploadPopover = (anchor: HTMLElement): void => {
+    const rect = anchor.getBoundingClientRect()
+    const width = 272
+    const height = Math.min(220, 48 + Math.max(uploads().length, 1) * 30)
+    const x = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
+    const below = rect.bottom + 8 + height <= window.innerHeight
+    const y = below ? rect.bottom + 8 : Math.max(8, rect.top - height - 8)
+    setUploadPop({ x, y })
+  }
+  const toggleUploads = (event: MouseEvent): void => {
+    if (uploadPop()) {
+      setUploadPop(null)
+      return
+    }
+    openUploadPopover(event.currentTarget as HTMLElement)
+  }
+  const dismissUploads = (): void => {
+    setUploads((current) => current.filter((task) => task.phase === "uploading"))
+    setUploadPop(null)
   }
 
   /** 在当前选中的目录新建目录或空文件；名称校验后创建并刷新树。 */
@@ -2702,6 +2760,25 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                     {activeDir()}
                   </span>
                 </Show>
+                <Show when={uploads().length > 0}>
+                  <button
+                    type="button"
+                    ref={(el) => (uploadPillEl = el)}
+                    class="file-workbench__upload-pill"
+                    classList={{
+                      "is-busy": uploadBusy(),
+                      "is-error": !uploadBusy() && uploadStats().error > 0,
+                      "is-done": !uploadBusy() && uploadStats().error === 0,
+                    }}
+                    title={uploadTitle()}
+                    aria-label={`上传状态：${uploadLabel()}`}
+                    aria-expanded={uploadPop() !== null}
+                    onClick={toggleUploads}
+                  >
+                    <span class="file-workbench__upload-dot" aria-hidden="true" />
+                    <span>{uploadLabel()}</span>
+                  </button>
+                </Show>
               </div>
               <div class="file-workbench__new-actions">
                 <button
@@ -2795,37 +2872,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                 void moveEntry(dragPath() ?? event.dataTransfer?.getData(TREE_DRAG_TYPE) ?? "", "")
               }}
             >
-            <Show when={dragOver()}>
-              <div class="file-workbench__drop-hint">松开鼠标上传文件到当前选中的目录</div>
-            </Show>
-            <Show when={uploads().length > 0}>
-              <For each={uploads()}>
-                {(task) => (
-                  <div class="file-workbench__row file-workbench__row--upload" title={task.path}>
-                    <span class="file-workbench__row-icon" data-type="file" data-kind="file">
-                      <FileTypeIcon kind="file" />
-                    </span>
-                    <span class="file-workbench__row-label">
-                      <span class="file-workbench__row-label-text">{task.name}</span>
-                    </span>
-                    <span
-                      class="file-workbench__upload-state"
-                      classList={{
-                        "is-done": task.phase === "done",
-                        "is-error": task.phase === "error",
-                      }}
-                      title={task.error}
-                    >
-                      {task.phase === "uploading"
-                        ? "上传中…"
-                        : task.phase === "done"
-                          ? "已上传"
-                          : task.error ?? "失败"}
-                    </span>
-                  </div>
-                )}
-              </For>
-            </Show>
             <Show when={!loading()} fallback={<div class="file-workbench__state">正在读取目录…</div>}>
               <Show when={!error()} fallback={<div class="file-workbench__state file-workbench__state--error">{error()}</div>}>
                 <Show
@@ -3049,6 +3095,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
               </Show>
             </Show>
             </div>
+            <Show when={dragOver()}>
+              <div class="file-workbench__drop-hint">松开鼠标上传文件到当前选中的目录</div>
+            </Show>
           </aside>
 
           <div
@@ -3383,6 +3432,41 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
             </Show>
           </section>
         </div>
+      </Show>
+
+      <Show when={uploadPop()}>
+        {(pop) => (
+          <Portal>
+            <div class="file-workbench__upload-backdrop" onPointerDown={() => setUploadPop(null)} />
+            <div
+              class="file-workbench__uploads"
+              role="dialog"
+              aria-label="上传状态"
+              style={`left:${pop().x}px;top:${pop().y}px`}
+            >
+              <header class="file-workbench__uploads-head">
+                <span>上传状态</span>
+                <Show when={!uploadBusy()}>
+                  <button type="button" onClick={dismissUploads}>清除</button>
+                </Show>
+              </header>
+              <For each={uploads()}>
+                {(task) => (
+                  <div
+                    class="file-workbench__upload-item"
+                    classList={{ "is-error": task.phase === "error", "is-done": task.phase === "done" }}
+                    title={task.path}
+                  >
+                    <span class="file-workbench__upload-name">{task.name}</span>
+                    <span class="file-workbench__upload-state">
+                      {task.phase === "uploading" ? "上传中…" : task.phase === "done" ? "已上传" : task.error ?? "失败"}
+                    </span>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Portal>
+        )}
       </Show>
 
       <Show when={menu()}>
