@@ -732,12 +732,21 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     readonly retryDir?: string | undefined
   }
   type TreeItem = TreeEntryItem | TreeStateItem
+  // 稳定条目引用：展开、加载、选中只改变个别条目的状态时复用同一个对象，
+  // For 按引用对账就能保留已有 DOM，列表不会整段重建、滚动位置也不会跳回顶部。
+  let treeItemCache = new Map<string, TreeItem>()
   const treeItems = createMemo<readonly TreeItem[]>(() => {
     const children = childrenByDir()
     const opened = expandedDirs()
     const loadingSet = loadingDirs()
     const errors = dirErrors()
     const items: TreeItem[] = []
+    const nextCache = new Map<string, TreeItem>()
+    const reuse = (key: string, create: () => TreeItem): TreeItem => {
+      const cached = treeItemCache.get(key) ?? create()
+      nextCache.set(key, cached)
+      return cached
+    }
     const walk = (dir: string, depth: number): void => {
       const list = children.get(dir)
       if (!list) return
@@ -745,31 +754,61 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         const isDirectory = entry.type === "directory"
         const isOpen = isDirectory && opened.has(entry.path)
         const loadingDir = loadingSet.has(entry.path)
-        items.push({ kind: "entry", entry, depth, expanded: isOpen, loading: loadingDir })
+        items.push(
+          reuse(`entry:${entry.path}:${entry.type}:${depth}:${isOpen}:${loadingDir}`, () => ({
+            kind: "entry",
+            entry,
+            depth,
+            expanded: isOpen,
+            loading: loadingDir,
+          })),
+        )
         if (!isDirectory || !isOpen) continue
         const failure = errors.get(entry.path)
         const loaded = children.has(entry.path)
         if (failure) {
-          items.push({
-            kind: "state",
-            depth: depth + 1,
-            text: `读取目录失败：${failure}`,
-            isError: true,
-            parent: entry.path,
-            retryDir: entry.path,
-          })
+          const text = `读取目录失败：${failure}`
+          items.push(
+            reuse(`state:${entry.path}:${depth + 1}:${text}`, () => ({
+              kind: "state",
+              depth: depth + 1,
+              text,
+              isError: true,
+              parent: entry.path,
+              retryDir: entry.path,
+            })),
+          )
         } else if (loadingDir && !loaded) {
-          items.push({ kind: "state", depth: depth + 1, text: "正在读取目录…", isError: false, parent: entry.path })
+          const text = "正在读取目录…"
+          items.push(
+            reuse(`state:${entry.path}:${depth + 1}:${text}`, () => ({
+              kind: "state",
+              depth: depth + 1,
+              text,
+              isError: false,
+              parent: entry.path,
+            })),
+          )
         }
         if (loaded) {
           walk(entry.path, depth + 1)
           if (!failure && !loadingDir && (children.get(entry.path)?.length ?? 0) === 0) {
-            items.push({ kind: "state", depth: depth + 1, text: "空目录", isError: false, parent: entry.path })
+            const text = "空目录"
+            items.push(
+              reuse(`state:${entry.path}:${depth + 1}:${text}`, () => ({
+                kind: "state",
+                depth: depth + 1,
+                text,
+                isError: false,
+                parent: entry.path,
+              })),
+            )
           }
         }
       }
     }
     walk("", 0)
+    treeItemCache = nextCache
     return items
   })
   const filteredTreeItems = createMemo<readonly TreeItem[]>(() => {
