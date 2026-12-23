@@ -9,7 +9,7 @@
  * 数据源全部是管线真实产物（.video/script.json、build/timeline.json、state.json、vo、frames、dist），
  * 用户插入的素材与轨道位置存在 .video/edit-tracks.json，并追加到 .video/edits.jsonl 供 AI 感知。
  */
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { api } from "../../services/api"
 import { readVideoManifest, type VideoManifest } from "../../services/videoManifest"
 import {
@@ -30,6 +30,7 @@ import {
   type MergedClip,
   type VideoTrack,
 } from "../../services/videoEdit"
+import { SHOT_LIBRARY, drawShot, shotRecipe, type ShotRecipe } from "../../services/videoShots"
 import { FileWorkbench } from "../Workbench/FileWorkbench"
 import "./index.css"
 
@@ -391,7 +392,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
   const [project, setProject] = createSignal<Project | null>(null)
   const [loading, setLoading] = createSignal(true)
   const [note, setNote] = createSignal<string | null>(null)
-  const [sideTab, setSideTab] = createSignal<"scenes" | "assets" | "deliver">("scenes")
+  const [sideTab, setSideTab] = createSignal<"scenes" | "shots" | "assets" | "deliver">("scenes")
   const [viewer, setViewer] = createSignal<ViewerState>({ kind: "none" })
   // 非视频产物交给「素材」里的工作区编辑器打开（复用它，而不是自造预览）
   const [assetsRequest, setAssetsRequest] = createSignal<{ path: string; nonce: number } | undefined>(undefined)
@@ -409,6 +410,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
   const [editDoc, setEditDoc] = createSignal<EditDoc>(emptyEditDoc())
   const [insertTrack, setInsertTrack] = createSignal<TrackName | null>(null)
   let videoEl: HTMLVideoElement | undefined
+  let shotCanvas: HTMLCanvasElement | undefined
   let observer: ResizeObserver | undefined
 
   /** 读取覆盖层；旧工程的 .video/edit-tracks.json 只迁移一次。 */
@@ -541,7 +543,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     })
   })
 
-  const openTab = (tab: "scenes" | "assets" | "deliver"): void => {
+  const openTab = (tab: "scenes" | "shots" | "assets" | "deliver"): void => {
     setSideTab(tab)
   }
 
@@ -587,6 +589,10 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     merged().filter((clip) => clip.track === track)
   const assetClips = (): readonly MergedClip[] =>
     merged().filter((clip) => clip.source === "asset")
+  const shotClips = (): readonly MergedClip[] => merged().filter((clip) => clip.source === "shot")
+  /** 播放头命中的镜头；同一时刻多层镜头按插入顺序叠加。 */
+  const activeShots = (): readonly MergedClip[] =>
+    shotClips().filter((clip) => playhead() >= clip.start && playhead() < clip.start + clip.duration)
 
   const total = () => {
     const base = project()?.timeline?.total ?? 0
@@ -974,6 +980,63 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     }
   }
 
+  /** 从镜头库插入一个声明式镜头到「画面」轨。 */
+  const insertShot = async (recipe: ShotRecipe): Promise<void> => {
+    const id = `shot-${Date.now()}`
+    const clip: EditClip = {
+      id,
+      source: "shot",
+      name: recipe.name,
+      track: "画面",
+      start: playhead(),
+      in: 0,
+      out: recipe.duration,
+      speed: 1,
+      shot: recipe.id,
+      params: { ...recipe.defaults },
+    }
+    await commitDoc(
+      { ...editDoc(), clips: { ...editDoc().clips, [id]: clip } },
+      { ts: new Date().toISOString(), actor: "user", target: id, action: "insert", field: "edit.json:shots", before: "", after: recipe.id },
+    )
+    setSelected({ kind: "clip", clipID: id })
+    setNote(`已插入镜头「${recipe.name}」`)
+  }
+
+  // 镜头预览：按播放头把命中的镜头画在视频上方的 Canvas。
+  createEffect(() => {
+    const canvas = shotCanvas
+    const time = playhead()
+    const shots = activeShots()
+    const doc = editDoc()
+    if (!canvas) return
+    // 画布对齐视频实际显示区域（含黑边），镜头文字不会跑出画面。
+    const stage = canvas.parentElement
+    const video = stage?.querySelector("video")
+    if (stage && video) {
+      const stageRect = stage.getBoundingClientRect()
+      const videoRect = video.getBoundingClientRect()
+      canvas.style.left = `${videoRect.left - stageRect.left}px`
+      canvas.style.top = `${videoRect.top - stageRect.top}px`
+      canvas.style.width = `${videoRect.width}px`
+      canvas.style.height = `${videoRect.height}px`
+    }
+    const width = canvas.clientWidth
+    const height = canvas.clientHeight
+    if (width <= 0 || height <= 0) return
+    const ratio = window.devicePixelRatio || 1
+    canvas.width = Math.round(width * ratio)
+    canvas.height = Math.round(height * ratio)
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+    ctx.clearRect(0, 0, width, height)
+    for (const clip of shots) {
+      if (!clip.shot) continue
+      drawShot(ctx, clip.shot, doc.clips[clip.id]?.params, time - clip.start, clip.duration, width, height)
+    }
+  })
+
   const probeDuration = (src: string, kind: "video" | "audio" | "image"): Promise<number> =>
     new Promise((resolve) => {
       if (kind === "image") return resolve(3)
@@ -1114,6 +1177,9 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
           <button type="button" role="tab" classList={{ "is-active": sideTab() === "scenes" }} onClick={() => openTab("scenes")}>
             分镜
           </button>
+          <button type="button" role="tab" classList={{ "is-active": sideTab() === "shots" }} onClick={() => openTab("shots")}>
+            镜头
+          </button>
           <button type="button" role="tab" classList={{ "is-active": sideTab() === "assets" }} onClick={() => openTab("assets")}>
             素材
           </button>
@@ -1164,6 +1230,25 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                               <span class="vrow__meta">
                                 <b>{scene.chip ?? scene.id}</b>
                                 <em>{linesOf(scene)[0]?.text ?? ""}</em>
+                              </span>
+                            </button>
+                          )}
+                        </For>
+                      </Show>
+
+                      <Show when={sideTab() === "shots"}>
+                        <For each={SHOT_LIBRARY}>
+                          {(recipe) => (
+                            <button
+                              type="button"
+                              class="vrow vrow--shot"
+                              title={recipe.description}
+                              onClick={() => void insertShot(recipe)}
+                            >
+                              <span class="vrow__time">{recipe.category}</span>
+                              <span class="vrow__meta">
+                                <b>{recipe.name}</b>
+                                <em>{recipe.description}</em>
                               </span>
                             </button>
                           )}
@@ -1307,6 +1392,40 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                               />
                             </label>
                           </Show>
+                          <Show when={clip().source === "shot" ? shotRecipe(clip().shot ?? "") : undefined}>
+                            {(recipe) => (
+                              <div class="vinspector__grid">
+                                <For each={recipe().fields}>
+                                  {(field) => {
+                                    const params = (): Record<string, string> =>
+                                      editDoc().clips[clip().id]?.params ?? { ...recipe().defaults }
+                                    const setParam = (value: string): void =>
+                                      patchMerged(clip(), { params: { ...params(), [field.key]: value } })
+                                    return (
+                                      <label>
+                                        {field.label}
+                                        <Show when={field.type === "select"} fallback={
+                                          <input
+                                            type={field.type === "color" ? "color" : field.type === "number" ? "number" : "text"}
+                                            {...(field.min !== undefined ? { min: field.min } : {})}
+                                            {...(field.max !== undefined ? { max: field.max } : {})}
+                                            {...(field.step !== undefined ? { step: field.step } : {})}
+                                            placeholder={field.placeholder ?? ""}
+                                            value={params()[field.key] ?? ""}
+                                            onChange={(event) => setParam(event.currentTarget.value)}
+                                          />
+                                        }>
+                                          <select value={params()[field.key] ?? ""} onChange={(event) => setParam(event.currentTarget.value)}>
+                                            <For each={field.options ?? []}>{(option) => <option>{option}</option>}</For>
+                                          </select>
+                                        </Show>
+                                      </label>
+                                    )
+                                  }}
+                                </For>
+                              </div>
+                            )}
+                          </Show>
                           <div class="vinspector__actions">
                             <button type="button" class="vstudio__primary" onClick={splitSelected}>在播放头拆分</button>
                             <button type="button" class="vstudio__ghost" onClick={() => resetClip(clip())}>恢复原样</button>
@@ -1332,6 +1451,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                           onPlay={() => setPlaying(true)}
                           onPause={() => setPlaying(false)}
                         />
+                        <canvas class="vstage__shot" ref={shotCanvas} aria-hidden="true" />
 
                         <Show when={activeVisual().length > 0}>
                           <div class="vstage__overlay" aria-hidden="true">
@@ -1600,7 +1720,10 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
       window.addEventListener("pointerup", up)
     }
 
-    const label = (): string => (clip.text ?? clip.name).trim() || clip.name
+    const label = (): string => {
+      const name = clip.name === "素材" && clip.shot ? (shotRecipe(clip.shot)?.name ?? clip.name) : clip.name
+      return (clip.text ?? name).trim() || name
+    }
     return (
       <div
         class="vclip vclip--inserted"

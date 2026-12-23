@@ -34,7 +34,7 @@ export type EditClip = {
   readonly id: string
   /** 归属的基座片段 id（asset 片段没有）。 */
   readonly base?: string
-  readonly source: "timeline" | "asset"
+  readonly source: "timeline" | "asset" | "shot"
   readonly track: VideoTrack
   /** 时间轴绝对起点（秒）。 */
   readonly start?: number
@@ -53,6 +53,9 @@ export type EditClip = {
   readonly path?: string
   readonly name?: string
   readonly kind?: "video" | "audio" | "image"
+  /** source=shot 时：镜头配方 id 与参数。 */
+  readonly shot?: string
+  readonly params?: Readonly<Record<string, string>>
 }
 
 export type TrackState = {
@@ -73,7 +76,7 @@ export type EditDoc = {
 export type MergedClip = {
   readonly id: string
   readonly baseID: string
-  readonly source: "timeline" | "asset"
+  readonly source: "timeline" | "asset" | "shot"
   readonly track: VideoTrack
   readonly name: string
   readonly start: number
@@ -87,6 +90,8 @@ export type MergedClip = {
   readonly fadeOut: number
   readonly path?: string
   readonly kind?: "video" | "audio" | "image"
+  readonly shot?: string
+  readonly params?: Readonly<Record<string, string>>
 }
 
 const MIN_DURATION = 0.2
@@ -116,7 +121,7 @@ export const parseEditDoc = (raw: unknown): EditDoc => {
       if (!entry || typeof entry !== "object") continue
       const item = entry as Record<string, unknown>
       const track = VIDEO_TRACKS.find((name) => name === item.track)
-      const source = item.source === "asset" ? "asset" : "timeline"
+      const source = item.source === "asset" ? "asset" : item.source === "shot" ? "shot" : "timeline"
       if (!track) continue
       clips[id] = {
         id,
@@ -134,6 +139,15 @@ export const parseEditDoc = (raw: unknown): EditDoc => {
         ...(typeof item.path === "string" ? { path: item.path } : {}),
         ...(typeof item.name === "string" ? { name: item.name } : {}),
         ...(item.kind === "video" || item.kind === "audio" || item.kind === "image" ? { kind: item.kind } : {}),
+        ...(typeof item.shot === "string" ? { shot: item.shot } : {}),
+        ...(item.params && typeof item.params === "object"
+          ? {
+              params: Object.fromEntries(
+                Object.entries(item.params as Record<string, unknown>)
+                  .filter((pair): pair is [string, string] => typeof pair[1] === "string"),
+              ),
+            }
+          : {}),
       }
     }
   }
@@ -275,9 +289,9 @@ export const mergeClips = (bases: readonly BaseClip[], doc: EditDoc): readonly M
       })
     }
   }
-  // asset 片段：只存在于覆盖层。
+  // asset / shot 片段：只存在于覆盖层。
   for (const clip of Object.values(doc.clips)) {
-    if (clip.source !== "asset" || doc.removed.includes(clip.id)) continue
+    if ((clip.source !== "asset" && clip.source !== "shot") || doc.removed.includes(clip.id)) continue
     if (!baseIDs.has(clip.id)) {
       const inPoint = Math.max(0, num(clip.in, 0))
       const outPoint = Math.max(inPoint + MIN_DURATION, num(clip.out, MIN_DURATION))
@@ -285,7 +299,7 @@ export const mergeClips = (bases: readonly BaseClip[], doc: EditDoc): readonly M
       merged.push({
         id: clip.id,
         baseID: clip.id,
-        source: "asset",
+        source: clip.source,
         track: clip.track,
         name: clip.name ?? clip.path?.split("/").pop() ?? "素材",
         start: Math.max(0, num(clip.start, 0)),
@@ -298,6 +312,8 @@ export const mergeClips = (bases: readonly BaseClip[], doc: EditDoc): readonly M
         fadeOut: Math.max(0, num(clip.fadeOut, 0)),
         ...(clip.path !== undefined ? { path: clip.path } : {}),
         ...(clip.kind !== undefined ? { kind: clip.kind } : {}),
+        ...(clip.shot !== undefined ? { shot: clip.shot } : {}),
+        ...(clip.params !== undefined ? { params: clip.params } : {}),
       })
     }
   }
@@ -305,7 +321,7 @@ export const mergeClips = (bases: readonly BaseClip[], doc: EditDoc): readonly M
 }
 
 /** 写入一条覆盖（浅合并字段）。 */
-export const upsertClip = (doc: EditDoc, id: string, patch: Partial<EditClip> & { track: VideoTrack; source: "timeline" | "asset" }): EditDoc => {
+export const upsertClip = (doc: EditDoc, id: string, patch: Partial<EditClip> & { track: VideoTrack; source: "timeline" | "asset" | "shot" }): EditDoc => {
   const current = doc.clips[id]
   const next: EditClip = { ...current, ...patch, id }
   if (current === undefined && next.start === undefined) {

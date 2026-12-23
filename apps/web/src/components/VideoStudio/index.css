@@ -420,6 +420,13 @@
 .vviewer__stage audio {
   width: min(32.5rem, 90%);
 }
+/* 声明式镜头叠加层：位置与尺寸由脚本对齐到视频显示区域 */
+.vstage__shot {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 0.5rem;
+}
+
 /* 插入的画面素材实时叠加在预览上 */
 .vstage__overlay {
   position: absolute;
