@@ -5,6 +5,8 @@
  * 与默认值，UI 按 schema 生成参数表单，预览与导出共用同一个 drawShot。
  */
 
+import type { Keyframe, TextStyle, Transition } from "./videoEdit"
+
 export type ShotFieldType = "text" | "color" | "number" | "select"
 
 export type ShotField = {
@@ -146,6 +148,72 @@ const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath()
 }
 
+/** 关键帧线性插值：取最近的两个有效关键帧，超出范围取端点。 */
+export const keyframeValue = (
+  frames: readonly Keyframe[] | undefined,
+  t: number,
+  prop: "opacity" | "scale",
+  fallback: number,
+): number => {
+  if (!frames || frames.length === 0) return fallback
+  const points = frames
+    .filter((frame) => frame[prop] !== undefined)
+    .map((frame) => ({ t: frame.t, v: frame[prop] as number }))
+    .sort((left, right) => left.t - right.t)
+  if (points.length === 0) return fallback
+  if (t <= points[0]!.t) return points[0]!.v
+  for (let index = 1; index < points.length; index += 1) {
+    const a = points[index - 1]!
+    const b = points[index]!
+    if (t <= b.t) {
+      const k = (t - a.t) / Math.max(1e-6, b.t - a.t)
+      return a.v + (b.v - a.v) * k
+    }
+  }
+  return points[points.length - 1]!.v
+}
+
+/** 入转场在片段内时间上的位移与透明度。 */
+export const transitionEffect = (
+  transition: Transition | undefined,
+  localTime: number,
+): { opacity: number; dx: number; dy: number } => {
+  if (!transition || transition.duration <= 0) return { opacity: 1, dx: 0, dy: 0 }
+  const k = easeOut(clamp(localTime / transition.duration, 0, 1))
+  if (transition.kind === "slide-up") return { opacity: k, dx: 0, dy: (1 - k) * 48 }
+  if (transition.kind === "slide-left") return { opacity: k, dx: (1 - k) * 72, dy: 0 }
+  return { opacity: k, dx: 0, dy: 0 }
+}
+
+/** 字幕层：底部居中，带描边，最多两行。 */
+export const drawSubtitle = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  style: TextStyle | undefined,
+  width: number,
+  height: number,
+): void => {
+  if (text.trim().length === 0) return
+  const size = clamp(style?.fontSize ?? height * 0.045, 8, 200)
+  ctx.save()
+  ctx.font = `600 ${size}px "PingFang SC", system-ui, sans-serif`
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  const lines = wrapText(ctx, text.trim(), width * 0.86, 2)
+  const lineHeight = size * 1.4
+  const baseY = height - height * 0.1 - (lines.length - 1) * lineHeight
+  ctx.lineWidth = Math.max(2, size * 0.12)
+  ctx.lineJoin = "round"
+  ctx.strokeStyle = style?.stroke ?? "rgba(0, 0, 0, 0.55)"
+  ctx.fillStyle = style?.color ?? "#ffffff"
+  lines.forEach((line, index) => {
+    const y = baseY + index * lineHeight
+    ctx.strokeText(line, width / 2, y)
+    ctx.fillText(line, width / 2, y)
+  })
+  ctx.restore()
+}
+
 /**
  * 绘制一个镜头。调用方负责每帧清空画布；localTime 是片段内时间。
  * 返回是否真的画了东西（未知配方返回 false）。
@@ -158,6 +226,7 @@ export const drawShot = (
   duration: number,
   width: number,
   height: number,
+  options?: { readonly opacity?: number; readonly scale?: number; readonly dx?: number; readonly dy?: number },
 ): boolean => {
   const recipe = shotRecipe(recipeID)
   if (!recipe || width <= 0 || height <= 0 || duration <= 0) return false
@@ -173,7 +242,15 @@ export const drawShot = (
   const shift = (1 - appear) * height * 0.04
 
   ctx.save()
-  ctx.globalAlpha = alpha
+  const scale = options?.scale ?? 1
+  const dx = options?.dx ?? 0
+  const dy = options?.dy ?? 0
+  if (scale !== 1 || dx !== 0 || dy !== 0) {
+    ctx.translate(width / 2 + dx, height / 2 + dy)
+    ctx.scale(scale, scale)
+    ctx.translate(-width / 2, -height / 2)
+  }
+  ctx.globalAlpha = alpha * (options?.opacity ?? 1)
   ctx.textBaseline = "middle"
   ctx.shadowColor = "rgba(0, 0, 0, 0.45)"
   ctx.shadowBlur = height * 0.012

@@ -28,9 +28,10 @@ import {
   type EditClip,
   type EditDoc,
   type MergedClip,
+  type Keyframe,
   type VideoTrack,
 } from "../../services/videoEdit"
-import { SHOT_LIBRARY, drawShot, shotRecipe, type ShotRecipe } from "../../services/videoShots"
+import { SHOT_LIBRARY, drawShot, drawSubtitle, keyframeValue, shotRecipe, transitionEffect, type ShotRecipe } from "../../services/videoShots"
 import { FileWorkbench } from "../Workbench/FileWorkbench"
 import "./index.css"
 
@@ -71,6 +72,11 @@ type FileEntry = { name: string; size: number }
 
 type Project = {
   directory: string
+  /** 工程目录（manifest 定义，旧工程回退 .video）。 */
+  outputDir: string
+  scriptsDir: string
+  tasksDir: string
+  assetsDir: string
   script: Script | null
   timeline: Timeline | null
   state: ProjectState | null
@@ -208,6 +214,10 @@ const loadProject = async (directory: string): Promise<Project> => {
   const voice = voList.length > 0 ? voList : await listDir(directory, voiceDir)
   return {
     directory,
+    outputDir: rel(manifest.isVideo ? manifest.paths.output : "dist"),
+    scriptsDir: rel(manifest.isVideo ? manifest.paths.scripts : ""),
+    tasksDir: rel(manifest.isVideo ? manifest.paths.tasks : ""),
+    assetsDir: rel(manifest.isVideo ? manifest.paths.assets : "assets"),
     script: parseJSON<Script>(scriptRaw),
     timeline: parseJSON<Timeline>(timelineRaw),
     state: parseJSON<ProjectState>(stateRaw),
@@ -411,6 +421,8 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
   const [insertTrack, setInsertTrack] = createSignal<TrackName | null>(null)
   let videoEl: HTMLVideoElement | undefined
   let shotCanvas: HTMLCanvasElement | undefined
+  // 视频元数据/尺寸变化时触发重绘。
+  const [mediaNonce, setMediaNonce] = createSignal(0)
   let observer: ResizeObserver | undefined
 
   /** 读取覆盖层；旧工程的 .video/edit-tracks.json 只迁移一次。 */
@@ -445,7 +457,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
       await loadEditDoc(directory)
       const video = next.dist.find((file) => file.name.endsWith(".mp4"))
       if (video && viewer().kind === "none") {
-        setViewer({ kind: "video", path: `.video/dist/${video.name}`, name: video.name })
+        setViewer({ kind: "video", path: `${next.outputDir}/${video.name}`, name: video.name })
       }
     } catch (cause) {
       setNote(String(cause))
@@ -457,7 +469,13 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
   let signature = ""
   let timer: number | undefined
   const fingerprint = async (directory: string): Promise<string> => {
-    const files = [".video/script.json", ".video/build/timeline.json", ".video/state.json", EDIT_FILE]
+    const current = project()
+    const files = [
+      `${current?.scriptsDir ?? ".video"}/script.json`,
+      `${current?.scriptsDir ?? ".video"}/build/timeline.json`,
+      `${current?.tasksDir ?? ".video"}/state.json`,
+      EDIT_FILE,
+    ]
     const parts = await Promise.all(
       files.map(async (file) => {
         try {
@@ -754,7 +772,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
       ),
     }
     try {
-      await writeText(current.directory, ".video/script.json", `${JSON.stringify(next, null, 2)}\n`)
+      await writeText(current.directory, `${current.scriptsDir}/script.json`, `${JSON.stringify(next, null, 2)}\n`)
       await appendEditLog(current.directory, {
         ts: new Date().toISOString(),
         actor: "user",
@@ -885,13 +903,14 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     }
     const width = current.timeline?.canvas?.width ?? current.timeline?.width ?? 1080
     const height = current.timeline?.canvas?.height ?? current.timeline?.height ?? 1920
-    const inputs: string[] = [`-i "${current.directory}/.video/dist/${base.name}"`]
+    const inputs: string[] = [`-i "${current.directory}/${current.outputDir}/${base.name}"`]
     const filters: string[] = []
     let index = 1
     let videoLabel = "0:v"
     visual.forEach((clip, i) => {
-      if (clip.kind === "image") inputs.push(`-loop 1 -t ${clip.duration} -i "${current.directory}/${clip.path ?? ""}"`)
-      else inputs.push(`-i "${current.directory}/${clip.path ?? ""}"`)
+      const source = `"${current.directory}/${clip.path ?? ""}"`
+      if (clip.kind === "image") inputs.push(`-loop 1 -t ${clip.duration} -i ${source}`)
+      else inputs.push(`-ss ${clip.in.toFixed(3)} -t ${clip.duration.toFixed(3)} -i ${source}`)
       filters.push(
         `[${index}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1[ov${i}]`,
       )
@@ -903,14 +922,22 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     })
     const audioLabels: string[] = ["0:a"]
     audio.forEach((clip, i) => {
-      inputs.push(`-i "${current.directory}/${clip.path ?? ""}"`)
+      inputs.push(`-ss ${clip.in.toFixed(3)} -t ${clip.duration.toFixed(3)} -i "${current.directory}/${clip.path ?? ""}"`)
       const delay = Math.round(clip.start * 1000)
-      filters.push(`[${index}:a]adelay=${delay}|${delay}[a${i}]`)
+      const fadeIn = Math.max(0, Math.min(clip.fadeIn, clip.duration))
+      const fadeOut = Math.max(0, Math.min(clip.fadeOut, clip.duration - fadeIn))
+      const chain = [
+        `volume=${clip.gain}`,
+        ...(fadeIn > 0 ? [`afade=t=in:st=0:d=${fadeIn.toFixed(3)}`] : []),
+        ...(fadeOut > 0 ? [`afade=t=out:st=${(clip.duration - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}`] : []),
+        `adelay=${delay}|${delay}`,
+      ].join(",")
+      filters.push(`[${index}:a]${chain}[a${i}]`)
       audioLabels.push(`a${i}`)
       index += 1
     })
     filters.push(`${audioLabels.map((label) => `[${label}]`).join("")}amix=inputs=${audioLabels.length}:duration=first:normalize=0[aout]`)
-    const out = `.video/dist/02_编辑成片.mp4`
+    const out = `${current.outputDir}/02_编辑成片.mp4`
     const command = [
       "ffmpeg -y -v error",
       ...inputs,
@@ -919,9 +946,18 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
       "-c:v libx264 -pix_fmt yuv420p -c:a aac -shortest",
       `"${current.directory}/${out}"`,
     ].join(" ")
+    const script = [
+      "#!/bin/bash",
+      "# 由视频剪辑工作台生成：按 edit.json 合并后的时间轴合成插入素材。",
+      "set -euo pipefail",
+      `cd "${current.directory}"`,
+      command,
+      "",
+    ].join("\n")
     setComposing(true)
     try {
-      await api.runShell(props.sessionID, `cd "${current.directory}" && ${command}`)
+      await writeText(current.directory, "剪辑/render.sh", script)
+      await api.runShell(props.sessionID, `cd "${current.directory}" && bash 剪辑/render.sh`)
       setNote("已开始合成，完成后会自动刷新")
       window.setTimeout(() => void reload(), 4000)
     } catch (cause) {
@@ -929,6 +965,39 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     } finally {
       setComposing(false)
     }
+  }
+
+  /**
+   * 导出闭环：优先跑工程自己的构建脚本（可复现完整成片），
+   * 没有脚本时退回插入素材的 ffmpeg 合成。
+   */
+  const exportProject = async (): Promise<void> => {
+    const current = project()
+    if (!current) return
+    const manifest = await readVideoManifest(readText, current.directory)
+    const scriptsDir = manifest.isVideo ? manifest.paths.scripts : ".video"
+    let found: string | undefined
+    for (const name of ["build.sh", "render.sh", "assemble.sh", "make.sh"]) {
+      const text = await readText(current.directory, `${scriptsDir}/${name}`).catch(() => null)
+      if (text !== null) {
+        found = `${scriptsDir}/${name}`
+        break
+      }
+    }
+    if (found) {
+      try {
+        await api.runShell(props.sessionID, `cd "${current.directory}" && bash "${found}"`)
+        setNote(`已执行 ${found}，完成后刷新查看产物`)
+      } catch (cause) {
+        setNote(String(cause))
+      }
+      return
+    }
+    if (assetClips().length > 0) {
+      await composeEdits()
+      return
+    }
+    setNote("没有可执行的渲染脚本；剪辑清单已保存到 剪辑/edit.json")
   }
 
   const pickMedia = (track: TrackName): void => {
@@ -953,7 +1022,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
       return
     }
     const safeName = `${Date.now()}-${file.name.replace(/[^\w.\-\u4e00-\u9fa5]/g, "_")}`
-    const path = `.video/assets/inserted/${safeName}`
+    const path = `${project()?.assetsDir ?? ".video/assets"}/inserted/${safeName}`
     try {
       await writeText(directory, path, file)
       const duration = await probeDuration(URL.createObjectURL(file), kind)
@@ -1003,9 +1072,25 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     setNote(`已插入镜头「${recipe.name}」`)
   }
 
+  /** 片段内时间（播放头相对片段起点）。 */
+  const localTimeOf = (clip: MergedClip): number =>
+    Math.max(0, Math.round((playhead() - clip.start) * 100) / 100)
+
+  /** 在播放头处写入关键帧（同时间点覆盖）。 */
+  const addKeyframe = (clip: MergedClip, prop: "opacity" | "scale", value: number): void => {
+    const t = localTimeOf(clip)
+    const current = editDoc().clips[clip.id]?.keyframes ?? []
+    const rest = current.filter((frame) => Math.abs(frame.t - t) > 0.01)
+    const frame: Keyframe = prop === "opacity" ? { t, opacity: value } : { t, scale: value }
+    patchMerged(clip, { keyframes: [...rest, frame].sort((left, right) => left.t - right.t) })
+  }
+
   // 镜头预览：按播放头把命中的镜头画在视频上方的 Canvas。
   createEffect(() => {
-    const canvas = shotCanvas
+    // 依赖视频视图与元数据就绪：画布晚于首次渲染出现时也能重新绘制。
+    if (viewer().kind !== "video") return
+    void mediaNonce()
+    const canvas = shotCanvas ?? document.querySelector<HTMLCanvasElement>(".vstage__shot")
     const time = playhead()
     const shots = activeShots()
     const doc = editDoc()
@@ -1016,10 +1101,12 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     if (stage && video) {
       const stageRect = stage.getBoundingClientRect()
       const videoRect = video.getBoundingClientRect()
-      canvas.style.left = `${videoRect.left - stageRect.left}px`
-      canvas.style.top = `${videoRect.top - stageRect.top}px`
-      canvas.style.width = `${videoRect.width}px`
-      canvas.style.height = `${videoRect.height}px`
+      if (videoRect.width > 0 && videoRect.height > 0) {
+        canvas.style.left = `${videoRect.left - stageRect.left}px`
+        canvas.style.top = `${videoRect.top - stageRect.top}px`
+        canvas.style.width = `${videoRect.width}px`
+        canvas.style.height = `${videoRect.height}px`
+      }
     }
     const width = canvas.clientWidth
     const height = canvas.clientHeight
@@ -1033,8 +1120,31 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     ctx.clearRect(0, 0, width, height)
     for (const clip of shots) {
       if (!clip.shot) continue
-      drawShot(ctx, clip.shot, doc.clips[clip.id]?.params, time - clip.start, clip.duration, width, height)
+      const entry = doc.clips[clip.id]
+      const local = time - clip.start
+      const transition = transitionEffect(entry?.transitionIn, local)
+      drawShot(ctx, clip.shot, entry?.params, local, clip.duration, width, height, {
+        opacity: keyframeValue(entry?.keyframes, local, "opacity", 1) * transition.opacity,
+        scale: keyframeValue(entry?.keyframes, local, "scale", 1),
+        dx: transition.dx,
+        dy: transition.dy,
+      })
     }
+    // 字幕层：当前时间命中的字幕片段按覆盖样式绘制在最上层。
+    for (const clip of merged()) {
+      if (clip.track !== "字幕") continue
+      if (time < clip.start || time >= clip.start + clip.duration) continue
+      drawSubtitle(ctx, clip.text ?? "", doc.clips[clip.id]?.style, width, height)
+    }
+  })
+
+  const [shotQuery, setShotQuery] = createSignal("")
+  const shotResults = createMemo(() => {
+    const needle = shotQuery().trim().toLowerCase()
+    if (needle.length === 0) return SHOT_LIBRARY
+    return SHOT_LIBRARY.filter((recipe) =>
+      `${recipe.name} ${recipe.description} ${recipe.category}`.toLowerCase().includes(needle),
+    )
   })
 
   const probeDuration = (src: string, kind: "video" | "audio" | "image"): Promise<number> =>
@@ -1192,7 +1302,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
           <Show when={videoFile()}>
             <a
               class="vstudio__primary"
-              href={mediaURL(project()!.directory, `.video/dist/${videoFile()!.name}`)}
+              href={mediaURL(project()!.directory, `${project()!.outputDir}/${videoFile()!.name}`)}
               download={videoFile()!.name}
             >
               导出成片
@@ -1237,7 +1347,15 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                       </Show>
 
                       <Show when={sideTab() === "shots"}>
-                        <For each={SHOT_LIBRARY}>
+                        <input
+                          class="vside__search"
+                          type="search"
+                          value={shotQuery()}
+                          placeholder="搜索镜头…"
+                          aria-label="搜索镜头"
+                          onInput={(event) => setShotQuery(event.currentTarget.value)}
+                        />
+                        <For each={shotResults()}>
                           {(recipe) => (
                             <button
                               type="button"
@@ -1261,15 +1379,15 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                             <button
                               type="button"
                               class="vfile"
-                              classList={{ "is-active": viewerPath() === `.video/dist/${file.name}` }}
+                              classList={{ "is-active": viewerPath() === `${project()!.outputDir}/${file.name}` }}
                               title={file.name}
                               onClick={() => {
                                 if (/\.(mp4|mov|webm)$/i.test(file.name)) {
-                                  setViewer({ kind: "video", path: `.video/dist/${file.name}`, name: file.name })
+                                  setViewer({ kind: "video", path: `${project()!.outputDir}/${file.name}`, name: file.name })
                                   return
                                 }
                                 // 相对工作区根，工作区编辑器按目录解析
-                                setAssetsRequest({ path: `.video/dist/${file.name}`, nonce: Date.now() })
+                                setAssetsRequest({ path: `${project()!.outputDir}/${file.name}`, nonce: Date.now() })
                                 setSideTab("assets")
                               }}
                             >
@@ -1391,6 +1509,49 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                                 onChange={(event) => patchMerged(clip(), { text: event.currentTarget.value })}
                               />
                             </label>
+                            <div class="vinspector__grid">
+                              <label>
+                                字号
+                                <input
+                                  type="number"
+                                  min="8"
+                                  max="200"
+                                  value={editDoc().clips[clip().id]?.style?.fontSize ?? 48}
+                                  onChange={(event) =>
+                                    patchMerged(clip(), {
+                                      style: {
+                                        ...(editDoc().clips[clip().id]?.style ?? {}),
+                                        fontSize: Math.min(200, Math.max(8, Number(event.currentTarget.value) || 48)),
+                                      },
+                                    })
+                                  }
+                                />
+                              </label>
+                              <label>
+                                颜色
+                                <input
+                                  type="color"
+                                  value={editDoc().clips[clip().id]?.style?.color ?? "#ffffff"}
+                                  onChange={(event) =>
+                                    patchMerged(clip(), {
+                                      style: { ...(editDoc().clips[clip().id]?.style ?? {}), color: event.currentTarget.value },
+                                    })
+                                  }
+                                />
+                              </label>
+                              <label>
+                                描边
+                                <input
+                                  type="color"
+                                  value={editDoc().clips[clip().id]?.style?.stroke ?? "#000000"}
+                                  onChange={(event) =>
+                                    patchMerged(clip(), {
+                                      style: { ...(editDoc().clips[clip().id]?.style ?? {}), stroke: event.currentTarget.value },
+                                    })
+                                  }
+                                />
+                              </label>
+                            </div>
                           </Show>
                           <Show when={clip().source === "shot" ? shotRecipe(clip().shot ?? "") : undefined}>
                             {(recipe) => (
@@ -1426,6 +1587,81 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                               </div>
                             )}
                           </Show>
+                          <Show when={clip().source === "shot"}>
+                            <div class="vinspector__grid">
+                              <label>
+                                入转场
+                                <select
+                                  value={(() => {
+                                    const current = editDoc().clips[clip().id]?.transitionIn
+                                    return current && current.duration > 0 ? current.kind : "none"
+                                  })()}
+                                  onChange={(event) => {
+                                    const kind = event.currentTarget.value
+                                    const duration = editDoc().clips[clip().id]?.transitionIn?.duration ?? 0.4
+                                    patchMerged(clip(), {
+                                      transitionIn: {
+                                        kind: kind === "slide-up" ? "slide-up" : kind === "slide-left" ? "slide-left" : "fade",
+                                        duration: kind === "none" ? 0 : Math.max(0.1, duration),
+                                      },
+                                    })
+                                  }}
+                                >
+                                  <option value="none">无</option>
+                                  <option value="fade">淡入</option>
+                                  <option value="slide-up">上移</option>
+                                  <option value="slide-left">左移</option>
+                                </select>
+                              </label>
+                              <label>
+                                转场时长
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.1"
+                                  value={editDoc().clips[clip().id]?.transitionIn?.duration ?? 0}
+                                  onChange={(event) => {
+                                    const current = editDoc().clips[clip().id]?.transitionIn
+                                    if (!current) return
+                                    patchMerged(clip(), {
+                                      transitionIn: { ...current, duration: Math.max(0, Number(event.currentTarget.value) || 0) },
+                                    })
+                                  }}
+                                />
+                              </label>
+                              <label>
+                                透明度关键帧
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="1"
+                                  step="0.1"
+                                  value={keyframeValue(editDoc().clips[clip().id]?.keyframes, localTimeOf(clip()), "opacity", 1)}
+                                  onChange={(event) => addKeyframe(clip(), "opacity", Number(event.currentTarget.value))}
+                                />
+                              </label>
+                              <label>
+                                缩放关键帧
+                                <input
+                                  type="number"
+                                  min="0.1"
+                                  max="4"
+                                  step="0.1"
+                                  value={keyframeValue(editDoc().clips[clip().id]?.keyframes, localTimeOf(clip()), "scale", 1)}
+                                  onChange={(event) => addKeyframe(clip(), "scale", Number(event.currentTarget.value))}
+                                />
+                              </label>
+                            </div>
+                            <div class="vinspector__actions">
+                              <button
+                                type="button"
+                                class="vstudio__ghost"
+                                onClick={() => patchMerged(clip(), { keyframes: [] })}
+                              >
+                                清除关键帧
+                              </button>
+                            </div>
+                          </Show>
                           <div class="vinspector__actions">
                             <button type="button" class="vstudio__primary" onClick={splitSelected}>在播放头拆分</button>
                             <button type="button" class="vstudio__ghost" onClick={() => resetClip(clip())}>恢复原样</button>
@@ -1450,8 +1686,9 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                           onTimeUpdate={(event) => setPlayhead(event.currentTarget.currentTime)}
                           onPlay={() => setPlaying(true)}
                           onPause={() => setPlaying(false)}
+                          onLoadedMetadata={() => setMediaNonce((value) => value + 1)}
                         />
-                        <canvas class="vstage__shot" ref={shotCanvas} aria-hidden="true" />
+                        <canvas class="vstage__shot" ref={(el) => (shotCanvas = el)} aria-hidden="true" />
 
                         <Show when={activeVisual().length > 0}>
                           <div class="vstage__overlay" aria-hidden="true">
@@ -1501,16 +1738,14 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                           <div><span>帧率</span><b>{project()?.timeline?.fps ?? "—"} fps</b></div>
                           <div><span>阶段</span><b>{doneStages()}/{STAGES.length}</b></div>
                         </div>
-                        <Show when={assetClips().length > 0}>
-                          <button
-                            type="button"
-                            class="vstudio__primary vinfo__compose"
-                            disabled={composing()}
-                            onClick={() => void composeEdits()}
-                          >
-                            {composing() ? "合成中…" : "合成插入素材"}
-                          </button>
-                        </Show>
+                        <button
+                          type="button"
+                          class="vstudio__primary vinfo__compose"
+                          disabled={composing()}
+                          onClick={() => void exportProject()}
+                        >
+                          {composing() ? "合成中…" : "导出剪辑成片"}
+                        </button>
 
                       </aside>
                     </Show>
@@ -1625,7 +1860,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                       title={file.name}
                       onClick={(event) => {
                         event.stopPropagation()
-                        void openFile(`.video/music/${file.name}`, file.name)
+                        void openFile(`${project()!.outputDir}/music/${file.name}`, file.name)
                       }}
                     >
                       <span class="vclip__label">{file.name}</span>

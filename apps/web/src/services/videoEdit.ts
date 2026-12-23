@@ -28,6 +28,26 @@ export type BaseClip = {
   readonly text?: string
 }
 
+/** 关键帧：片段内时间 t（秒）上的属性值，渲染时线性插值。 */
+export type Keyframe = {
+  readonly t: number
+  readonly opacity?: number
+  readonly scale?: number
+}
+
+/** 入转场：画面叠加层的进入方式。 */
+export type Transition = {
+  readonly kind: "fade" | "slide-up" | "slide-left"
+  readonly duration: number
+}
+
+/** 字幕样式覆盖。 */
+export type TextStyle = {
+  readonly fontSize?: number
+  readonly color?: string
+  readonly stroke?: string
+}
+
 /** edit.json 里的单条覆盖。 */
 export type EditClip = {
   /** 唯一 id；基座片段的第一个覆盖沿用基座 id，拆分出的后续片段用 `<base>~<n>`。 */
@@ -56,6 +76,9 @@ export type EditClip = {
   /** source=shot 时：镜头配方 id 与参数。 */
   readonly shot?: string
   readonly params?: Readonly<Record<string, string>>
+  readonly keyframes?: readonly Keyframe[]
+  readonly transitionIn?: Transition
+  readonly style?: TextStyle
 }
 
 export type TrackState = {
@@ -92,6 +115,9 @@ export type MergedClip = {
   readonly kind?: "video" | "audio" | "image"
   readonly shot?: string
   readonly params?: Readonly<Record<string, string>>
+  readonly keyframes: readonly Keyframe[]
+  readonly transitionIn?: Transition
+  readonly style: TextStyle
 }
 
 const MIN_DURATION = 0.2
@@ -140,6 +166,46 @@ export const parseEditDoc = (raw: unknown): EditDoc => {
         ...(typeof item.name === "string" ? { name: item.name } : {}),
         ...(item.kind === "video" || item.kind === "audio" || item.kind === "image" ? { kind: item.kind } : {}),
         ...(typeof item.shot === "string" ? { shot: item.shot } : {}),
+        ...(Array.isArray(item.keyframes)
+          ? {
+              keyframes: item.keyframes
+                .filter((frame): frame is Record<string, unknown> => Boolean(frame) && typeof frame === "object")
+                .map((frame) => ({
+                  t: Math.max(0, num(frame.t, 0)),
+                  ...(typeof frame.opacity === "number" ? { opacity: clamp(num(frame.opacity, 1), 0, 1) } : {}),
+                  ...(typeof frame.scale === "number" ? { scale: clamp(num(frame.scale, 1), 0.1, 4) } : {}),
+                }))
+                .sort((left, right) => left.t - right.t),
+            }
+          : {}),
+        ...(item.transitionIn && typeof item.transitionIn === "object"
+          ? {
+              transitionIn: {
+                kind:
+                  (item.transitionIn as Record<string, unknown>).kind === "slide-up"
+                    ? "slide-up"
+                    : (item.transitionIn as Record<string, unknown>).kind === "slide-left"
+                      ? "slide-left"
+                      : "fade",
+                duration: Math.max(0, num((item.transitionIn as Record<string, unknown>).duration, 0.3)),
+              },
+            }
+          : {}),
+        ...(item.style && typeof item.style === "object"
+          ? {
+              style: {
+                ...(typeof (item.style as Record<string, unknown>).fontSize === "number"
+                  ? { fontSize: clamp(num((item.style as Record<string, unknown>).fontSize, 0), 8, 200) }
+                  : {}),
+                ...(typeof (item.style as Record<string, unknown>).color === "string"
+                  ? { color: (item.style as Record<string, unknown>).color as string }
+                  : {}),
+                ...(typeof (item.style as Record<string, unknown>).stroke === "string"
+                  ? { stroke: (item.style as Record<string, unknown>).stroke as string }
+                  : {}),
+              },
+            }
+          : {}),
         ...(item.params && typeof item.params === "object"
           ? {
               params: Object.fromEntries(
@@ -263,6 +329,8 @@ export const mergeClips = (bases: readonly BaseClip[], doc: EditDoc): readonly M
         gain: 1,
         fadeIn: 0,
         fadeOut: 0,
+        keyframes: [],
+        style: {},
       })
       continue
     }
@@ -286,6 +354,9 @@ export const mergeClips = (bases: readonly BaseClip[], doc: EditDoc): readonly M
         gain: clamp(num(clip.gain, 1), 0, 4),
         fadeIn: Math.max(0, num(clip.fadeIn, 0)),
         fadeOut: Math.max(0, num(clip.fadeOut, 0)),
+        keyframes: clip.keyframes ?? [],
+        ...(clip.transitionIn !== undefined ? { transitionIn: clip.transitionIn } : {}),
+        style: clip.style ?? {},
       })
     }
   }
@@ -314,6 +385,9 @@ export const mergeClips = (bases: readonly BaseClip[], doc: EditDoc): readonly M
         ...(clip.kind !== undefined ? { kind: clip.kind } : {}),
         ...(clip.shot !== undefined ? { shot: clip.shot } : {}),
         ...(clip.params !== undefined ? { params: clip.params } : {}),
+        keyframes: clip.keyframes ?? [],
+        ...(clip.transitionIn !== undefined ? { transitionIn: clip.transitionIn } : {}),
+        style: clip.style ?? {},
       })
     }
   }
