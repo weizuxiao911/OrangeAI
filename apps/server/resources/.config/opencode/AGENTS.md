@@ -307,8 +307,9 @@ AI 必须具备自我演进能力：
 
 1. `script.json` 与 `build/timeline.json` 放在 `scripts` 下；时间轴是唯一时间源。
 2. 成片、封面、字幕等产物放在 `output`（或其 `dist` 指向的位置）；`vo/`、`music/` 等音轨在其下。
-3. `manifest.json` 与 `package.json` 解耦，不随工程版本改动。
-4. 没有 `manifest.json` 的旧项目回退到 `.video/` 路径，保持兼容。
+3. 人工剪辑覆盖层放在项目根 `剪辑/`：`edit.json`（按片段 id 覆盖时间轴）与 `edits.jsonl`（操作日志）。UI 只写这里，不改流水线产物；`剪辑/` 不随构建清理。
+4. `manifest.json` 与 `package.json` 解耦，不随工程版本改动。
+5. 没有 `manifest.json` 的旧项目回退到 `.video/` 路径，保持兼容。
 
 ### 定时任务
 

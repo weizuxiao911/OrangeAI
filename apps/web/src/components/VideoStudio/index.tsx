@@ -12,6 +12,24 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { api } from "../../services/api"
 import { readVideoManifest, type VideoManifest } from "../../services/videoManifest"
+import {
+  EDIT_FILE,
+  EDIT_LOG,
+  describeClip,
+  emptyEditDoc,
+  mergeClips,
+  migrateLegacyOverlay,
+  parseEditDoc,
+  removeClip as removeEditClip,
+  resetBaseClip,
+  serializeEditDoc,
+  splitClip,
+  type BaseClip,
+  type EditClip,
+  type EditDoc,
+  type MergedClip,
+  type VideoTrack,
+} from "../../services/videoEdit"
 import { FileWorkbench } from "../Workbench/FileWorkbench"
 import "./index.css"
 
@@ -63,17 +81,7 @@ type Project = {
   hasVideoDir: boolean
 }
 
-type TrackName = "画面" | "配音" | "字幕" | "音乐"
-
-type OverlayClip = {
-  id: string
-  track: TrackName
-  name: string
-  path: string
-  start: number
-  duration: number
-  kind: "video" | "audio" | "image"
-}
+type TrackName = VideoTrack
 
 type ViewerState =
   | { kind: "video"; path: string; name: string }
@@ -171,9 +179,9 @@ const kindOf = (name: string): "video" | "audio" | "image" | "text" | "other" =>
 }
 
 const appendEditLog = async (directory: string, entry: Record<string, unknown>): Promise<void> => {
-  const existing = (await readText(directory, ".video/edits.jsonl")) ?? ""
+  const existing = (await readText(directory, EDIT_LOG)) ?? ""
   const next = `${existing}${existing && !existing.endsWith("\n") ? "\n" : ""}${JSON.stringify(entry)}\n`
-  await writeText(directory, ".video/edits.jsonl", next)
+  await writeText(directory, EDIT_LOG, next)
 }
 
 const loadProject = async (directory: string): Promise<Project> => {
@@ -398,15 +406,26 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
   const [zoom, setZoom] = createSignal(1)
   const [viewWidth, setViewWidth] = createSignal(760)
   const [playing, setPlaying] = createSignal(false)
-  const [clips, setClips] = createSignal<readonly OverlayClip[]>([])
+  const [editDoc, setEditDoc] = createSignal<EditDoc>(emptyEditDoc())
   const [insertTrack, setInsertTrack] = createSignal<TrackName | null>(null)
   let videoEl: HTMLVideoElement | undefined
   let observer: ResizeObserver | undefined
 
-  const loadOverlay = async (directory: string): Promise<void> => {
-    const raw = await readText(directory, ".video/edit-tracks.json")
-    const parsed = parseJSON<{ clips?: readonly OverlayClip[] }>(raw)
-    setClips(parsed?.clips ?? [])
+  /** 读取覆盖层；旧工程的 .video/edit-tracks.json 只迁移一次。 */
+  const loadEditDoc = async (directory: string): Promise<void> => {
+    const raw = await readText(directory, EDIT_FILE)
+    if (raw !== null) {
+      setEditDoc(parseEditDoc(raw))
+      return
+    }
+    const legacy = await readText(directory, ".video/edit-tracks.json")
+    if (legacy !== null) {
+      const doc = migrateLegacyOverlay(legacy)
+      setEditDoc(doc)
+      await writeText(directory, EDIT_FILE, serializeEditDoc(doc))
+      return
+    }
+    setEditDoc(emptyEditDoc())
   }
 
   const reload = async (): Promise<void> => {
@@ -421,7 +440,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
       }
       const next = await loadProject(directory)
       setProject(next)
-      await loadOverlay(directory)
+      await loadEditDoc(directory)
       const video = next.dist.find((file) => file.name.endsWith(".mp4"))
       if (video && viewer().kind === "none") {
         setViewer({ kind: "video", path: `.video/dist/${video.name}`, name: video.name })
@@ -436,7 +455,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
   let signature = ""
   let timer: number | undefined
   const fingerprint = async (directory: string): Promise<string> => {
-    const files = [".video/script.json", ".video/build/timeline.json", ".video/state.json", ".video/edit-tracks.json"]
+    const files = [".video/script.json", ".video/build/timeline.json", ".video/state.json", EDIT_FILE]
     const parts = await Promise.all(
       files.map(async (file) => {
         try {
@@ -480,7 +499,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
           if (next === signature) return
           signature = next
           setProject(await loadProject(directory))
-          await loadOverlay(directory)
+          await loadEditDoc(directory)
         })()
       }, 2500)
     })()
@@ -505,7 +524,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
       }
       if ((event.key === "Delete" || event.key === "Backspace") && clip) {
         event.preventDefault()
-        removeClip(clip.id)
+        deleteClip(clip)
         return
       }
       if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && clip) {
@@ -538,9 +557,40 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     setViewer({ kind: kind as "video" | "audio" | "image", path, name })
   }
 
+  /** 基座片段：画面取 timeline 场景，字幕取 srt；配音/音乐沿用现有展示。 */
+  const baseClips = (): BaseClip[] => {
+    const timeline = project()?.timeline
+    const out: BaseClip[] = []
+    for (const scene of timeline?.scenes ?? []) {
+      out.push({
+        id: scene.id,
+        track: "画面",
+        name: scene.chip ?? scene.id,
+        start: Math.max(0, scene.start),
+        duration: Math.max(0.2, scene.end - scene.start),
+      })
+    }
+    for (const [index, cue] of (timeline?.srt ?? []).entries()) {
+      out.push({
+        id: `srt-${index}`,
+        track: "字幕",
+        name: cue.text.slice(0, 18) || `字幕 ${index + 1}`,
+        start: Math.max(0, cue.start),
+        duration: Math.max(0.2, cue.end - cue.start),
+        text: cue.text,
+      })
+    }
+    return out
+  }
+  const merged = createMemo(() => mergeClips(baseClips(), editDoc()))
+  const mergedOn = (track: TrackName): readonly MergedClip[] =>
+    merged().filter((clip) => clip.track === track)
+  const assetClips = (): readonly MergedClip[] =>
+    merged().filter((clip) => clip.source === "asset")
+
   const total = () => {
     const base = project()?.timeline?.total ?? 0
-    const extra = clips().reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0)
+    const extra = assetClips().reduce((max, clip) => Math.max(max, clip.start + clip.duration), 0)
     return Math.max(base, extra)
   }
   const scenes = () => project()?.timeline?.scenes ?? []
@@ -671,9 +721,9 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     const state = viewer()
     return state.kind === "none" ? "" : (state as { path?: string }).path ?? ""
   }
-  const selectedClip = () => {
+  const selectedClip = (): MergedClip | undefined => {
     const target = selected()
-    return target && target.kind === "clip" ? clips().find((clip) => clip.id === target.clipID) : undefined
+    return target && target.kind === "clip" ? merged().find((clip) => clip.id === target.clipID) : undefined
   }
 
   const saveLine = async (): Promise<void> => {
@@ -731,8 +781,8 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     }
   }
 
-  const [past, setPast] = createSignal<readonly (readonly OverlayClip[])[]>([])
-  const [future, setFuture] = createSignal<readonly (readonly OverlayClip[])[]>([])
+  const [past, setPast] = createSignal<readonly EditDoc[]>([])
+  const [future, setFuture] = createSignal<readonly EditDoc[]>([])
 
   const rerunScene = async (): Promise<void> => {
     const scene = selectedScene() ?? sceneAt()
@@ -753,24 +803,27 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     }
   }
 
-  const persist = async (next: readonly OverlayClip[]): Promise<void> => {
+  const persist = async (next: EditDoc, log?: Record<string, unknown>): Promise<void> => {
     const directory = project()?.directory
     if (!directory) return
-    setClips(next)
-    await writeText(directory, ".video/edit-tracks.json", `${JSON.stringify({ clips: next }, null, 2)}\n`)
+    const stamped: EditDoc = { ...next, updatedAt: new Date().toISOString() }
+    setEditDoc(stamped)
+    await writeText(directory, EDIT_FILE, serializeEditDoc(stamped))
+    if (log) await appendEditLog(directory, log)
+    setNote("编辑已保存")
   }
   /** 记录一步可撤销的编辑 */
-  const commitOverlay = async (next: readonly OverlayClip[]): Promise<void> => {
-    setPast([...past(), clips()])
+  const commitDoc = async (next: EditDoc, log?: Record<string, unknown>): Promise<void> => {
+    setPast([...past(), editDoc()])
     setFuture([])
-    await persist(next)
+    await persist(next, log)
   }
   const undo = async (): Promise<void> => {
     const stack = past()
     const last = stack[stack.length - 1]
     if (!last) return
     setPast(stack.slice(0, -1))
-    setFuture([clips(), ...future()])
+    setFuture([editDoc(), ...future()])
     await persist(last)
   }
   const redo = async (): Promise<void> => {
@@ -778,7 +831,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     const next = stack[0]
     if (!next) return
     setFuture(stack.slice(1))
-    setPast([...past(), clips()])
+    setPast([...past(), editDoc()])
     await persist(next)
   }
 
@@ -799,7 +852,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
   /** 点轨道「+」：当场创建 file input 并等待选择，选完按当前轨道插入。 */
   /** 当前播放头落在哪些「画面」插入片段里（用于预览叠加）。 */
   const activeVisual = () =>
-    clips().filter(
+    assetClips().filter(
       (clip) =>
         clip.track === "画面" &&
         (clip.kind === "image" || clip.kind === "video") &&
@@ -818,8 +871,8 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
       setNote("没有成片可合成")
       return
     }
-    const visual = clips().filter((clip) => clip.track === "画面")
-    const audio = clips().filter((clip) => clip.kind === "audio" && clip.track !== "画面")
+    const visual = assetClips().filter((clip) => clip.track === "画面")
+    const audio = assetClips().filter((clip) => clip.kind === "audio" && clip.track !== "画面")
     if (visual.length === 0 && audio.length === 0) {
       setNote("时间轴没有插入素材")
       return
@@ -831,8 +884,8 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     let index = 1
     let videoLabel = "0:v"
     visual.forEach((clip, i) => {
-      if (clip.kind === "image") inputs.push(`-loop 1 -t ${clip.duration} -i "${current.directory}/${clip.path}"`)
-      else inputs.push(`-i "${current.directory}/${clip.path}"`)
+      if (clip.kind === "image") inputs.push(`-loop 1 -t ${clip.duration} -i "${current.directory}/${clip.path ?? ""}"`)
+      else inputs.push(`-i "${current.directory}/${clip.path ?? ""}"`)
       filters.push(
         `[${index}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1[ov${i}]`,
       )
@@ -844,7 +897,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     })
     const audioLabels: string[] = ["0:a"]
     audio.forEach((clip, i) => {
-      inputs.push(`-i "${current.directory}/${clip.path}"`)
+      inputs.push(`-i "${current.directory}/${clip.path ?? ""}"`)
       const delay = Math.round(clip.start * 1000)
       filters.push(`[${index}:a]adelay=${delay}|${delay}[a${i}]`)
       audioLabels.push(`a${i}`)
@@ -898,24 +951,23 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     try {
       await writeText(directory, path, file)
       const duration = await probeDuration(URL.createObjectURL(file), kind)
-      const clip: OverlayClip = {
-        id: `clip-${Date.now()}`,
+      const id = `asset-${Date.now()}`
+      const clip: EditClip = {
+        id,
+        source: "asset",
         track,
         name: file.name,
         path,
         start: playhead(),
-        duration: duration > 0 ? duration : 3,
+        in: 0,
+        out: duration > 0 ? duration : 3,
+        speed: 1,
         kind,
       }
-      await commitOverlay([...clips(), clip])
-      await appendEditLog(directory, {
-        ts: new Date().toISOString(),
-        actor: "user",
-        target: `track:${track}`,
-        field: "edit-tracks.json:insert",
-        before: "",
-        after: path,
-      })
+      await commitDoc(
+        { ...editDoc(), clips: { ...editDoc().clips, [id]: clip } },
+        { ts: new Date().toISOString(), actor: "user", target: id, action: "insert", field: "edit.json:clips", before: "", after: path },
+      )
       setNote(`已插入「${file.name}」到「${track}」轨`)
     } catch (cause) {
       setNote(String(cause))
@@ -937,7 +989,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     0,
     Math.round(playhead() * 100) / 100,
     ...scenes().flatMap((scene) => [scene.start, scene.end]),
-    ...clips()
+    ...merged()
       .filter((clip) => clip.id !== ignoreID)
       .flatMap((clip) => [clip.start, clip.start + clip.duration]),
   ]
@@ -956,21 +1008,83 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     return Math.round(Math.max(0, best) * 100) / 100
   }
 
-  const moveClip = (clipID: string, deltaSeconds: number): void => {
-    void commitOverlay(
-      clips().map((clip) =>
-        clip.id === clipID
-          ? { ...clip, start: snapValue(clip.start + deltaSeconds, snapPoints(clip.id), clip.id) }
-          : clip,
-      ),
+  /** 把一次修改写进覆盖层（保留片段既有字段，只改 patch）。 */
+  const patchMerged = (clip: MergedClip, patch: Partial<EditClip>, action = "update"): void => {
+    const current = editDoc()
+    const entry: EditClip = {
+      ...(current.clips[clip.id] ?? {}),
+      id: clip.id,
+      base: clip.baseID,
+      source: clip.source,
+      track: clip.track,
+      start: clip.start,
+      in: clip.in,
+      out: clip.out,
+      speed: clip.speed,
+      ...patch,
+    }
+    void commitDoc(
+      { ...current, clips: { ...current.clips, [clip.id]: entry } },
+      {
+        ts: new Date().toISOString(),
+        actor: "user",
+        target: clip.id,
+        action,
+        field: Object.keys(patch).join(","),
+        before: JSON.stringify({ start: clip.start, in: clip.in, out: clip.out, speed: clip.speed, text: clip.text }),
+        after: JSON.stringify(patch),
+      },
     )
   }
-  const removeClip = (clipID: string): void => {
-    void commitOverlay(clips().filter((clip) => clip.id !== clipID))
+  const moveClip = (clipID: string, deltaSeconds: number): void => {
+    const clip = merged().find((item) => item.id === clipID)
+    if (!clip) return
+    patchMerged(clip, { start: snapValue(clip.start + deltaSeconds, snapPoints(clip.id), clip.id) }, "move")
+  }
+  const deleteClip = (clip: MergedClip): void => {
+    void commitDoc(removeEditClip(editDoc(), clip), {
+      ts: new Date().toISOString(),
+      actor: "user",
+      target: clip.id,
+      action: "delete",
+      field: "edit.json",
+      before: describeClip(clip),
+      after: "",
+    })
     setSelected(null)
   }
+  const resetClip = (clip: MergedClip): void => {
+    void commitDoc(resetBaseClip(editDoc(), clip.baseID), {
+      ts: new Date().toISOString(),
+      actor: "user",
+      target: clip.baseID,
+      action: "reset",
+      field: "edit.json",
+      before: describeClip(clip),
+      after: "",
+    })
+  }
+  const splitSelected = (): void => {
+    const clip = selectedClip()
+    if (!clip) return
+    const result = splitClip(editDoc(), clip, playhead())
+    if (!result) {
+      setNote("播放头要落在片段内部才能拆分")
+      return
+    }
+    void commitDoc(result.doc, {
+      ts: new Date().toISOString(),
+      actor: "user",
+      target: clip.id,
+      action: "split",
+      field: "edit.json",
+      before: describeClip(clip),
+      after: `→ ${result.nextID}`,
+    })
+    setSelected({ kind: "clip", clipID: result.nextID })
+  }
 
-  const trackClips = (track: TrackName) => clips().filter((clip) => clip.track === track)
+  const trackClips = (track: TrackName) => mergedOn(track)
 
   return (
     <div class="vstudio">
@@ -1104,10 +1218,100 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                     </Show>
                     <Show when={selectedClip()}>
                       {(clip) => (
-                        <div class="vinspector__head">
-                          <b>{clip().name}</b>
-                          <span>{clip().track} · {clock(clip().start)} → {clock(clip().start + clip().duration)}</span>
-                          <button type="button" class="vstudio__ghost" onClick={() => removeClip(clip().id)}>删除片段</button>
+                        <div class="vinspector__clip">
+                          <div class="vinspector__head">
+                            <b>{clip().name}</b>
+                            <span>{clip().track} · {clock(clip().start)} → {clock(clip().start + clip().duration)}</span>
+                          </div>
+                          <div class="vinspector__grid">
+                            <label>
+                              起点
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                value={clip().start.toFixed(2)}
+                                onChange={(event) => patchMerged(clip(), { start: Math.max(0, Number(event.currentTarget.value) || 0) })}
+                              />
+                            </label>
+                            <label>
+                              入点
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                value={clip().in.toFixed(2)}
+                                onChange={(event) => patchMerged(clip(), { in: Math.max(0, Number(event.currentTarget.value) || 0) })}
+                              />
+                            </label>
+                            <label>
+                              出点
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                value={clip().out.toFixed(2)}
+                                onChange={(event) => patchMerged(clip(), { out: Math.max(0, Number(event.currentTarget.value) || 0) })}
+                              />
+                            </label>
+                            <label>
+                              速度
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0.25"
+                                max="4"
+                                value={clip().speed}
+                                onChange={(event) => patchMerged(clip(), { speed: Math.min(4, Math.max(0.25, Number(event.currentTarget.value) || 1)) })}
+                              />
+                            </label>
+                            <label>
+                              音量
+                              <input
+                                type="number"
+                                step="0.05"
+                                min="0"
+                                max="4"
+                                value={clip().gain}
+                                onChange={(event) => patchMerged(clip(), { gain: Math.min(4, Math.max(0, Number(event.currentTarget.value) || 0)) })}
+                              />
+                            </label>
+                            <label>
+                              淡入
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                value={clip().fadeIn}
+                                onChange={(event) => patchMerged(clip(), { fadeIn: Math.max(0, Number(event.currentTarget.value) || 0) })}
+                              />
+                            </label>
+                            <label>
+                              淡出
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                value={clip().fadeOut}
+                                onChange={(event) => patchMerged(clip(), { fadeOut: Math.max(0, Number(event.currentTarget.value) || 0) })}
+                              />
+                            </label>
+                          </div>
+                          <Show when={clip().track === "字幕"}>
+                            <label class="vinspector__wide">
+                              字幕文本
+                              <textarea
+                                rows={3}
+                                value={clip().text ?? ""}
+                                onChange={(event) => patchMerged(clip(), { text: event.currentTarget.value })}
+                              />
+                            </label>
+                          </Show>
+                          <div class="vinspector__actions">
+                            <button type="button" class="vstudio__primary" onClick={splitSelected}>在播放头拆分</button>
+                            <button type="button" class="vstudio__ghost" onClick={() => resetClip(clip())}>恢复原样</button>
+                            <button type="button" class="vstudio__ghost" onClick={() => deleteClip(clip())}>删除片段</button>
+                          </div>
                         </div>
                       )}
                     </Show>
@@ -1134,9 +1338,9 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                             <For each={activeVisual()}>
                               {(clip) =>
                                 clip.kind === "image" ? (
-                                  <img src={mediaURL(project()!.directory, clip.path)} alt="" />
+                                  <img src={mediaURL(project()!.directory, clip.path ?? "")} alt="" />
                                 ) : (
-                                  <video src={mediaURL(project()!.directory, clip.path)} muted autoplay={playing()} />
+                                  <video src={mediaURL(project()!.directory, clip.path ?? "")} muted autoplay={playing()} />
                                 )
                               }
                             </For>
@@ -1177,7 +1381,7 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
                           <div><span>帧率</span><b>{project()?.timeline?.fps ?? "—"} fps</b></div>
                           <div><span>阶段</span><b>{doneStages()}/{STAGES.length}</b></div>
                         </div>
-                        <Show when={clips().length > 0}>
+                        <Show when={assetClips().length > 0}>
                           <button
                             type="button"
                             class="vstudio__primary vinfo__compose"
@@ -1257,23 +1461,6 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
 
               {/* 画面 */}
               <div class="vtrack vtrack--video" onClick={seekFromEvent} style={{ width: `${trackWidth()}px` }}>
-                <For each={scenes()}>
-                  {(scene) => (
-                    <button
-                      type="button"
-                      class="vclip vclip--scene"
-                      classList={{ "is-active": isSceneActive(scene.id) }}
-                      style={{ left: `${scene.start * pxPerSec()}px`, width: `${Math.max(24, (scene.end - scene.start) * pxPerSec())}px` }}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        seekFromClip(event, event.currentTarget.parentElement)
-                        setSelected({ kind: "scene", sceneID: scene.id })
-                      }}
-                    >
-                      <span class="vclip__label">{scene.chip ?? scene.id}</span>
-                    </button>
-                  )}
-                </For>
                 <For each={trackClips("画面")}>{(clip) => renderClip(clip)}</For>
               </div>
 
@@ -1304,22 +1491,6 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
 
               {/* 字幕 */}
               <div class="vtrack vtrack--subtitle" onClick={seekFromEvent} style={{ width: `${trackWidth()}px` }}>
-                <For each={project()?.timeline?.srt ?? []}>
-                  {(cue) => (
-                    <button
-                      type="button"
-                      class="vclip vclip--subtitle"
-                      style={{ left: `${cue.start * pxPerSec()}px`, width: `${Math.max(24, (cue.end - cue.start) * pxPerSec())}px` }}
-                      title={cue.text}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        seekFromClip(event, event.currentTarget.parentElement)
-                      }}
-                    >
-                      <span class="vclip__label">{cue.text}</span>
-                    </button>
-                  )}
-                </For>
                 <For each={trackClips("字幕")}>{(clip) => renderClip(clip)}</For>
               </div>
 
@@ -1354,34 +1525,55 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
     </div>
   )
 
-  function renderClip(clip: OverlayClip) {
+  function renderClip(clip: MergedClip) {
     const begin = (event: PointerEvent, mode: "move" | "trim-l" | "trim-r"): void => {
       event.stopPropagation()
       event.preventDefault()
-      const before = clips()
-      const origin = { start: clip.start, duration: clip.duration }
+      // pointerdown 被取消后浏览器不再派发 click，选中与定位在这里完成。
+      setSelected({ kind: "clip", clipID: clip.id })
+      const host = event.currentTarget as HTMLElement
+      const track = host.parentElement
+      if (track) {
+        const rect = track.getBoundingClientRect()
+        seekTo((event.clientX - rect.left) / pxPerSec())
+      }
+      const before = editDoc()
+      const origin = { start: clip.start, in: clip.in, out: clip.out, speed: clip.speed }
       const startX = event.clientX
       const points = snapPoints(clip.id)
-      let latest: OverlayClip = clip
 
       const apply = (clientX: number): void => {
         const delta = (clientX - startX) / pxPerSec()
+        const current = editDoc()
+        let patch: Partial<EditClip> = {}
         if (mode === "move") {
-          const start = snapValue(origin.start + delta, points, clip.id)
-          latest = { ...clip, start }
+          patch = { start: snapValue(origin.start + delta, points, clip.id) }
         } else if (mode === "trim-r") {
-          const end = snapValue(origin.start + origin.duration + delta, points, clip.id)
-          latest = { ...clip, duration: Math.max(0.2, Math.round((end - origin.start) * 100) / 100) }
+          patch = { out: Math.round(Math.max(origin.in + 0.2, origin.out + delta * origin.speed) * 1000) / 1000 }
         } else {
-          const start = snapValue(origin.start + delta, points, clip.id)
-          const clamped = Math.min(Math.max(0, start), origin.start + origin.duration - 0.2)
-          latest = {
-            ...clip,
-            start: Math.round(clamped * 100) / 100,
-            duration: Math.round((origin.duration - (clamped - origin.start)) * 100) / 100,
+          const nextStart = snapValue(origin.start + delta, points, clip.id)
+          const shift = Math.max(
+            -origin.in / origin.speed,
+            Math.min(nextStart - origin.start, (origin.out - origin.in) / origin.speed - 0.2),
+          )
+          patch = {
+            start: Math.round((origin.start + shift) * 1000) / 1000,
+            in: Math.round((origin.in + shift * origin.speed) * 1000) / 1000,
           }
         }
-        setClips(clips().map((item) => (item.id === clip.id ? latest : item)))
+        const entry: EditClip = {
+          ...(current.clips[clip.id] ?? {}),
+          id: clip.id,
+          base: clip.baseID,
+          source: clip.source,
+          track: clip.track,
+          start: origin.start,
+          in: origin.in,
+          out: origin.out,
+          speed: origin.speed,
+          ...patch,
+        }
+        setEditDoc({ ...current, clips: { ...current.clips, [clip.id]: entry } })
       }
 
       const move = (moveEvent: PointerEvent): void => apply(moveEvent.clientX)
@@ -1390,30 +1582,43 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
         window.removeEventListener("pointerup", up)
         setPast([...past(), before])
         setFuture([])
-        void persist(clips().map((item) => (item.id === clip.id ? latest : item)))
+        void persist(editDoc(), {
+          ts: new Date().toISOString(),
+          actor: "user",
+          target: clip.id,
+          action: mode,
+          field: "edit.json",
+          before: JSON.stringify({ start: origin.start, in: origin.in, out: origin.out }),
+          after: JSON.stringify({
+            start: editDoc().clips[clip.id]?.start,
+            in: editDoc().clips[clip.id]?.in,
+            out: editDoc().clips[clip.id]?.out,
+          }),
+        })
       }
       window.addEventListener("pointermove", move)
       window.addEventListener("pointerup", up)
     }
 
+    const label = (): string => (clip.text ?? clip.name).trim() || clip.name
     return (
       <div
         class="vclip vclip--inserted"
         classList={{ "is-active": isClipActive(clip.id) }}
         style={{ left: `${clip.start * pxPerSec()}px`, width: `${Math.max(20, clip.duration * pxPerSec())}px` }}
-        title={`${clip.name}（拖动移动 / 两侧手柄裁剪 / 双击删除）`}
+        title={`${label()}（拖动移动 / 两侧手柄裁剪 / 双击删除）`}
         onClick={(event) => {
           event.stopPropagation()
           setSelected({ kind: "clip", clipID: clip.id })
         }}
         onDblClick={(event) => {
           event.stopPropagation()
-          removeClip(clip.id)
+          deleteClip(clip)
         }}
         onPointerDown={(event) => begin(event as unknown as PointerEvent, "move")}
       >
         <span class="vclip__handle vclip__handle--l" onPointerDown={(event) => begin(event as unknown as PointerEvent, "trim-l")} />
-        <span class="vclip__label">{clip.name}</span>
+        <span class="vclip__label">{label()}</span>
         <span class="vclip__handle vclip__handle--r" onPointerDown={(event) => begin(event as unknown as PointerEvent, "trim-r")} />
       </div>
     )

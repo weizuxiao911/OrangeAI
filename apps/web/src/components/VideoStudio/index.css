@@ -543,6 +543,53 @@
   white-space: nowrap;
 }
 
+/* 片段检查器：两列属性网格 */
+.vinspector__clip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.vinspector__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.375rem 0.5rem;
+}
+.vinspector__grid label,
+.vinspector__wide {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
+  min-width: 0;
+  color: var(--fg-faint);
+  font-size: 0.625rem;
+}
+.vinspector__grid input,
+.vinspector__wide textarea {
+  width: 100%;
+  box-sizing: border-box;
+  height: 1.75rem;
+  padding: 0 0.375rem;
+  border-radius: 0.4375rem;
+  border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
+  background: var(--surface-strong);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+.vinspector__wide textarea {
+  height: auto;
+  min-height: 3.5rem;
+  padding: 0.375rem;
+  resize: vertical;
+  line-height: 1.5;
+}
+.vinspector__grid input:focus,
+.vinspector__wide textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
 /* 阶段列表 */
 .vstages {
   list-style: none;
