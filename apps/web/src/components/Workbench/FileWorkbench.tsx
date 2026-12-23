@@ -795,6 +795,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const visibleItems = createMemo(() => filteredTreeItems().slice(0, 400))
   const hiddenEntryCount = createMemo(() => filteredTreeItems().length - visibleItems().length)
   const [selected, setSelected] = createSignal<FileEntry | null>(null)
+  /** 选中的目录：与文件选中互斥，URL 的 ?path= 跟随最后选中的一项。 */
+  const [selectedDir, setSelectedDir] = createSignal<string | null>(null)
   const [kind, setKind] = createSignal<PreviewKind>("text")
   const [mode, setMode] = createSignal<Mode>("read")
   const [preview, setPreview] = createSignal("")
@@ -1577,9 +1579,20 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     return request
   }
 
+  /** 选中目录：写入 URL 定位并高亮；已有文件预览时收起，保证只有一处选中态。 */
+  const selectDirectory = (dir: string): void => {
+    setSelectedDir(dir)
+    if (selected()) {
+      setSelected(null)
+      resetPreview()
+    }
+    props.onSelectChange?.(dir)
+  }
+
   const toggleDirectory = async (relative: string): Promise<void> => {
     const dir = normalizeRelative(relative)
     setActiveDir(dir)
+    selectDirectory(dir)
     if (expandedDirs().has(dir)) {
       setDirExpanded(dir, false)
       return
@@ -1602,6 +1615,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     setDirErrors(new Map<string, string>())
     setActiveDir("")
     setSelected(null)
+    setSelectedDir(null)
     resetPreview()
     setError("")
     if (!directory) {
@@ -1763,6 +1777,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       releaseMedia()
     } else {
       setSelected({ path: full, type: "file" })
+      setSelectedDir(null)
       props.onSelectChange?.(full)
       resetPreview()
     }
@@ -2028,6 +2043,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (relative.length === 0) {
       setActiveDir("")
       setExpandedDirs(new Set<string>())
+      setSelectedDir(null)
       if (selected()) {
         setSelected(null)
         resetPreview()
@@ -2043,6 +2059,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     const parts = relative.split("/").filter(Boolean)
     if (target?.type === "directory") {
       setActiveDir(relative)
+      setSelectedDir(relative)
       if (selected()) {
         setSelected(null)
         resetPreview()
@@ -2716,7 +2733,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             type="button"
                             class="file-workbench__row file-workbench__row--tree"
                             classList={{
-                              "is-active": selected()?.path === entry.path,
+                              "is-active": selected()?.path === entry.path || (isDirectory && selectedDir() === entry.path),
                               "is-scope": isDirectory && activeDir() === entry.path,
                             }}
                             title={absolute()}

@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
 import type {
   CommandInfo,
@@ -888,12 +888,17 @@ export const Chatbot = (props: ChatbotProps) => {
   createEffect(() => {
     const target = routePath()
     const base = workspaceDirectory()
+    // 已生效的树根：?path= 只是树内选中（点击目录/文件）时保持根不变，
+    // 否则选中子目录会把资源管理整体重载到该目录。
+    const root = untrack(() => urlWorkRoot()) ?? untrack(() => workbenchDirectory())
     const inside = base !== undefined && target !== undefined && isSameOrInside(target, base)
+    const insideRoot = root !== undefined && target !== undefined && isSameOrInside(target, root)
     // URL 定位在当前工作目录内时沿用该根，相对路径才能对上文件树；根外才需要另选根。
     if (!target || inside) {
       setUrlWorkRoot(undefined)
       return
     }
+    if (insideRoot) return
     let cancelled = false
     onCleanup(() => {
       cancelled = true

@@ -203,10 +203,6 @@
 .file-workbench__row.is-scope .file-workbench__tree-caret {
   color: var(--accent-active);
 }
-.file-workbench__row.is-scope {
-  background: color-mix(in srgb, var(--tone-accent) 6%, transparent);
-  color: var(--fg);
-}
 .file-workbench__tree-state {
   display: flex;
   align-items: center;
