@@ -116,6 +116,8 @@ export interface FileWorkbenchProps {
   /** 在终端打开：传入目标绝对目录（文件取其所在目录）。 */
   readonly onOpenTerminal?: ((directory: string) => void) | undefined
   readonly onSelectChange?: ((path: string | undefined) => void) | undefined
+  /** 点击资源管理空白区：与顶栏项目路径一致，把 ?path= 指回项目根目录。 */
+  readonly onResetToRoot?: (() => void) | undefined
   readonly navigateRequest?: { readonly path: string; readonly nonce: number; readonly file?: string; readonly absolute?: string } | undefined
   readonly refreshNonce?: number | undefined
   /** Agent-changed absolute paths; a new nonce triggers a targeted refresh. */
@@ -2094,6 +2096,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (!props.directory) return
     lastNavigateNonce = request.nonce
     const target = request.absolute ?? request.path
+    console.log("[nav-debug]", request.nonce, request.absolute, request.path, props.directory)
     if (target.length > 0) void revealPath(target)
   })
 
@@ -2175,6 +2178,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     const relative = normalizeRelative(asRelative(input))
     const epoch = treeEpoch
     if (relative.length === 0) {
+      console.log("[nav-debug] reveal root branch", relative)
       setActiveDir("")
       setExpandedDirs(new Set<string>())
       setSelectedDir(null)
@@ -2846,6 +2850,11 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
             <div
               class="file-workbench__entries"
               ref={entriesEl}
+              onClick={(event) => {
+                // 只有点到列表空白处才回根；行、按钮、状态文字保持各自交互。
+                if (event.target !== event.currentTarget) return
+                props.onResetToRoot?.()
+              }}
               classList={{
                 "is-drag-over": dragOver(),
                 "is-drop-root": dragPath() !== null && dropDir() === "",

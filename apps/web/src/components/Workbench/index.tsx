@@ -148,12 +148,14 @@ export const Workbench = (props: WorkbenchProps) => {
   // URL 的 ?path= 每次外部变化都重新定位；刷新、前进后退、手动改地址都走这里。
   // 比较用 pathKey（统一分隔符与盘符大小写）：Windows 上目录/文件可能是反斜杠或正斜杠混写，
   // 逐字符比较会让自身写入被当成外部变化，触发「打开文件 → 重载 → 再打开」死循环。
-  let routeNonce = 0
+  // 定位请求共用一个单调递增的 nonce，避免不同来源（URL、顶栏、空白区）的请求号撞车被忽略。
+  let navigateNonce = 0
+  const nextNavigateNonce = (): number => ++navigateNonce
   createEffect(() => {
     const target = props.routePath
     if (!target) return
     if (lastWrittenPath !== undefined && pathKey(target) === pathKey(lastWrittenPath)) return
-    setNavigateRequest({ path: "", nonce: ++routeNonce, absolute: target })
+    setNavigateRequest({ path: "", nonce: nextNavigateNonce(), absolute: target })
   })
   const [terminalRequest, setTerminalRequest] = createSignal<
     { readonly directory: string; readonly nonce: number } | undefined
@@ -186,14 +188,13 @@ export const Workbench = (props: WorkbenchProps) => {
     syncURL(file)
   }
 
-  let rootResetNonce = 0
-  /** 点击顶栏项目路径：把 ?path= 重置为项目根目录，并让资源管理树回到根视图。 */
+  /** 点击顶栏项目路径或资源管理空白区：把 ?path= 重置为项目根目录，并让资源管理树回到根视图。 */
   const resetToProjectRoot = (): void => {
     const root = props.directory
     if (!root) return
     setSearchQuery("")
     syncURL(undefined)
-    setNavigateRequest({ path: "", nonce: ++rootResetNonce, absolute: root })
+    setNavigateRequest({ path: "", nonce: nextNavigateNonce(), absolute: root })
   }
 
   let lastDirectory: string | undefined
@@ -217,8 +218,8 @@ export const Workbench = (props: WorkbenchProps) => {
       target !== undefined && (pathKey(target) === pathKey(dir) || pathKey(target).startsWith(`${pathKey(dir)}/`))
     setNavigateRequest(
       targetInside
-        ? { path: "", nonce: Date.now(), absolute: target }
-        : { path: "", nonce: Date.now() },
+        ? { path: "", nonce: nextNavigateNonce(), absolute: target }
+        : { path: "", nonce: nextNavigateNonce() },
     )
   })
 
@@ -422,6 +423,7 @@ export const Workbench = (props: WorkbenchProps) => {
               directory={props.directory}
               filter={searchQuery()}
               onSelectChange={handleSelectChange}
+          onResetToRoot={resetToProjectRoot}
               navigateRequest={navigateRequest()}
               refreshNonce={refreshNonce() + (props.externalRefresh ?? 0)}
               changedPaths={changedPaths()}
