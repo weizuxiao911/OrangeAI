@@ -399,7 +399,7 @@ const VideoList = (props: {
   )
 }
 
-const VideoEditor = (props: { readonly sessionID: string }) => {
+const VideoEditor = (props: { readonly sessionID: string; readonly directory?: string | undefined }) => {
   const [project, setProject] = createSignal<Project | null>(null)
   const [loading, setLoading] = createSignal(true)
   const [note, setNote] = createSignal<string | null>(null)
@@ -446,8 +446,10 @@ const VideoEditor = (props: { readonly sessionID: string }) => {
   const reload = async (): Promise<void> => {
     setLoading(true)
     try {
-      const info = await fetch(`/api/session/${encodeURIComponent(props.sessionID)}`).then((r) => r.json())
-      const directory: string | undefined = info?.data?.location?.directory
+      const info = await fetch(`/api/session/${encodeURIComponent(props.sessionID)}`)
+        .then((r) => r.json())
+        .catch(() => undefined)
+      const directory: string | undefined = props.directory ?? info?.data?.location?.directory
       if (!directory) {
         setNote("没拿到会话工作目录")
         setProject(null)
@@ -2173,8 +2175,13 @@ export const VideoStudio = (props: {
   readonly sessionID?: string | undefined
   readonly onOpenProject: (sessionID: string | undefined) => void
   readonly embedded?: boolean | undefined
+  /** 由文件结构索引直接指定的工程根；省略时按会话目录。 */
+  readonly directory?: string | undefined
 }) => (
-  <Show when={props.sessionID} fallback={<VideoList embedded={props.embedded} onOpen={(id) => props.onOpenProject(id)} />}>
-    {(id) => <VideoEditor sessionID={id()} />}
+  <Show
+    when={props.sessionID}
+    fallback={<VideoList embedded={props.embedded} onOpen={(id) => props.onOpenProject(id)} />}
+  >
+    {(id) => <VideoEditor sessionID={id()} directory={props.directory} />}
   </Show>
 )
