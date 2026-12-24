@@ -850,7 +850,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const [scene, setScene] = createSignal<Scene>(sceneFromURL())
   /** 顶栏展示用标题：会话有真实标题时优先于场景名；SDK 默认标题不展示。 */
   const sessionDisplayTitle = (): string | undefined => displayableTitle(session()?.title)
-  // /video/:id 的会话 id。视频创作把自己渲染成右侧工作区的具象化编辑器。
+  // /video/:id 的会话 id（按场景路由还原会话）。
   const [videoSessionID, setVideoSessionID] = createSignal<string | undefined>(
     videoLocationFromURL().sessionID,
   )

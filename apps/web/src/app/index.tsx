@@ -26,7 +26,7 @@ const App = () => {
     window.history.replaceState(null, "", "/session")
     setLanding(false)
   }
-  // /video 仍是应用外壳：左侧对话、右侧把工作区具象成剪辑器。
+  // /video 仍是应用外壳：左侧对话，右侧为普通工作区。
   return (
     <Show when={landing()} fallback={<Chatbot />}>
       <PromoSplash onEnter={enter} />

@@ -40,7 +40,7 @@
 | --- | --- | --- | --- |
 | 开始工作 | `橙子AI` | `/session/{sessionID}` | 工作区（文件 + 内置浏览器） |
 | 编程开发 | `全栈开发` | `/coding/{sessionID}` | 工作区 |
-| 视频创作 | `视频创作` | `/video/{sessionID}` | 视频编辑器 |
+| 视频创作 | `视频创作` | `/video/{sessionID}` | 工作区 |
 | 游戏制作 | `游戏制作` | `/game/{sessionID}` | 工作区 |
 | 创意制造 | `创意大师` | `/creative/{sessionID}` | 工作区 |
 | 功能测试 | `自动化测试` | `/testing/{sessionID}` | 工作区 |
