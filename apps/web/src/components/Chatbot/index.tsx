@@ -1047,19 +1047,6 @@ export const Chatbot = (props: ChatbotProps) => {
     startFreshChat({ panel: "chat", agent, writeURL: () => writeVideoURL(undefined, "replace") })
   }
 
-  /** 从视频列表打开某个会话（VideoStudio 内点击）：只切会话与 URL，不碰工作区开合。 */
-  const openVideoProject = (sessionID: string | undefined): void => {
-    if (sessionID === undefined) {
-      openVideoCenter()
-      return
-    }
-    setScene("video")
-    setVideoSessionID(sessionID)
-    writeVideoURL(sessionID)
-    const match = sessions().find((info) => info.id === sessionID)
-    if (match && session()?.id !== sessionID) void openSession(match, { writeURL: false })
-  }
-
   const CODING_AGENT: AgentChoice = { id: "全栈开发", name: "全栈开发", mode: "primary" }
 
   /** 编程开发：进入场景总览，默认「全栈开发」代理，写 /coding。与视频创作同构。 */
@@ -6181,8 +6168,6 @@ export const Chatbot = (props: ChatbotProps) => {
             mode={scene() === "task" ? "task"
               : scene() === "app" ? "app"
               : "default"}
-            videoSessionID={videoSessionID()}
-            onOpenVideo={openVideoProject}
             appSection={isConfigSection(activePanel()) ? activePanel() as ConfigSection : "agents"}
             appAgents={agents()}
             appSkills={skills()}

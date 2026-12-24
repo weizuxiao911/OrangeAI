@@ -1,6 +1,5 @@
 import { Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { TaskCenter } from "../TaskCenter"
-import { VideoStudio } from "../VideoStudio"
 import { ConfigPanel, type ConfigPanelAgent, type ConfigPanelSkill } from "../ConfigCenter/ConfigPanel"
 import { BrowserPanel } from "./BrowserPanel"
 import { FileWorkbench, type AskContextPayload, type FileRequest } from "./FileWorkbench"
@@ -10,25 +9,14 @@ import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fil
 import { writeWorkbenchState, type ConfigSection } from "../../services/route"
 import { api } from "../../services/api"
 import { findRepoRoot, pathKey, resolveWorkspacePath } from "../../services/workspacePaths"
-import { indexWorkspace, type WorkspaceIndex } from "../../services/workspaceIndex"
 import "./Workbench.css"
-
-/** 读取工作区文本文件（结构索引用）。 */
-const readWorkspaceText = async (directory: string, path: string): Promise<string | null> => {
-  const encoded = path.split("/").map(encodeURIComponent).join("/")
-  const query = new URLSearchParams({ "location[directory]": directory })
-  const response = await fetch(`/api/fs/read/${encoded}?${query.toString()}`, { cache: "no-store" })
-  return response.ok ? response.text() : null
-}
 
 export interface WorkbenchProps {
   readonly project: string
   readonly session: string
   /** 会话稳定标识，终端按此缓存标签（切会话不丢）。 */
   readonly sessionKey: string
-  readonly mode: "default" | "task" | "video" | "app"
-  readonly videoSessionID?: string | undefined
-  readonly onOpenVideo?: ((sessionID: string | undefined) => void) | undefined
+  readonly mode: "default" | "task" | "app"
   readonly appSection?: ConfigSection | undefined
   readonly appAgents?: readonly ConfigPanelAgent[] | undefined
   readonly appSkills?: readonly ConfigPanelSkill[] | undefined
@@ -118,30 +106,6 @@ export const Workbench = (props: WorkbenchProps) => {
   const [repoRoot, setRepoRoot] = createSignal<string | undefined>(undefined)
   const [changesMode, setChangesMode] = createSignal(false)
   const [changeCount, setChangeCount] = createSignal(0)
-  // 文件结构索引：打开的项目根若匹配某种结构，内容区切换成对应编辑器，资源区可切换。
-  const [workspaceIndex, setWorkspaceIndex] = createSignal<WorkspaceIndex | undefined>(undefined)
-  const [structureTab, setStructureTab] = createSignal<"editor" | "resources">("editor")
-  createEffect(() => {
-    const directory = props.directory
-    const mode = props.mode
-    if (mode !== "default" || !directory) {
-      setWorkspaceIndex(undefined)
-      return
-    }
-    let cancelled = false
-    onCleanup(() => {
-      cancelled = true
-    })
-    void indexWorkspace(directory, readWorkspaceText)
-      .then((index) => {
-        if (cancelled) return
-        setWorkspaceIndex(index)
-        if (index) setStructureTab("editor")
-      })
-      .catch(() => {
-        if (!cancelled) setWorkspaceIndex(undefined)
-      })
-  })
 
   createEffect(() => {
     const directory = props.directory
@@ -256,30 +220,6 @@ export const Workbench = (props: WorkbenchProps) => {
     )
   })
 
-  const renderFileWorkbench = () => (
-          <FileWorkbench
-            directory={props.directory}
-            filter={searchQuery()}
-            onSelectChange={handleSelectChange}
-        onResetToRoot={resetToProjectRoot}
-            navigateRequest={navigateRequest()}
-            refreshNonce={refreshNonce() + (props.externalRefresh ?? 0)}
-            changedPaths={changedPaths()}
-            changedOpen={changedOpen()}
-            changedNonce={changedNonce()}
-            onSelectProject={props.onSelectProject}
-            onToast={props.onToast}
-            onSendToChat={props.onSendToChat}
-            onAskAI={props.onAskAI}
-            onAttachImage={props.onAttachImage}
-            onOpenTerminal={(directory) => setTerminalRequest({ directory, nonce: Date.now() })}
-            request={props.fileRequest}
-            repoRoot={repoRoot()}
-            changesMode={changesMode()}
-            onChangesCount={setChangeCount}
-          />
-  )
-
   return (
     <aside class="workbench-panel" aria-label="工作区">
       <header class="workbench-panel__head">
@@ -288,9 +228,7 @@ export const Workbench = (props: WorkbenchProps) => {
             when={props.mode === "default"}
             fallback={
               <strong class="workbench-panel__label">
-                {props.mode === "video" ? "视频创作"
-                  : props.mode === "app" ? "应用管理"
-                  : "定时任务"}
+                {props.mode === "app" ? "应用管理" : "定时任务"}
               </strong>
             }
           >
@@ -449,9 +387,6 @@ export const Workbench = (props: WorkbenchProps) => {
         }}
       >
         <Switch>
-          <Match when={props.mode === "video"}>
-            <VideoStudio embedded sessionID={props.videoSessionID} onOpenProject={props.onOpenVideo ?? (() => undefined)} />
-          </Match>
           <Match when={props.mode === "task"}>
             <TaskCenter
               onToast={props.onToast}
@@ -476,40 +411,27 @@ export const Workbench = (props: WorkbenchProps) => {
             <Show
               when={props.browser !== undefined}
               fallback={
-                <Show when={workspaceIndex()} fallback={renderFileWorkbench()}>
-                  {(index) => (
-                    <section class="workbench-panel__structured">
-                      <div class="workbench-panel__tabs" role="tablist" aria-label="项目视图">
-                        <button
-                          type="button"
-                          role="tab"
-                          classList={{ "is-active": structureTab() === "editor" }}
-                          onClick={() => setStructureTab("editor")}
-                        >
-                          {index().editorLabel}
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          classList={{ "is-active": structureTab() === "resources" }}
-                          onClick={() => setStructureTab("resources")}
-                        >
-                          {index().resourcesLabel}
-                        </button>
-                      </div>
-                      <Show when={structureTab() === "editor"} fallback={renderFileWorkbench()}>
-                        <div class="workbench-panel__structure-body">
-                          <VideoStudio
-                            embedded
-                            sessionID={props.sessionKey}
-                            directory={index().root}
-                            onOpenProject={props.onOpenVideo ?? (() => undefined)}
-                          />
-                        </div>
-                      </Show>
-                    </section>
-                  )}
-                </Show>
+            <FileWorkbench
+              directory={props.directory}
+              filter={searchQuery()}
+              onSelectChange={handleSelectChange}
+          onResetToRoot={resetToProjectRoot}
+              navigateRequest={navigateRequest()}
+              refreshNonce={refreshNonce() + (props.externalRefresh ?? 0)}
+              changedPaths={changedPaths()}
+              changedOpen={changedOpen()}
+              changedNonce={changedNonce()}
+              onSelectProject={props.onSelectProject}
+              onToast={props.onToast}
+              onSendToChat={props.onSendToChat}
+              onAskAI={props.onAskAI}
+              onAttachImage={props.onAttachImage}
+              onOpenTerminal={(directory) => setTerminalRequest({ directory, nonce: Date.now() })}
+              request={props.fileRequest}
+              repoRoot={repoRoot()}
+              changesMode={changesMode()}
+              onChangesCount={setChangeCount}
+            />
               }
             >
               <BrowserPanel
