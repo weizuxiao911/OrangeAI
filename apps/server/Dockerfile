@@ -33,14 +33,16 @@ COPY --from=builder /repo/web/dist ./web/dist
 COPY --from=builder /repo/server/resources/.config/opencode /app/.config/opencode
 
 # 所有路径由 launcher 注入；server 只认 APP_ROOT，opencode 的 ~ 映射到它。
+# 默认只绑定容器内回环地址：需要端口映射时显式注入 HOST=0.0.0.0、
+# ALLOW_REMOTE=true 与 EDGE_AUTH_TOKEN，否则 server 会拒绝启动。
 ENV APP_ROOT=/app \
     WEB_APP=/app/web/dist \
     PORT=34096 \
-    HOST=0.0.0.0 \
+    HOST=127.0.0.1 \
     NODE_ENV=production
-# 容器内绑 0.0.0.0 是 docker 端口映射必需（项目源码默认仍只绑 127.0.0.1）。
-# 无边缘鉴权：对外暴露前须在容器外自行加反向代理鉴权，不要直接公开 34096。
+# 不要直接把 34096 暴露到公网；对外访问应经反向代理限制路由并启用边缘令牌。
 
-EXPOSE 34096
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD bun -e "const port=process.env.PORT||'34096'; const r=await fetch('http://127.0.0.1:'+port+'/health'); process.exit(r.ok?0:1)"
 
 CMD ["bun", "server/src/index.ts"]

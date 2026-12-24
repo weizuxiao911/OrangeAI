@@ -36,7 +36,22 @@ const patch = async (url: URL): Promise<void> => {
 }
 
 await patch(new URL("../apps/package.json", import.meta.url))
+await patch(new URL("../apps/server/package.json", import.meta.url))
+await patch(new URL("../apps/web/package.json", import.meta.url))
 await patch(new URL("../apps/desktop/src-tauri/tauri.conf.json", import.meta.url))
+
+// app-info.ts 的未注入回退值也和版本契约保持一致。
+const canonical = normalize(parsed.version)
+const appInfoUrl = new URL("../apps/server/src/app-info.ts", import.meta.url)
+const appInfoText = await Bun.file(appInfoUrl).text()
+const appInfoPattern = /(const APP_VERSION = normalizeVersion\(process\.env\.APP_VERSION \?\? ""\) \?\? ")(\d{3}\.\d{3}\.\d{3})(")/
+if (!appInfoPattern.test(appInfoText)) {
+  throw new Error("apps/server/src/app-info.ts 未找到可替换的 APP_VERSION 回退值")
+}
+await Bun.write(
+  appInfoUrl,
+  appInfoText.replace(appInfoPattern, (_match, prefix: string, _old: string, suffix: string) => `${prefix}${canonical}${suffix}`),
+)
 
 // 托盘壳的显示版本来自 env!("CARGO_PKG_VERSION")，必须同步 Cargo.toml。
 const patchCargo = async (url: URL): Promise<void> => {

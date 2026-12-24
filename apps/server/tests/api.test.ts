@@ -36,12 +36,13 @@ describe("embedded OpenCode V2 service", () => {
       databasePath: join(workspace, "test.db"),
       credentialStatePath: join(workspace, "global-credentials.json"),
       logLevel: "error",
-      corsOrigins: ["*"],
+      corsOrigins: [],
       eventsPersist: false,
       reuseGlobalCredentials: false,
       maxBodyBytes: 8 * 1024 * 1024,
       openapiPath: join(import.meta.dir, "..", "src", "contract", "openapi.json"),
       webappDir: webapp,
+      workspaceRoots: [workspace],
     }
     const logger = createLogger("error")
     host = await createEmbeddedHost(config, logger)
@@ -348,6 +349,43 @@ describe("embedded OpenCode V2 service", () => {
       socket.close()
       await client.pty.remove({ ptyID }).catch(() => undefined)
     }
+  })
+
+  test("rejects pty WebSocket handshakes from untrusted origins or outside the workspace", async () => {
+    const wsBase = address.replace(/^http/, "ws")
+    const inside = encodeURIComponent(workspace)
+    const outside = encodeURIComponent(join(workspace, "..", "outside-pty"))
+    const expectRejected = (url: string, options: ConstructorParameters<typeof WebSocket>[2]): Promise<number> =>
+      new Promise((resolve, reject) => {
+        const socket = new WebSocket(url, undefined, options)
+        socket.once("open", () => {
+          socket.terminate()
+          reject(new Error("WebSocket connection should have been rejected"))
+        })
+        socket.once("unexpected-response", (_request, response) => {
+          response.resume()
+          resolve(response.statusCode ?? 0)
+        })
+        socket.once("error", () => resolve(0))
+      })
+
+    const evilOrigin = await expectRejected(
+      `${wsBase}/api/pty/missing/connect?location[directory]=${inside}`,
+      { origin: "http://evil.example" },
+    )
+    expect(evilOrigin).toBe(403)
+
+    const spoofedHost = await expectRejected(
+      `${wsBase}/api/pty/missing/connect?location[directory]=${inside}`,
+      { headers: { host: "evil.example" } },
+    )
+    expect(spoofedHost).toBe(403)
+
+    const outsideDirectory = await expectRejected(
+      `${wsBase}/api/pty/missing/connect?location[directory]=${outside}`,
+      {},
+    )
+    expect(outsideDirectory).toBe(403)
   })
 
   test("dispatches the official plugin RPC route", async () => {

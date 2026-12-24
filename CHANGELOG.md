@@ -3,6 +3,23 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.9（2026-12-25）
+
+- 版本号由 `0.4.8` 递增至 `0.4.9`（`000.004.009`）；`0.4.8` 已发布 tag `macos-arm64-v0.4.8` 与 Release 资产，不再原地复用。
+
+- 新增并修订 `docs/A2A互联设计.md`，定义运行时实例加入可信组织、按项目协同分工、A2A 公网互联及用户随时介入的设计方案。
+- 新增 `docs/功能与质量问题清单.md`：记录现有实现的访问边界、文件接口、HTML 预览、凭据同步、SSE/断连等 18 项问题，以及对照 A2A 设计的 6 项落地缺口与整改优先级。
+- 新增「AI 操作画面」独立入口（工作区顶栏 AI 图标，无页签）：`/api/browser/*` 与出厂插件 `web-automation`（`web.*` 工具：open/snapshot/click/fill/type/press/evaluate/wait/screenshot/logs/reload/status）；AI 使用独立 headless Chrome/Edge/Chromium（CDP）profile，实时画面可见、可点击/滚动/输入介入，不影响用户窗口与焦点；画面内叠加模拟鼠标光标（从上一位置滑动到目标、点击波纹、输入中/按键提示），随动作刷新截图；面板尺寸自适应 headless 视口（截图与显示区域同尺寸，无缩放留白）；跨 macOS / Windows / Linux。
+- 「内置浏览器」入口恢复为此前 iframe 方案：地址栏、后退/前进/刷新、最近访问、在系统浏览器打开；与「AI 操作画面」两个入口互不共用页面。
+- AI 自动化按会话/窗口隔离并自动打开 UI：`web.*` 用 `context.sessionID` 调 `/api/browser/s/<sessionID>/*`，每会话独立浏览器与 profile；Chatbot 轮询当前会话状态，AI 出现新动作时自动打开本窗口工作区「AI 操作画面」；多个浏览器窗口互不影响。移除全局 presence/多端口适配；交付版固定端口 34096。新增出厂技能 `skills/ai-browser-automation/SKILL.md`（AI 浏览器自动化）。
+- 清理工作区残留视频业务组件：删除未挂载的 `VideoStudio` 组件与前端视频编辑/清单服务（`videoEdit` / `videoShots` / `videoLayers` / `videoManifest` / `videoProject`）；`/video` 只保留对话场景与视频创作专家，不再由场景把普通目录改写成视频工程或强制工作区形态；工作区默认统一为【资源管理+内容区+终端】，后续业务组件按内容格式检测接入并支持切回默认。
+- Git 变更列表每行先显示文件名，后面弱化显示项目相对目录（悬停可看完整相对路径，超宽可横向滚动）。
+- AI 操作画面：视觉窗口尺寸与 headless viewport 1:1 同步（`ResizeObserver` → `/api/browser/resize` → CDP `setDeviceMetricsOverride`），不再固定 1440×900 后缩放留白；模拟鼠标光标按路径分段移动并带点击波纹/输入提示。
+- 新增本机后台 Computer Use（macOS 首发）：`computer` 插件工具（窗口/应用列表、AX 快照、截图、后台 press/set_value/focus/type/key/click_at/scroll/open_app），server `/api/computer/*` 原子接口与 SSE 状态，组件 `ComputerPanel` 保留为可选可视化（当前工作区两个入口均为浏览器）；不移动用户鼠标、不抢焦点，支持请求并检查辅助功能与屏幕录制权限。
+- 修复问题清单 1–18 并在文档中以删除线标记：默认 CORS 收紧为同源；`/api/fs/*` 与 `location.directory` 校验允许根目录（含用户挂载项目）并处理符号链接越界；无 `WEB_APP` 时不再回退进程工作目录；HTML 预览改为 `allow-scripts` 不透明源 + 白名单 `postMessage` 桥接；非回环监听必须显式 `ALLOW_REMOTE=true` 且配置 `EDGE_AUTH_TOKEN`；PTY WebSocket 握手增加 Host/Origin/令牌与目录校验；二进制响应改为 `private, no-store`；移动/复制冲突返回 409 且不自动建父目录；全局凭据同步支持更新、仅清理受管 ID、损坏状态保守跳过、远端请求 3 秒超时并后台导入；非 SSE 断连取消上游信号；SSE 背压等待在断连时退出；`openPath` 处理子进程启动失败；错误映射补齐且不回传本地路径；统一版本字段与 `version:check`（版本线递增至 `0.4.9`）；文档 operation 口径统一为 215；补充 server 安全/生命周期/凭据/PTY 测试与 web 路由及预览沙箱浏览器测试。
+
+- 本地打包 macOS arm64 安装包 `dist/橙子AI.dmg`（版本 `0.4.9`，未发布到 GitHub Releases；含 Computer Use helper 与受管 Web 自动化浏览器）。清理残留视频业务组件合入后，按同一版本号原地重建 dmg（最终 SHA-256 `2035d8fd038f779bee8a9695dff912d7d481b1dc2eada9044f1b885be1a92e8e`）。`0.4.8` 已发布 tag `macos-arm64-v0.4.8` 与 Release 资产，不再原地复用。
+
 ## 0.4.8（2026-12-24）
 
 - 修复 macOS 安装后「完整磁盘访问权限」多出 `OrangeAI-tray` 服务项、后台有两个橙子AI进程：托盘改回主进程内直接创建，去掉复制到 `~/.OrangeAI/bin/OrangeAI-tray` 的独立 helper 进程；启动时自动清理旧 helper 副本。

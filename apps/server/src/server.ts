@@ -17,6 +17,15 @@ import { buildSdkInput } from "./api/input.ts"
 import { browseDirectory, copyPath, makeDirectory, movePath, openPath, removePath, statPath } from "./api/fs.ts"
 import { sendSse } from "./api/sse.ts"
 import { registerPtyWebSocket } from "./api/terminal.ts"
+import { registerComputerRoutes } from "./api/computer.ts"
+import { registerBrowserRoutes } from "./api/browser.ts"
+import {
+  hasValidEdgeToken,
+  isConfiguredOrigin,
+  isEdgeAuthExemptPath,
+  isRequestAllowedByOrigin,
+} from "./edge-guard.ts"
+import { resolveAllowedPath, workspaceRootsForHost } from "./workspace-access.ts"
 import { deleteGlobalCredential, syncGlobalCredentials } from "./global-credentials.ts"
 import { ARCH, PLATFORM, SERVICE_VERSION } from "./app-info.ts"
 
@@ -66,11 +75,36 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
   })
 
   await app.register(cors, {
-    origin: config.corsOrigins.includes("*") ? true : [...config.corsOrigins],
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true)
+      return callback(null, isConfiguredOrigin(config, origin))
+    },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ALLOWED_HEADERS,
     exposedHeaders: EXPOSED_HEADERS,
     maxAge: 86_400,
+  })
+
+  app.addHook("onRequest", async (request, reply) => {
+    if (!isRequestAllowedByOrigin(request, config)) {
+      logger.warn("request rejected by origin guard", {
+        method: request.method,
+        path: pathOf(request),
+        origin: request.headers.origin,
+        host: request.headers.host,
+      })
+      return reply.status(403).send({ _tag: "ForbiddenError", message: "Origin not allowed" })
+    }
+    if (request.method === "OPTIONS") return
+    const pathname = pathOf(request)
+    if (isEdgeAuthExemptPath(pathname)) return
+    if (!hasValidEdgeToken(request, config)) {
+      logger.warn("request rejected by edge token", {
+        method: request.method,
+        path: pathname,
+      })
+      return reply.status(401).send({ _tag: "UnauthorizedError", message: "Authentication required" })
+    }
   })
 
   // Binary writes are the only non-JSON body in the V2 contract.
@@ -91,7 +125,12 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
     logger.error("http server error", { error })
   })
 
-  const webappAvailable = await isDirectory(config.webappDir)
+  const webappAvailable = config.webappDir.length > 0 && (await isDirectory(config.webappDir))
+  if (config.webappDir.length > 0 && !webappAvailable) {
+    logger.warn("WEB_APP is not a directory; static webapp is disabled", { webappDir: config.webappDir })
+  } else if (config.webappDir.length === 0) {
+    logger.warn("WEB_APP is not set; static webapp is disabled")
+  }
   let openapi: Promise<string> | undefined
 
   app.addHook("onResponse", async (request, reply) => {
@@ -118,13 +157,17 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
     return reply.send(await openapi)
   })
 
-  app.get("/api/fs/browse", (request, reply) => browseDirectory(request, reply, config.appRoot))
-  app.get("/api/fs/stat", (request, reply) => statPath(request, reply, config.appRoot))
-  app.post("/api/fs/mkdir", (request, reply) => makeDirectory(request, reply, config.appRoot))
-  app.delete("/api/fs/remove", (request, reply) => removePath(request, reply, config.appRoot))
-  app.post("/api/fs/move", (request, reply) => movePath(request, reply, config.appRoot))
-  app.post("/api/fs/copy", (request, reply) => copyPath(request, reply, config.appRoot))
-  app.post("/api/fs/open", (request, reply) => openPath(request, reply, config.appRoot))
+  const fsRoots = async (): Promise<readonly string[]> =>
+    await workspaceRootsForHost(host, config.workspaceRoots)
+  app.get("/api/fs/browse", async (request, reply) => await browseDirectory(request, reply, await fsRoots()))
+  app.get("/api/fs/stat", async (request, reply) => await statPath(request, reply, await fsRoots()))
+  app.post("/api/fs/mkdir", async (request, reply) => await makeDirectory(request, reply, await fsRoots()))
+  app.delete("/api/fs/remove", async (request, reply) => await removePath(request, reply, await fsRoots()))
+  app.post("/api/fs/move", async (request, reply) => await movePath(request, reply, await fsRoots()))
+  app.post("/api/fs/copy", async (request, reply) => await copyPath(request, reply, await fsRoots()))
+  app.post("/api/fs/open", async (request, reply) => await openPath(request, reply, await fsRoots(), logger))
+  registerComputerRoutes(app, { config, logger })
+  registerBrowserRoutes(app, { config, logger })
 
   for (const operation of operations) {
     const url = fastifyPath(operation.path)
@@ -192,10 +235,12 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
       })
     }
 
-    const file = await readWebappFile(config.webappDir, pathname)
-    if (file) {
-      reply.type(file.type).header("cache-control", "no-cache")
-      return request.method === "HEAD" ? reply.send() : reply.send(file.body)
+    if (webappAvailable && config.webappDir) {
+      const file = await readWebappFile(config.webappDir, pathname)
+      if (file) {
+        reply.type(file.type).header("cache-control", "no-cache")
+        return request.method === "HEAD" ? reply.send() : reply.send(file.body)
+      }
     }
 
     // 只有定义过的场景路由回退到 index.html；未定义路径一律 404。
@@ -211,7 +256,7 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
       /^\/(?:agents|skills|plugins|mcps)(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
     ]
     const isSpaRoute = SPA_ROUTES.some((pattern) => pattern.test(pathname))
-    if (isSpaRoute && request.headers.accept?.includes("text/html")) {
+    if (isSpaRoute && request.headers.accept?.includes("text/html") && webappAvailable && config.webappDir) {
       const index = await readWebappFile(config.webappDir, "/")
       if (index) {
         reply.type(index.type).header("cache-control", "no-cache")
@@ -275,12 +320,40 @@ const handleOperation = async (
   const controller = new AbortController()
   const sse = operation.response === "sse"
   const onAbort = (): void => controller.abort()
-  if (sse) reply.raw.once("close", onAbort)
-  else request.raw.once("aborted", onAbort)
+  const onRequestAborted = (): void => controller.abort()
+  let responseFinished = false
+  const onResponseFinish = (): void => {
+    responseFinished = true
+  }
+  const onResponseClose = (): void => {
+    if (!responseFinished) controller.abort()
+  }
+  if (sse) {
+    reply.raw.once("close", onAbort)
+  } else {
+    // Node emits `close` (not `aborted`) on clients that disconnect after
+    // sending the request body. Wait for `finish` before treating close as
+    // an abort so normal responses are never cancelled.
+    reply.raw.once("finish", onResponseFinish)
+    reply.raw.once("close", onResponseClose)
+    request.raw.once("aborted", onRequestAborted)
+  }
   // Global shutdown (SIGTERM/SIGINT) must also cancel in-flight streams.
   context.shutdownSignal.addEventListener("abort", onAbort, { once: true })
 
   try {
+    if (
+      built.explicitDirectory !== undefined ||
+      (operation.id === "pty.create" && typeof built.value.cwd === "string" && built.value.cwd.trim())
+    ) {
+      const allowedRoots = await workspaceRootsForHost(context.host, context.config.workspaceRoots)
+      if (built.explicitDirectory !== undefined) {
+        await resolveAllowedPath(built.explicitDirectory, allowedRoots, allowedRoots[0])
+      }
+      if (operation.id === "pty.create" && typeof built.value.cwd === "string" && built.value.cwd.trim()) {
+        await resolveAllowedPath(built.value.cwd, allowedRoots, allowedRoots[0])
+      }
+    }
     if (LIVE_SYNC_OPERATIONS.has(operation.id)) {
       await syncGlobalCredentials(
         context.host,
@@ -304,12 +377,19 @@ const handleOperation = async (
     const result = await invoke(operation, built, context.host, controller.signal)
     if (operation.id === "credential.remove") {
       const credentialID = params.credentialID
-      if (credentialID) await deleteGlobalCredential(credentialID, context.logger)
+      if (credentialID) {
+        await deleteGlobalCredential(credentialID, context.logger, context.config.credentialStatePath)
+      }
     }
     return sendResult(operation, result, request, reply)
   } finally {
-    if (sse) reply.raw.off("close", onAbort)
-    else request.raw.off("aborted", onAbort)
+    if (sse) {
+      reply.raw.off("close", onAbort)
+    } else {
+      reply.raw.off("finish", onResponseFinish)
+      reply.raw.off("close", onResponseClose)
+      request.raw.off("aborted", onRequestAborted)
+    }
     context.shutdownSignal.removeEventListener("abort", onAbort)
   }
 }
@@ -372,7 +452,7 @@ const sendResult = (
     const bytes = toBytes(result)
     if (!bytes) throw new Error(`Expected binary SDK output for ${operation.id}`)
     reply.header("content-type", "application/octet-stream")
-    reply.header("cache-control", "public, max-age=0, must-revalidate")
+    reply.header("cache-control", "private, no-store")
     reply.header("accept-ranges", "bytes")
     return rangeReply(bytes, request, reply)
   }
@@ -513,6 +593,7 @@ const readWebappFile = async (
   root: string,
   pathname: string,
 ): Promise<{ body: Buffer; type: string } | null> => {
+  if (!root || root.trim().length === 0) return null
   const resolvedRoot = resolve(root)
   const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "")
   const filePath = resolve(resolvedRoot, relative)

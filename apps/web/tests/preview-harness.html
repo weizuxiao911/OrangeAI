@@ -1,0 +1,81 @@
+<!doctype html><html><body><pre id="log"></pre><img id="gate" src="/pending" width="1" height="1">
+<script type="module">
+import { buildHtmlPreview } from "/htmlPreview.js"
+const results = { messages: [], assetRequests: [], assetResponses: [], errors: [] }
+let released = false
+const release = () => { if (released) return; released = true; document.getElementById("gate").src = "data:image/gif;base64,R0lGODlhAQABAAAAACw=" }
+setTimeout(release, 3000)
+const log = () => document.documentElement.setAttribute("data-results", JSON.stringify(results))
+window.addEventListener("error", (e) => { results.errors.push(String(e.message)); log() })
+window.addEventListener("unhandledrejection", (e) => { results.errors.push(String(e.reason)); log() })
+localStorage.setItem("orangeai-secret", "parent")
+let frame
+window.addEventListener("message", async (event) => {
+  const data = event.data
+  if (!data || typeof data !== "object") return
+  if (data.source === "orangeai-preview") {
+    if (data.type === "asset") {
+      results.assetRequests.push(data.url)
+      try {
+        const target = new URL(data.url, location.origin)
+        const allowed = target.origin === location.origin && target.pathname.startsWith("/api/fs/read/") && target.searchParams.get("location[directory]") === "/workspace"
+        if (!allowed) {
+          frame.contentWindow.postMessage({ source: "orangeai-preview", type: "asset-response", id: data.id, ok: false, status: 403, contentType: "", body: null }, "*")
+          return
+        }
+        const res = await fetch(target.pathname + target.search)
+        const body = res.ok ? await res.arrayBuffer() : null
+        results.assetResponses.push({ ok: res.ok, status: res.status, bytes: body ? body.byteLength : 0 })
+        frame.contentWindow.postMessage({ source: "orangeai-preview", type: "asset-response", id: data.id, ok: res.ok, status: res.status, contentType: res.headers.get("content-type") || "", body }, "*", body ? [body] : [])
+      } catch (e) { results.errors.push("asset:" + e) }
+      log()
+      return
+    }
+    results.messages.push({ type: data.type, title: data.title, text: data.text, rich: typeof data.rich === "string", list: data.list || null })
+    if (data.type === "ready" && frame) frame.contentWindow.postMessage({ source: "orangeai-preview", type: "picker", enabled: true }, "*")
+    log()
+    return
+  }
+  if (data.source === "orangeai-test" && data.type === "test") {
+    results.preview = data.value
+    log()
+    release()
+  }
+})
+const source = `<!doctype html><html><body>
+<h1 id="title">Hello preview</h1>
+<img id="pic" src="./pixel.png" width="10" height="10">
+<script>(function(){
+  var out = {};
+  try { void window.parent.document.title; out.parentAccess = "allowed"; } catch (e) { out.parentAccess = "blocked"; }
+  try { out.parentStorage = window.localStorage.getItem("orangeai-secret") === null ? "no-parent-value" : "leaked"; } catch (e) { out.parentStorage = "blocked"; }
+  try { window.localStorage.setItem("x", "1"); out.ownStorage = window.localStorage.getItem("x") === "1" ? "memory-only" : "weird"; } catch (e) { out.ownStorage = "blocked"; }
+  out.boot = "pending"; out.data = "pending"; out.image = "pending";
+  var bootDone = fetch("${location.origin}/api/boot").then(function(r){ out.boot = r.status; }).catch(function(){ out.boot = "rejected"; });
+  var dataDone = fetch("./data.json").then(function(r){ return r.json(); }).then(function(j){ out.data = j.value; }).catch(function(e){ out.data = "error:" + e.message; });
+  var img = document.getElementById("pic");
+  var imageDone = new Promise(function(resolve){
+    function checkImg(){ out.image = img.complete && img.naturalWidth > 0 ? "loaded" : "failed"; resolve(); }
+    if (img.complete) checkImg(); else { img.addEventListener("load", checkImg); img.addEventListener("error", checkImg); }
+  });
+  Promise.all([bootDone, dataDone, imageDone]).then(function(){
+    setTimeout(function(){
+      document.getElementById("title").click();
+      var range = document.createRange(); range.selectNodeContents(document.getElementById("title"));
+      var sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      window.parent.postMessage({ source: "orangeai-test", type: "test", value: out }, "*");
+    }, 50);
+  });
+})();<\/script></body></html>`
+const html = await buildHtmlPreview(source, "index.html", "/workspace", location.origin)
+results.htmlHasSameOrigin = html.includes("allow-same-origin")
+results.htmlHasBridge = html.includes("orangeai-preview")
+results.htmlImageInlined = html.includes("data:image/png;base64")
+frame = document.createElement("iframe")
+frame.id = "preview"
+frame.sandbox = "allow-scripts"
+frame.srcdoc = html
+document.body.appendChild(frame)
+log()
+</script></body></html>

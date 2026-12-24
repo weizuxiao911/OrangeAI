@@ -1,6 +1,6 @@
 {
   "name": "OrangeAI",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "private": true,
   "type": "module",
   "description": "Embedded OpenCode host and web workbench, organized as Bun workspaces.",
@@ -16,7 +16,7 @@
     "build": "bun run webapp:build",
     "restart": "bash ../scripts/dev-restart.sh",
     "typecheck": "bun run --filter '*' typecheck",
-    "test": "bun run --filter @OrangeAI/server test",
+    "test": "bun run --filter '*' test",
     "contract:update": "bun run --filter @OrangeAI/server contract:update",
     "contract:generate": "bun run --filter @OrangeAI/server contract:generate",
     "contract:check": "bun run --filter @OrangeAI/server contract:check",

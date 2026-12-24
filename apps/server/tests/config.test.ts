@@ -40,4 +40,38 @@ describe("storage configuration", () => {
       )
     })
   })
+
+  test("defaults CORS to same-origin only and keeps workspace roots scoped", async () => {
+    await withTempRoot(async (root) => {
+      const config = await loadConfig({ APP_ROOT: root })
+      expect(config.corsOrigins).toEqual([])
+      expect(config.workspaceRoots).toEqual([
+        join(root, "projects"),
+        join(root, ".config", "opencode"),
+      ])
+      const empty = await loadConfig({ APP_ROOT: root, CORS_ORIGINS: "" })
+      expect(empty.corsOrigins).toEqual([])
+      const explicit = await loadConfig({ APP_ROOT: root, CORS_ORIGINS: "http://a.example, http://b.example" })
+      expect(explicit.corsOrigins).toEqual(["http://a.example", "http://b.example"])
+      const extra = await loadConfig({ APP_ROOT: root, WORKSPACE_ROOTS: join(root, "shared") })
+      expect(extra.workspaceRoots).toContain(join(root, "shared"))
+    })
+  })
+
+  test("refuses non-loopback binding without explicit remote opt-in and token", async () => {
+    await withTempRoot(async (root) => {
+      await expect(loadConfig({ APP_ROOT: root, HOST: "0.0.0.0" })).rejects.toThrow(/ALLOW_REMOTE/)
+      await expect(
+        loadConfig({ APP_ROOT: root, HOST: "0.0.0.0", ALLOW_REMOTE: "true" }),
+      ).rejects.toThrow(/EDGE_AUTH_TOKEN/)
+      const allowed = await loadConfig({
+        APP_ROOT: root,
+        HOST: "0.0.0.0",
+        ALLOW_REMOTE: "true",
+        EDGE_AUTH_TOKEN: "secret",
+      })
+      expect(allowed.hostname).toBe("0.0.0.0")
+      expect(allowed.edgeAuthToken).toBe("secret")
+    })
+  })
 })

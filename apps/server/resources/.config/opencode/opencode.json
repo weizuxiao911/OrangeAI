@@ -3,6 +3,8 @@
   "model": "opencode/hy4-flash-free",
   "default_agent": "橙子AI",
   "plugins": [
-    "./plugins/ui-commands"
+    "./plugins/ui-commands",
+    "./plugins/computer-use",
+    "./plugins/web"
   ]
 }

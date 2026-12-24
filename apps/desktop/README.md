@@ -11,7 +11,7 @@ Tauri 托盘应用：常驻系统托盘（macOS 菜单栏 / Windows 托盘），
 3. **打开工作台**：`open http://127.0.0.1:{端口}/`（系统默认浏览器）；
 4. **优雅退出**：退出 / SIGINT / SIGTERM 时先给 server 发 SIGTERM（3s 超时才 SIGKILL），再收掉托盘。
 
-**端口自动探测**：从 `34096` 起尝试 bind，选第一个空闲端口（最多顺延 100 个），经 `PORT` 传给 server。客户机若占用了 34096 会自动用 34097 等。托盘菜单的状态项会显示实际端口（如 `server：运行中 :34097`），「打开工作台」也用该端口。
+**固定端口**：交付版始终使用 `127.0.0.1:34096`（经 `PORT` 传给 server），不再扫描顺延端口；托盘状态与「打开工作台」均固定指向 :34096。
 
 **为什么用 runtime.tar**：bun 的 `node_modules` 是「`.bun/` 实体 + 符号链接」布局，而 Tauri 复制 bundle resources 时会破坏符号链接，导致 server 启动即报 `Cannot find package`。因此把整个 runtime 打成 `runtime.tar`（tar 保留符号链接），Tauri 只复制这一个归档文件；壳首次启动时解压到 `~/.OrangeAI/runtime/`（可由 APP_ROOT 覆盖），用其中的 bun 启动 server。客户机无需安装 node/bun。
 
@@ -77,4 +77,4 @@ Windows 版对齐同一套流程：`build-desktop.ps1` 同样组装 runtime.tar�
 ## 相关
 
 - 主服务实现见 `../server/`，webapp 见 `../web/`。
-- 未改动任何 server 业务代码与 200 个 operation；通信边界仍是 HTTP/SSE + 官方插件 RPC。
+- 未改动任何 server 业务代码与 215 个 operation；通信边界仍是 HTTP/SSE + 官方插件 RPC。

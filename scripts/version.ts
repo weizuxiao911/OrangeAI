@@ -171,6 +171,27 @@ const run = async (): Promise<void> => {
         await Bun.file(new URL("../apps/desktop/src-tauri/tauri.conf.json", import.meta.url)).text(),
       ) as { version?: unknown }
       if (pkg.version !== semver) throw new Error(`package.json version=${pkg.version}，应为 ${semver}`)
+      const serverPkg = JSON.parse(
+        await Bun.file(new URL("../apps/server/package.json", import.meta.url)).text(),
+      ) as { version?: unknown }
+      if (serverPkg.version !== semver) {
+        throw new Error(`apps/server/package.json version=${serverPkg.version}，应为 ${semver}`)
+      }
+      const webPkg = JSON.parse(
+        await Bun.file(new URL("../apps/web/package.json", import.meta.url)).text(),
+      ) as { version?: unknown }
+      if (webPkg.version !== semver) {
+        throw new Error(`apps/web/package.json version=${webPkg.version}，应为 ${semver}`)
+      }
+      const appInfoText = await Bun.file(
+        new URL("../apps/server/src/app-info.ts", import.meta.url),
+      ).text()
+      const fallback = /const APP_VERSION = normalizeVersion\(.*?\) \?\? "(\d{3}\.\d{3}\.\d{3})"/.exec(
+        appInfoText,
+      )?.[1]
+      if (fallback !== expected) {
+        throw new Error(`app-info.ts APP_VERSION fallback=${fallback}，应为 ${expected}`)
+      }
       if (tauri.version !== semver) throw new Error(`tauri.conf.json version=${tauri.version}，应为 ${semver}`)
       const cargoText = await Bun.file(new URL("../apps/desktop/src-tauri/Cargo.toml", import.meta.url)).text()
       const cargoVersion = /^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m.exec(cargoText)?.[1]

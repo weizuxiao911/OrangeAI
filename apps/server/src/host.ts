@@ -167,12 +167,12 @@ export const createEmbeddedHost = async (config: AppConfig, logger: Logger): Pro
   )
   logger.info("automation scheduler started")
 
-  try {
-    if (config.reuseGlobalCredentials) {
-      await importGlobalCredentials(host, logger, config.credentialStatePath)
-    }
-  } catch (error) {
-    logger.warn("global credential import skipped", { error })
+  if (config.reuseGlobalCredentials) {
+    // Import in the background: a missing or slow local OpenCode service must
+    // not block host startup. Sync is refreshed again on live list reads.
+    void importGlobalCredentials(host, logger, config.credentialStatePath).catch((error) => {
+      logger.warn("global credential import skipped", { error })
+    })
   }
 
   return host

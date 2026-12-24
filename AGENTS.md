@@ -30,7 +30,7 @@
 ```text
 一个 Bun 进程
   ├─ Fastify 监听 :34096
-  ├─ /api/*  → 200 个官方 operation → SDK in-memory router
+  ├─ /api/*  → 215 个官方 operation → SDK in-memory router
   ├─ /openapi.json
   ├─ /api/event、session.log → SSE
   └─ /* → apps/web/ 正式构建产物
@@ -42,9 +42,9 @@
 2. **嵌入式宿主只来自 `@opencode/sdk`**：`apps/server/src/host.ts` 是唯一宿主创建入口，加载 SDK 的 embedded host（`internal/host.js` 的 `create`）拿到 runtime 与内存 `fetch`，再用 `@opencode/client` 构建 client。公开的 `OpenCode.create()` 会丢掉 runtime，导致定时任务不 tick，不能单独使用。
 3. **Fastify 是唯一监听层**：`apps/server/src/server.ts` 负责全部 HTTP/SSE；不得再起第二个 UI/API 监听端口。
 4. **契约以官方 OpenAPI 为准**：`apps/server/src/contract/openapi.json` 是官方原文；`apps/server/src/contract/operations.generated.ts` 由脚本生成，禁止手改。
-5. **全量 operation 可寻址**：200 个 operation 必须全部注册；不能用“先不暴露”省略路由。生成清单的机器可读统计为 191 supported + 9 unsupported；功能口径为 192 可用 + 8 个显式 `501`——第 9 个 `unsupported` 是 `pty.connect`，契约标注不支持但由 Fastify 边缘做真实 WebSocket 桥接实现。文档引用数量时必须说明用的是哪种口径。
-6. **终端 WebSocket 例外**：官方 `pty.connect` 允许由 Fastify 边缘做真实 upgrade，并桥接到 SDK 的 Pty service，仅用于工作区终端。`experimental.persistentPty.connect`、`experimental.mcp.client`、`experimental.machine.link` 保持显式 `501 NotImplementedError`；另有 5 个 `experimental.blob.*` 写操作（`list/create/update/remove/content`）因 `@opencode/sdk` 2.4.3 只实现 `get` 而同样返回 `501`。不得用轮询、假事件或自定义协议冒充 WebSocket。
-7. **默认无边缘鉴权**：这是用户明确选择。默认只绑定 `127.0.0.1`；改为对外监听前必须让用户拍板，不得自行加 token 或开放公网。
+5. **全量 operation 可寻址**：215 个 operation 必须全部注册；不能用“先不暴露”省略路由。生成清单的机器可读统计为 208 supported + 7 unsupported；功能口径为 209 可用 + 6 个显式 `501`——第 7 个 `unsupported` 是 `pty.connect`，契约标注不支持但由 Fastify 边缘做真实 WebSocket 桥接实现。文档引用数量时必须说明用的是哪种口径。
+6. **终端 WebSocket 例外**：官方 `pty.connect` 允许由 Fastify 边缘做真实 upgrade，并桥接到 SDK 的 Pty service，仅用于工作区终端。`experimental.persistentPty.connect`、`experimental.mcp.client`、`experimental.machine.link`、`experimental.automation.update`、`experimental.generate.speech`、`experimental.generate.transcription` 保持显式 `501 NotImplementedError`。不得用轮询、假事件或自定义协议冒充 WebSocket。
+7. **默认无边缘鉴权**：默认只绑定 `127.0.0.1`。非回环监听必须显式设置 `ALLOW_REMOTE=true` 与 `EDGE_AUTH_TOKEN`（否则配置加载失败）；改为对外监听前仍必须让用户拍板，不得自行开放公网。
 8. **默认端口 34096**：修改端口需要用户确认。
 9. **通信边界**：HTTP/SSE + 官方插件 RPC 是主通道；唯一例外是官方 `pty.connect` 的终端 WebSocket（仅承载 PTY 字节流）。不得自行加 Unix socket、stdio RPC、Electron IPC 或自定义 WebSocket RPC。
 10. **职责边界**：server 只提供稳定原子能力，不新增 `/api/ui/*` 等 UI/业务语义接口；面板、侧栏、编排等预设属于 webapp 域。OpenCode 缺失的通用能力只补充文件、运行时等无业务语义的原子 API。
@@ -84,7 +84,7 @@
 - 官方 `@opencode/client` 能调用；
 - 错误能映射到官方状态码；
 - SSE/二进制类型正确；
-- 不破坏 200 个 operation 的全量注册。
+- 不破坏 215 个 operation 的全量注册。
 
 ## 7. 验证门禁
 
@@ -105,7 +105,7 @@ bun run contract:check
 
 最低测试覆盖：
 
-- 200 个 operation 与 SDK 方法逐一可解析；
+- 215 个 operation 与 SDK 方法逐一可解析；
 - 官方 client 的 wrapper 形状（`{data}` / `{location,data}` / 裸值）；
 - session 创建/读取/错误映射；
 - `@opencode/client` 的 SSE 订阅；
@@ -123,7 +123,7 @@ bun run contract:check
 | 路径 | 职责 | 入口（地图/说明） |
 | --- | --- | --- |
 | `apps/` | 三个可运行项目 + workspace 根（package.json / tsconfig.base.json / bun.lock / node_modules 同层，不可拆） | [`apps/README.md`](apps/README.md) |
-| `apps/server/` | 嵌入式 Agent Runtime Server（Fastify / 200 operation / 出厂模板 / 容器） | [`apps/server/AGENTS.md`](apps/server/AGENTS.md) · [`README.md`](apps/server/README.md) |
+| `apps/server/` | 嵌入式 Agent Runtime Server（Fastify / 215 operation / 出厂模板 / 容器） | [`apps/server/AGENTS.md`](apps/server/AGENTS.md) · [`README.md`](apps/server/README.md) |
 | `apps/web/` | 正式 UI（Solid + Vite），产物由 server 托管 | [`apps/web/AGENTS.md`](apps/web/AGENTS.md) · [`README.md`](apps/web/README.md) |
 | `apps/desktop/` | Tauri 托盘壳：拉起并守护 server、打开浏览器；不渲染 UI、不含业务 | [`apps/desktop/AGENTS.md`](apps/desktop/AGENTS.md) · [`README.md`](apps/desktop/README.md) |
 | `scripts/` | 根级跨项目编排（构建 / 打包 / 发布 / 安装 / 版本），不承载单应用逻辑 | [`scripts/README.md`](scripts/README.md) |

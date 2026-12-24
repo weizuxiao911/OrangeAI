@@ -103,13 +103,35 @@
   color: var(--tone-danger);
 }
 
-.changes-list__path {
+.changes-list__file {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.4375rem;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.changes-list__name {
+  flex: 0 1 auto;
+  max-width: 65%;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changes-list__path {
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   align-items: center;
   overflow: hidden;
   white-space: nowrap;
+  color: var(--fg-faint);
   font: 0.6875rem var(--mono);
 }
 

@@ -116,18 +116,21 @@ Windows 桌面壳产出 NSIS 安装包（exe），由 `scripts/build-desktop.ps1
 
 | 变量 | 注入来源 | 说明 |
 | --- | --- | --- |
-| `HOST` | server 默认 | 监听地址，默认 `127.0.0.1` |
+| `HOST` | server 默认 | 监听地址，默认 `127.0.0.1`；非回环监听需 `ALLOW_REMOTE=true` 与 `EDGE_AUTH_TOKEN` |
 | `PORT` | launcher | 监听端口，默认 `34096` |
 | `APP_ROOT` | launcher | 单一应用根：源码期 `<项目根>/.OrangeAI/`，打包 `~/.OrangeAI/`（Windows `D:/.OrangeAI/`）；配置、数据、项目、日志都在其下 |
-| `WEB_APP` | launcher | 正式 webapp 产物：`apps/web/dist`；缺失时 `/` 返回服务信息 |
+| `WEB_APP` | launcher | 正式 webapp 产物：`apps/web/dist`；缺失时禁用静态托管，`/` 返回服务信息 |
 | `DATABASE` | server 默认 | SQLite 路径，默认 `<APP_ROOT>/.local/share/opencode/opencode.db`；`:memory:` 为内存库 |
 | `LOG_LEVEL` | server 默认 | `info` / `debug` / `warn` / `error` |
-| `CORS_ORIGINS` | `*` | 逗号分隔的允许来源 |
+| `CORS_ORIGINS` | 空（仅同源） | 逗号分隔的允许来源；空值不反射任意来源 |
+| `WORKSPACE_ROOTS` | `<APP_ROOT>/projects` 与配置目录 | 逗号/平台分隔符追加允许访问的工作区根目录 |
+| `ALLOW_REMOTE` | `false` | 允许非回环监听的显式开关（需同时配置 `EDGE_AUTH_TOKEN`） |
+| `EDGE_AUTH_TOKEN` | 空 | 配置后所有非豁免请求需携带 Bearer / `x-opencode-token` / 同源 Cookie |
 | `EVENTS_PERSIST` | `true` | 是否持久化事件 |
 | `REUSE_GLOBAL_CREDENTIALS` | `true` | 是否导入全局 OpenCode 凭据 |
 | `MAX_BODY_BYTES` | `64mb` | 请求体上限 |
 
-鉴权：**不做边缘鉴权**。默认只绑定 `127.0.0.1`；如果要暴露到局域网或公网，请在前面加反向代理鉴权，不要直接开放 `34096`。
+鉴权：默认只绑定 `127.0.0.1`，回环访问不加边缘令牌；非回环监听必须显式设置 `ALLOW_REMOTE=true` 与 `EDGE_AUTH_TOKEN` 才能启动。对外暴露仍建议由反向代理限制并不要直接开放 `34096`。
 
 ## 6. 存储
 

@@ -92,14 +92,14 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 
 ## 6. 当前基线（2026-12-13）
 
-- 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.5.1。
-- 版本：macOS `0.3.12`（`000.003.012`），事实源 `scripts/versions/macos.json`；Windows `0.3.0`（`000.003.000`），事实源 `scripts/versions/windows.json`。两平台版本线各自独立。
+- 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.5.1（最低兼容 2.5.1：依赖 `internal/host.js` 与 `@opencode/core/{location-service-map,pty,pty/protocol}` 导出；升级 SDK 必须先通过 `host-compat` 与 `api.test.ts` 的 PTY 端到端用例）。
+- 版本：macOS `0.4.9`（`000.004.009`），事实源 `scripts/versions/macos.json`；`apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/server/src/app-info.ts` 回退值与 `version:check` 保持一致。Windows 版本线独立维护。
 - OpenCode V2 契约：215 operations 全部注册；机器可读统计 208 supported + 7 unsupported，功能口径 209 可用 + 6 个显式 501（差额是 `pty.connect`，由 Fastify 边缘 WebSocket 桥接）。其余 3 个 raw WebSocket operation 与 3 个 SDK 未提供客户端方法的 operation（`experimental.automation.update` / `experimental.generate.speech` / `experimental.generate.transcription`）显式 501。
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
 - 默认专家：橙子助理。
 - 默认项目根：`<APP_ROOT>/projects`；未选项目发消息时按 `YYYYMMddHHmm` 自动建子目录并选中，也可在输入区「选择项目」挂载任意目录。
-- 验证基线：`bun run test` 14 pass / 0 fail（含真实 PTY WebSocket 与关闭超时用例）。
+- 验证基线：`bun run test` 同时覆盖 server 与 webapp（含安全边界、CORS、凭据同步/超时、SSE 背压、PTY WebSocket、预览沙箱浏览器冒烟与关闭超时用例）。
 
 ## 7. 已知事项
 

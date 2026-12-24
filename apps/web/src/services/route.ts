@@ -9,7 +9,7 @@
  *
  * scene ∈ session | task | video | coding | game | creative | testing | agents | skills | plugins | mcps
  * 服务端 SPA fallback 对白名单路径返回 index.html（server.ts setNotFoundHandler），
- * 不触碰 200 个 operation 契约。工作区开合用 replaceState，不污染历史栈。
+ * 不触碰 215 个 operation 契约。工作区开合用 replaceState，不污染历史栈。
  */
 
 export type Scene = "session" | "task" | "video" | "coding" | "game" | "creative" | "testing" | "agents" | "skills" | "plugins" | "mcps"

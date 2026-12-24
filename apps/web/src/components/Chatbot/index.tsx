@@ -56,7 +56,6 @@ import {
 import { clearSessionUnread, markSessionUnread } from "../../services/sessionUnread"
 import { formatElapsedFull } from "../../services/duration"
 import { isDark, setThemeMode } from "../../services/theme"
-import { ensureVideoProject } from "../../services/videoProject"
 import {
   codingLocationFromURL,
   configSectionFromLocation,
@@ -829,6 +828,7 @@ export const Chatbot = (props: ChatbotProps) => {
   )
   const [workbenchOpen, setWorkbenchOpen] = createSignal(initialWorkbenchOpen)
   const [workbenchFullscreen, setWorkbenchFullscreen] = createSignal(false)
+  const [agentOpenRequest, setAgentOpenRequest] = createSignal(0)
   // 当前业务场景：由入口决定，不由 URL 推断。所有标题、空态、会话 URL 都从这里派生。
   type Scene = "session" | "task" | "video" | "coding" | "game" | "creative" | "testing" | "app"
   const sceneFromURL = (): Scene =>
@@ -850,10 +850,6 @@ export const Chatbot = (props: ChatbotProps) => {
   const [scene, setScene] = createSignal<Scene>(sceneFromURL())
   /** 顶栏展示用标题：会话有真实标题时优先于场景名；SDK 默认标题不展示。 */
   const sessionDisplayTitle = (): string | undefined => displayableTitle(session()?.title)
-  // /video/:id 的会话 id（按场景路由还原会话）。
-  const [videoSessionID, setVideoSessionID] = createSignal<string | undefined>(
-    videoLocationFromURL().sessionID,
-  )
   const [fileRequest, setFileRequest] = createSignal<FileRequest | undefined>(undefined)
   // 工作区根只认 URL 的 ?path=：目录即根，文件取父目录；没有 ?path= 时才用会话/项目目录。
   const [workbenchDirectory, setWorkbenchDirectory] = createSignal<string | undefined>(undefined)
@@ -1042,7 +1038,6 @@ export const Chatbot = (props: ChatbotProps) => {
   /** 视频创作：进入场景总览，默认「视频创作」代理，写 /video。与定时任务同构。 */
   const openVideoCenter = (): void => {
     setScene("video")
-    setVideoSessionID(undefined)
     const agent = agents().find((item) => item.id === "视频创作") ?? VIDEO_AGENT
     startFreshChat({ panel: "chat", agent, writeURL: () => writeVideoURL(undefined, "replace") })
   }
@@ -1097,6 +1092,48 @@ export const Chatbot = (props: ChatbotProps) => {
     setWorkbenchOpen(true)
     restoreWorkbenchFor(currentWorkbenchKey())
   }
+
+  // AI 浏览器自动化：轮询当前会话的 AI 浏览器；AI 使用 web.* 时，自动在本会话窗口打开「AI 操作画面」。
+  createEffect(() => {
+    const sessionID = session()?.id
+    if (!sessionID) return
+    let stopped = false
+    let lastHandled = Date.now()
+    const endpoint = `/api/browser/s/${encodeURIComponent(sessionID)}/state`
+    const poll = async (): Promise<void> => {
+      if (stopped || document.visibilityState !== "visible") return
+      try {
+        const response = await fetch(endpoint, { headers: { accept: "application/json" } })
+        if (!response.ok) return
+        const data = (await response.json()) as {
+          readonly ready?: boolean
+          readonly url?: string
+          readonly cursor?: { readonly at?: number }
+          readonly actions?: ReadonlyArray<{ readonly at?: number }>
+        }
+        if (data.ready !== true || typeof data.url !== "string" || !/^https?:/i.test(data.url)) return
+        let activity = typeof data.cursor?.at === "number" ? data.cursor.at : 0
+        for (const action of data.actions ?? []) {
+          if (typeof action.at === "number" && action.at > activity) activity = action.at
+        }
+        if (activity <= lastHandled) return
+        lastHandled = activity
+        showWorkbench()
+        writeWorkbenchState({ open: true, browser: null })
+        setAgentOpenRequest((value) => value + 1)
+      } catch {
+        // 页面/服务暂时不可达时继续轮询
+      }
+    }
+    void poll()
+    const timer = window.setInterval(() => {
+      void poll()
+    }, 900)
+    onCleanup(() => {
+      stopped = true
+      window.clearInterval(timer)
+    })
+  })
 
   /** 定时任务用独立页面，不收右侧重复面板。 */
   const closeWorkbench = (): void => {
@@ -1459,20 +1496,13 @@ export const Chatbot = (props: ChatbotProps) => {
     scheduleToastDismiss()
   }
 
-  /**
-   * 视频创作：选中/创建项目后，保证根目录有 manifest.json 与六个约定目录，
-   * 然后把该目录设为工作区根并展开工作区（写 /work）。
-   */
-  const ensureVideoAndOpen = (directory: string): void => {
+  /** 视频创作场景选中/创建目录后只展开默认工作区（资源管理+内容区+终端），不按场景改写目录内容。 */
+  const openVideoWorkspace = (directory: string): void => {
     setWorkbenchDirectory(directory)
-    void ensureVideoProject(directory)
-      .catch(() => toast("视频工程初始化失败，请检查目录权限"))
-      .finally(() => {
-        sidebarBeforeWorkbench = sidebarOpen()
-        setSidebarOpen(false)
-        setWorkbenchOpen(true)
-        writeWorkbenchHash(true)
-      })
+    sidebarBeforeWorkbench = sidebarOpen()
+    setSidebarOpen(false)
+    setWorkbenchOpen(true)
+    writeWorkbenchHash(true)
   }
 
   const copyToast = async (): Promise<void> => {
@@ -2624,7 +2654,6 @@ export const Chatbot = (props: ChatbotProps) => {
       if (isVideoRoute()) {
         setScene("video")
         const videoID = videoLocationFromURL().sessionID
-        setVideoSessionID(videoID)
         if (videoID) {
           const match = sessions().find((info) => info.id === videoID)
           if (match && session()?.id !== videoID) void openSession(match, { writeURL: false })
@@ -2707,11 +2736,10 @@ export const Chatbot = (props: ChatbotProps) => {
       if (routePath) {
         setWorkbenchDirectory(isAbsolutePath(routePath) ? resolveWorkspacePath("/", routePath) : undefined)
       }
-      // 视频创作路由：工作区固定展示剪辑器，聊天跟随 URL 里的会话。
+      // 视频创作路由：进入视频创作会话，工作区保持默认形态，聊天跟随 URL 里的会话。
       if (isVideoRoute()) {
         setScene("video")
         const videoID = videoLocationFromURL().sessionID
-        setVideoSessionID(videoID)
         if (videoID) {
           const match = sessions().find((info) => info.id === videoID)
           if (match && session()?.id !== videoID) void openSession(match, { writeURL: false })
@@ -2755,7 +2783,6 @@ export const Chatbot = (props: ChatbotProps) => {
         }
         return
       }
-      setVideoSessionID(undefined)
       // /tasks/<sessionId> 是任务页会话；/tasks 才是空的工作台入口。
       if (isTasksRoute()) {
         openTaskCenter()
@@ -3155,9 +3182,8 @@ export const Chatbot = (props: ChatbotProps) => {
       setSession(created)
       writeSessionURLForRoute(created.id)
       if (scene() === "video") {
-        setVideoSessionID(created.id)
         const createdDir = created.location?.directory ?? workspaceChoice.canonical
-        ensureVideoAndOpen(createdDir)
+        openVideoWorkspace(createdDir)
       }
       void refreshProjects()
       setDrafts((current) => {
@@ -3887,7 +3913,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setActivePanel("chat")
 
     if (scene() === "video") {
-      ensureVideoAndOpen(project.canonical)
+      openVideoWorkspace(project.canonical)
       return
     }
 
@@ -3968,7 +3994,6 @@ export const Chatbot = (props: ChatbotProps) => {
     const target = sceneOfSession(latest)
     setScene(target)
     setActivePanel(target === "app" ? "agents" : "chat")
-    if (target === "video") setVideoSessionID(latest.id)
     void openSession(latest)
   }
 
@@ -6188,6 +6213,7 @@ export const Chatbot = (props: ChatbotProps) => {
             fileRequest={fileRequest()}
             externalRefresh={workspaceRefreshNonce()}
             browser={browserURL()}
+            agentOpenRequest={agentOpenRequest()}
             onBrowserNavigate={(url) => writeWorkbenchState({ open: true, browser: url })}
             onBrowserOpenFile={(path) => {
               // 本地文件不在浏览器里渲染：关掉浏览器面板，交给工作区文件预览。
@@ -6247,7 +6273,7 @@ export const Chatbot = (props: ChatbotProps) => {
             void reloadProjectConfig(directory, true)
             setActivePanel("chat")
             if (scene() === "video") {
-              ensureVideoAndOpen(directory)
+              openVideoWorkspace(directory)
               return
             }
             if (current !== null) newSession()

@@ -27,9 +27,8 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
 
-/// 起始端口：从它开始找第一个空闲端口（最多试 100 个）。
-const PORT_START: u16 = 34096;
-const PORT_SCAN: u16 = 100;
+/// 固定服务端口：交付版始终使用 34096，不再顺延或做多端口适配。
+const SERVER_PORT: u16 = 34096;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ServerPhase {
@@ -63,21 +62,6 @@ struct ShellState {
     start_request: AtomicU64,
     /// 已自动打开过的工作台端口（端口变化时重新打开）。
     opened_port: Mutex<Option<u16>>,
-}
-
-/// 优先复用上次端口（重启后浏览器标签仍指向同一地址），被外部占用时再顺延。
-fn find_available_port(preferred: u16) -> u16 {
-    let usable = |port: u16| std::net::TcpListener::bind(("127.0.0.1", port)).is_ok();
-    if (PORT_START..PORT_START + PORT_SCAN).contains(&preferred) && usable(preferred) {
-        return preferred;
-    }
-    for offset in 0..PORT_SCAN {
-        let port = PORT_START + offset;
-        if usable(port) {
-            return port;
-        }
-    }
-    PORT_START
 }
 
 fn log(message: &str) {
@@ -418,7 +402,7 @@ fn start_server_locked(handle: &AppHandle, state: &ShellState, request: u64) {
     }
 
     // 优先复用上次端口：重启后浏览器标签仍指向同一地址。
-    let port = find_available_port(*state.port.lock().unwrap());
+    let port = SERVER_PORT;
     *state.port.lock().unwrap() = port;
     log(&format!("选定监听端口 {port}"));
 
@@ -433,6 +417,7 @@ fn start_server_locked(handle: &AppHandle, state: &ShellState, request: u64) {
         .env("WEB_APP", &webapp_dir)
         .env("PORT", port.to_string())
         .env("APP_VERSION", env!("CARGO_PKG_VERSION"))
+        .env("ORANGEAI_COMPUTER_WORKER", std::env::current_exe().unwrap_or_default())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -687,7 +672,72 @@ fn acquire_single_instance_lock() -> std::io::Result<std::fs::File> {
     Ok(file)
 }
 
+
+#[cfg(target_os = "macos")]
+fn run_computer_helper_worker(args: &[std::ffi::OsString]) -> ! {
+    use std::ffi::{CStr, CString};
+    use std::os::raw::{c_char, c_int, c_void};
+
+    extern "C" {
+        fn dlopen(filename: *const c_char, flag: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+        fn dlerror() -> *const c_char;
+        fn exit(code: c_int) -> !;
+    }
+    const RTLD_NOW: c_int = 2;
+
+    let Some(library) = args.first() else {
+        eprintln!("[OrangeAI-shell] computer helper requires a library path");
+        unsafe { exit(2) }
+    };
+    let Ok(library_c) = CString::new(library.to_string_lossy().as_bytes()) else {
+        eprintln!("[OrangeAI-shell] computer helper library path contains NUL");
+        unsafe { exit(2) }
+    };
+    let handle = unsafe { dlopen(library_c.as_ptr(), RTLD_NOW) };
+    if handle.is_null() {
+        let message = unsafe {
+            let error = dlerror();
+            if error.is_null() { "unknown dlopen error".to_string() } else { CStr::from_ptr(error).to_string_lossy().into_owned() }
+        };
+        eprintln!("[OrangeAI-shell] failed to load computer helper library: {message}");
+        unsafe { exit(2) }
+    }
+    let symbol = CString::new("orange_computer_helper_run").expect("static symbol");
+    let entry = unsafe { dlsym(handle, symbol.as_ptr()) };
+    if entry.is_null() {
+        eprintln!("[OrangeAI-shell] computer helper library entry is missing");
+        unsafe { exit(2) }
+    }
+    let mut storage: Vec<CString> = vec![CString::new("computer-use-helper").expect("static program name")];
+    for arg in &args[1..] {
+        match CString::new(arg.to_string_lossy().as_bytes()) {
+            Ok(value) => storage.push(value),
+            Err(_) => {
+                eprintln!("[OrangeAI-shell] computer helper argument contains NUL");
+                unsafe { exit(2) }
+            }
+        }
+    }
+    let pointers: Vec<*const c_char> = storage.iter().map(|value| value.as_ptr()).collect();
+    let run: unsafe extern "C" fn(c_int, *const *const c_char) -> c_int =
+        unsafe { std::mem::transmute(entry) };
+    let code = unsafe { run(pointers.len() as c_int, pointers.as_ptr()) };
+    unsafe { exit(code) }
+}
+
 fn main() {
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if raw_args.first().and_then(|arg| arg.to_str()) == Some("--computer-helper") {
+        #[cfg(target_os = "macos")]
+        run_computer_helper_worker(&raw_args[1..]);
+        #[cfg(not(target_os = "macos"))]
+        {
+            eprintln!("[OrangeAI-shell] computer helper is only available on macOS");
+            std::process::exit(2);
+        }
+    }
+
     // 已有实例在运行则直接退出（_lock 随进程生命周期持有）
     let _lock = match acquire_single_instance_lock() {
         Ok(lock) => lock,
@@ -703,7 +753,7 @@ fn main() {
                 server: Mutex::new(None),
                 phase: Mutex::new(ServerPhase::Stopped),
                 status_item: Mutex::new(None),
-                port: Mutex::new(PORT_START),
+                port: Mutex::new(SERVER_PORT),
                 start_lock: Mutex::new(()),
                 start_request: AtomicU64::new(0),
                 opened_port: Mutex::new(None),

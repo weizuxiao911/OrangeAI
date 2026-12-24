@@ -1,6 +1,6 @@
 import { ClientError } from "@opencode/sdk"
 import { errorStatus } from "../contract/operations.generated.ts"
-import { isWorkspaceAccessDeniedError } from "../workspace-access.ts"
+import { isPathNotAllowedError, isWorkspaceAccessDeniedError } from "../workspace-access.ts"
 
 export class HttpError extends Error {
   readonly status: number
@@ -71,10 +71,19 @@ const workspaceAccessDenied = (
   },
 })
 
+const SENSITIVE_ERROR_FIELDS = new Set([
+  "stack",
+  "name",
+  "cause",
+  "path",
+  "syscall",
+  "errno",
+])
+
 const serializeDeclaredError = (error: Record<string, unknown>, tag: string): Record<string, unknown> => {
   const body: Record<string, unknown> = { _tag: tag }
   for (const [key, value] of Object.entries(error)) {
-    if (key === "stack" || key === "name" || key === "cause") continue
+    if (SENSITIVE_ERROR_FIELDS.has(key)) continue
     body[key] = value
   }
   if (typeof error.message === "string") body.message = error.message
@@ -93,6 +102,12 @@ export const errorBody = (
   }
   if (isWorkspaceAccessDeniedError(error)) {
     return workspaceAccessDenied(error.directory)
+  }
+  if (isPathNotAllowedError(error)) {
+    return {
+      status: 403,
+      body: { _tag: "ForbiddenError", message: "Path is outside the allowed workspace roots" },
+    }
   }
   if (error instanceof ClientError) {
     if (isWorkspaceAccessDeniedError(error.cause)) {

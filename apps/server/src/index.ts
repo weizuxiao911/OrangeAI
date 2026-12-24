@@ -1,8 +1,9 @@
-import { loadConfig } from "./config.ts"
+import { isLoopbackHost, loadConfig } from "./config.ts"
 import { createLogger } from "./logging.ts"
 import { installProcessGuards } from "./runtime.ts"
 import { applyOpenCodeEnvironment } from "./storage.ts"
 import { syncFactoryPresets } from "./presets.ts"
+import { warmComputerHelper } from "./computer/helper.ts"
 
 const main = async (): Promise<void> => {
   const config = await loadConfig()
@@ -19,8 +20,8 @@ const main = async (): Promise<void> => {
     workspace: config.appRoot,
     webappDir: config.webappDir,
   })
-  if (!["127.0.0.1", "localhost", "::1", "[::1]"].includes(config.hostname)) {
-    logger.warn("edge auth is disabled while binding a non-loopback address", {
+  if (!isLoopbackHost(config.hostname)) {
+    logger.warn("listening on a non-loopback address; edge token authentication is required", {
       hostname: config.hostname,
     })
   }
@@ -43,6 +44,7 @@ const main = async (): Promise<void> => {
     openapi: "/openapi.json",
     events: "/api/event",
   })
+  if (process.platform === "darwin") warmComputerHelper(config.appRoot)
 
   let closing = false
   const shutdown = async (signal: string): Promise<void> => {

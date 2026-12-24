@@ -2,6 +2,7 @@ import { Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } f
 import { TaskCenter } from "../TaskCenter"
 import { ConfigPanel, type ConfigPanelAgent, type ConfigPanelSkill } from "../ConfigCenter/ConfigPanel"
 import { BrowserPanel } from "./BrowserPanel"
+import { AgentBrowserPanel } from "./AgentBrowserPanel"
 import { FileWorkbench, type AskContextPayload, type FileRequest } from "./FileWorkbench"
 import { TerminalDock } from "./TerminalDock"
 import type { AutomationInfo } from "../../services/automation"
@@ -46,6 +47,8 @@ export interface WorkbenchProps {
   /** 内置浏览器地址栏输入本地文件时，转交工作区预览打开。 */
   readonly onBrowserOpenFile?: ((path: string) => void) | undefined
   readonly onBrowserClose: () => void
+  /** AI 触发浏览器自动化时递增：按需打开该会话的「AI 操作画面」。 */
+  readonly agentOpenRequest?: number | undefined
 }
 
 interface NavigateRequest {
@@ -106,6 +109,19 @@ export const Workbench = (props: WorkbenchProps) => {
   const [repoRoot, setRepoRoot] = createSignal<string | undefined>(undefined)
   const [changesMode, setChangesMode] = createSignal(false)
   const [changeCount, setChangeCount] = createSignal(0)
+  // 「AI 操作」独立入口（与「内置浏览器」分开，不共用面板/标签）。
+  const [agentOpen, setAgentOpen] = createSignal(false)
+  createEffect(() => {
+    if (props.browser !== undefined) setAgentOpen(false)
+  })
+  let lastAgentOpenRequest = 0
+  createEffect(() => {
+    const request = props.agentOpenRequest ?? 0
+    if (request <= lastAgentOpenRequest) return
+    lastAgentOpenRequest = request
+    if (props.browser !== undefined) props.onBrowserClose()
+    setAgentOpen(true)
+  })
 
   createEffect(() => {
     const directory = props.directory
@@ -327,21 +343,43 @@ export const Workbench = (props: WorkbenchProps) => {
           <button
             type="button"
             class="workbench-panel__git"
-            classList={{ "is-active": props.browser !== undefined }}
-            aria-pressed={props.browser !== undefined}
-            aria-label={props.browser !== undefined ? "关闭浏览器" : "打开浏览器"}
-            title={props.browser !== undefined ? "关闭浏览器，回到文件" : "打开内置浏览器"}
+            classList={{ "is-active": props.browser !== undefined && !agentOpen() }}
+            aria-pressed={props.browser !== undefined && !agentOpen()}
+            aria-label={props.browser !== undefined && !agentOpen() ? "关闭内置浏览器" : "打开内置浏览器"}
+            title={props.browser !== undefined && !agentOpen() ? "关闭内置浏览器，回到文件" : "内置浏览器（地址栏 / 前进后退 / 刷新；禁止嵌入的站点用 ↗ 在系统浏览器打开）"}
             onClick={() => {
-              if (props.browser !== undefined) {
+              if (props.browser !== undefined && !agentOpen()) {
                 props.onBrowserClose()
                 return
               }
+              setAgentOpen(false)
               props.onBrowserNavigate("")
             }}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="8.5" />
               <path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.2-3.6-8.5S9.6 5.8 12 3.5Z" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="workbench-panel__git"
+            classList={{ "is-active": agentOpen() }}
+            aria-pressed={agentOpen()}
+            aria-label={agentOpen() ? "关闭 AI 操作画面" : "打开 AI 操作画面"}
+            title={agentOpen() ? "关闭 AI 操作画面，回到文件" : "AI 操作画面（独立浏览器，自动操作可见、可介入）"}
+            onClick={() => {
+              if (agentOpen()) {
+                setAgentOpen(false)
+                return
+              }
+              if (props.browser !== undefined) props.onBrowserClose()
+              setAgentOpen(true)
+            }}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m11 3 1.7 4.8L17.5 9.5l-4.8 1.7L11 16l-1.7-4.8L4.5 9.5l4.8-1.7L11 3Z" />
+              <path d="m18.5 14 .9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9.9-2.4Z" />
             </svg>
           </button>
         </Show>
@@ -408,39 +446,43 @@ export const Workbench = (props: WorkbenchProps) => {
             />
           </Match>
           <Match when={props.mode === "default"}>
-            <Show
-              when={props.browser !== undefined}
+            <Switch
               fallback={
-            <FileWorkbench
-              directory={props.directory}
-              filter={searchQuery()}
-              onSelectChange={handleSelectChange}
-          onResetToRoot={resetToProjectRoot}
-              navigateRequest={navigateRequest()}
-              refreshNonce={refreshNonce() + (props.externalRefresh ?? 0)}
-              changedPaths={changedPaths()}
-              changedOpen={changedOpen()}
-              changedNonce={changedNonce()}
-              onSelectProject={props.onSelectProject}
-              onToast={props.onToast}
-              onSendToChat={props.onSendToChat}
-              onAskAI={props.onAskAI}
-              onAttachImage={props.onAttachImage}
-              onOpenTerminal={(directory) => setTerminalRequest({ directory, nonce: Date.now() })}
-              request={props.fileRequest}
-              repoRoot={repoRoot()}
-              changesMode={changesMode()}
-              onChangesCount={setChangeCount}
-            />
+                <FileWorkbench
+                  directory={props.directory}
+                  filter={searchQuery()}
+                  onSelectChange={handleSelectChange}
+                  onResetToRoot={resetToProjectRoot}
+                  navigateRequest={navigateRequest()}
+                  refreshNonce={refreshNonce() + (props.externalRefresh ?? 0)}
+                  changedPaths={changedPaths()}
+                  changedOpen={changedOpen()}
+                  changedNonce={changedNonce()}
+                  onSelectProject={props.onSelectProject}
+                  onToast={props.onToast}
+                  onSendToChat={props.onSendToChat}
+                  onAskAI={props.onAskAI}
+                  onAttachImage={props.onAttachImage}
+                  onOpenTerminal={(directory) => setTerminalRequest({ directory, nonce: Date.now() })}
+                  request={props.fileRequest}
+                  repoRoot={repoRoot()}
+                  changesMode={changesMode()}
+                  onChangesCount={setChangeCount}
+                />
               }
             >
-              <BrowserPanel
-                url={props.browser ?? ""}
-                onNavigate={props.onBrowserNavigate}
-                onOpenFile={props.onBrowserOpenFile}
-                onClose={props.onBrowserClose}
-              />
-            </Show>
+              <Match when={agentOpen()}>
+                <AgentBrowserPanel sessionId={props.sessionKey} onClose={() => setAgentOpen(false)} />
+              </Match>
+              <Match when={props.browser !== undefined}>
+                <BrowserPanel
+                  url={props.browser ?? ""}
+                  onNavigate={props.onBrowserNavigate}
+                  onOpenFile={props.onBrowserOpenFile}
+                  onClose={props.onBrowserClose}
+                />
+              </Match>
+            </Switch>
           </Match>
         </Switch>
       </div>

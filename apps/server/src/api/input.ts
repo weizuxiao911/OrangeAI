@@ -11,6 +11,8 @@ export interface IncomingRequest {
 export interface BuiltInput {
   readonly value: Record<string, unknown>
   readonly hasInput: boolean
+  /** Directory explicitly supplied by the caller (body, query or header). */
+  readonly explicitDirectory?: string
 }
 
 const toBytes = (value: unknown): Uint8Array | undefined => {
@@ -166,17 +168,22 @@ export const buildSdkInput = (
 
   // The official web app can carry the location in a header instead of
   // repeating location[directory] on every call.
-  if (value.location === undefined) {
-    const raw = request.headers.get("x-opencode-directory")
-    let headerDirectory: string | undefined
-    if (raw) {
-      try {
-        headerDirectory = decodeURIComponent(raw)
-      } catch {
-        headerDirectory = raw
-      }
+  const suppliedDirectory = (() => {
+    const location = value.location
+    if (location !== null && typeof location === "object" && !Array.isArray(location)) {
+      const directory = (location as Record<string, unknown>).directory
+      if (typeof directory === "string" && directory.length > 0) return directory
     }
-    const directory = headerDirectory ?? defaultLocation
+    const raw = request.headers.get("x-opencode-directory")
+    if (!raw) return undefined
+    try {
+      return decodeURIComponent(raw)
+    } catch {
+      return raw
+    }
+  })()
+  if (value.location === undefined) {
+    const directory = suppliedDirectory ?? defaultLocation
     if (directory) value.location = { directory }
   }
 
@@ -186,5 +193,5 @@ export const buildSdkInput = (
     operation.headers.length > 0 ||
     operation.body.kind !== "none"
 
-  return { value, hasInput }
+  return { value, hasInput, ...(suppliedDirectory ? { explicitDirectory: suppliedDirectory } : {}) }
 }

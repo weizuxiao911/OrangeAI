@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | `index.html` / `vite.config.ts` | Vite 入口与构建配置 | 改构建、路径别名 |
 | `src/app/index.tsx` | 应用挂载与根组件 | 排查启动、全局布局 |
-| `src/components/` | UI 组件：Sidebar / Chatbot / Workbench / VideoStudio / Settings / TaskCenter 等 | 改具体界面与交互 |
-| `src/services/` | 前端服务层：`api.ts`（HTTP）、`stream.ts`（SSE）、`route.ts`、`confPreset.ts`、`videoManifest.ts` 等 | 对接 server API、改数据流 |
+| `src/components/` | UI 组件：Sidebar / Chatbot / Workbench / Settings / TaskCenter 等 | 改具体界面与交互 |
+| `src/services/` | 前端服务层：`api.ts`（HTTP）、`stream.ts`（SSE）、`route.ts`、`confPreset.ts` 等 | 对接 server API、改数据流 |
 | `src/styles/` | 样式与主题变量 | 改视觉 |
 | `public/` | 静态资源：assets / favicon / mascot / providers | 改图标、吉祥物、服务商 logo |
 | `scripts/prune-dist.ts` | 构建产物清理（build 时调用） | 改产物处理 |

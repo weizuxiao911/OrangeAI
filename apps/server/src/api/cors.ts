@@ -1,4 +1,5 @@
 import type { AppConfig } from "../config.ts"
+import { isConfiguredOrigin } from "../edge-guard.ts"
 
 export const ALLOWED_HEADERS = [
   "authorization",
@@ -13,11 +14,12 @@ export const EXPOSED_HEADERS = ["content-length", "content-range", "etag", "last
 
 /**
  * Headers for responses that bypass Fastify and write to the raw socket (SSE).
- * Normal responses are handled by @fastify/cors.
+ * Only explicitly allowed origins receive CORS headers; same-origin workbench
+ * requests do not need them.
  */
 export const sseCorsHeaders = (config: AppConfig, origin: string | null): Headers => {
   const headers = new Headers()
-  if (origin && (config.corsOrigins.includes("*") || config.corsOrigins.includes(origin))) {
+  if (origin && isConfiguredOrigin(config, origin)) {
     headers.set("access-control-allow-origin", origin)
     headers.set("vary", "Origin")
   } else if (config.corsOrigins.includes("*")) {

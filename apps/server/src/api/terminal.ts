@@ -7,7 +7,9 @@ import { PtyProtocol } from "@opencode/core/pty/protocol"
 import { WebSocketServer, WebSocket } from "ws"
 import type { EmbeddedHost } from "../host.ts"
 import type { AppConfig } from "../config.ts"
+import { hasValidEdgeToken, isRequestAllowedByOrigin } from "../edge-guard.ts"
 import type { Logger } from "../logging.ts"
+import { resolveAllowedPath, workspaceRootsForHost } from "../workspace-access.ts"
 
 const PTY_CONNECT_PATH = /^\/api\/pty\/([^/]+)\/connect\/?$/
 const CONTROL_PREFIX = "\u0000"
@@ -27,7 +29,21 @@ const directoryOf = (url: URL, config: AppConfig): string => {
     url.searchParams.get("location[directory]") ??
     url.searchParams.get("directory") ??
     url.searchParams.get("location")
-  return explicit !== null && explicit.trim().length > 0 ? explicit : config.appRoot
+  if (explicit !== null && explicit.trim().length > 0) return explicit
+  return config.workspaceRoots[0] ?? config.appRoot
+}
+
+const rejectUpgrade = (
+  socket: import("node:stream").Duplex,
+  status: number,
+  reason: string,
+): void => {
+  try {
+    socket.write(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+  } catch {
+    // Socket may already be gone.
+  }
+  socket.destroy()
 }
 
 const cursorOf = (url: URL): number | undefined => {
@@ -35,16 +51,6 @@ const cursorOf = (url: URL): number | undefined => {
   if (raw === null) return undefined
   const value = Number(raw)
   return Number.isSafeInteger(value) && value >= 0 ? value : undefined
-}
-
-const originAllowed = (request: IncomingMessage): boolean => {
-  const origin = request.headers.origin
-  if (origin === undefined) return true
-  try {
-    return new URL(origin).host === request.headers.host
-  } catch {
-    return false
-  }
 }
 
 /**
@@ -146,20 +152,46 @@ export const registerPtyWebSocket = (
       socket.destroy()
       return
     }
-    if (!originAllowed(request)) {
-      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
-      socket.destroy()
+    // Apply the same Host/Origin guard as HTTP. Browser handshakes always
+    // carry Origin; non-browser clients are still bound by the Host check and
+    // (when configured) the edge token.
+    if (!isRequestAllowedByOrigin(request, options.config)) {
+      options.logger.warn("pty websocket rejected by origin guard", {
+        host: request.headers.host,
+        origin: request.headers.origin,
+      })
+      rejectUpgrade(socket, 403, "Forbidden")
       return
     }
-    const ptyID = decodeURIComponent(match[1] ?? "")
+    if (!hasValidEdgeToken(request, options.config)) {
+      options.logger.warn("pty websocket rejected by edge token")
+      rejectUpgrade(socket, 401, "Unauthorized")
+      return
+    }
+    let ptyID: string
+    try {
+      ptyID = decodeURIComponent(match[1] ?? "")
+    } catch {
+      rejectUpgrade(socket, 400, "Bad Request")
+      return
+    }
     const directory = directoryOf(url, options.config)
     const cursor = cursorOf(url)
-    server.handleUpgrade(request, socket, head, (client) => {
-      clients.add(client)
-      client.on("close", () => clients.delete(client))
-      options.logger.debug("pty websocket connected", { ptyID, directory })
-      run(client, ptyID, directory, cursor)
-    })
+    void workspaceRootsForHost(options.host, options.config.workspaceRoots)
+      .then(async (roots) => await resolveAllowedPath(directory, roots, roots[0]))
+      .then((allowedDirectory) => {
+        if (socket.destroyed) return
+        server.handleUpgrade(request, socket, head, (client) => {
+          clients.add(client)
+          client.on("close", () => clients.delete(client))
+          options.logger.debug("pty websocket connected", { ptyID, directory: allowedDirectory })
+          run(client, ptyID, allowedDirectory, cursor)
+        })
+      })
+      .catch(() => {
+        options.logger.warn("pty websocket rejected by workspace guard", { directory })
+        rejectUpgrade(socket, 403, "Forbidden")
+      })
   }
 
   app.server.on("upgrade", onUpgrade)

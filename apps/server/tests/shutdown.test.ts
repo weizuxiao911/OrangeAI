@@ -27,12 +27,13 @@ test("close() resolves promptly while an SSE stream is held open", async () => {
     databasePath: ":memory:",
     credentialStatePath: join(workspace, "credentials.json"),
     logLevel: "error",
-    corsOrigins: ["*"],
+    corsOrigins: [],
     eventsPersist: false,
     reuseGlobalCredentials: false,
     maxBodyBytes: 8 * 1024 * 1024,
     openapiPath: join(import.meta.dir, "..", "src", "contract", "openapi.json"),
     webappDir: join(workspace, "webapp"),
+    workspaceRoots: [workspace],
   }
   const logger = createLogger("error", { service: "OrangeAI-test" })
   let host: EmbeddedHost | undefined

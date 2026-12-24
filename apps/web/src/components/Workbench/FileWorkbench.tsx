@@ -998,7 +998,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       return
     }
     let cancelled = false
-    void buildHtmlPreview(source, file.path, directory)
+    void buildHtmlPreview(source, file.path, directory, window.location.origin)
       .then((document) => {
         if (!cancelled) setHtmlDoc(document)
       })
@@ -1018,38 +1018,19 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   /** 渲染后校正工具条位置，保证它永远不出屏。 */
   const [askShift, setAskShift] = createSignal({ dx: 0, dy: 0 })
   let detachFrame: (() => void) | undefined
-  let marked: HTMLElement | null = null
-  let markedOutline = ""
-  let markedOffset = ""
-
-  const selectorOf = (element: Element): string => {
-    const parts: string[] = []
-    let node: Element | null = element
-    while (node && parts.length < 6) {
-      if (node.id.length > 0) {
-        parts.unshift(`#${CSS.escape(node.id)}`)
-        break
-      }
-      const tag = node.tagName.toLowerCase()
-      const parent: Element | null = node.parentElement
-      if (!parent) {
-        parts.unshift(tag)
-        break
-      }
-      const current = node
-      const siblings = [...parent.children].filter((child) => child.tagName === current.tagName)
-      const index = siblings.indexOf(current) + 1
-      parts.unshift(siblings.length > 1 ? `${tag}:nth-of-type(${index})` : tag)
-      node = parent
-    }
-    return parts.join(" > ")
-  }
 
   const clipText = (value: string, max: number): string =>
     value.length > max ? `${value.slice(0, max)}…` : value
 
+  interface PreviewBox {
+    readonly x: number
+    readonly y: number
+    readonly width: number
+    readonly height: number
+  }
+
   /** 把 iframe 内的选区矩形换算到页面坐标。 */
-  const frameRect = (rect: DOMRect): AskRect => {
+  const frameRect = (rect: PreviewBox): AskRect => {
     const frame = htmlFrame?.getBoundingClientRect()
     return {
       x: rect.x + (frame?.left ?? 0),
@@ -1115,18 +1096,24 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const openTextAsk = (
     text: string,
     title: string,
-    rect?: DOMRect,
+    rect?: PreviewBox,
     meta?: string,
-    extras?: { readonly range?: Range; readonly markdown?: string },
+    extras?: { readonly range?: Range; readonly rich?: string; readonly markdown?: string },
   ): void => {
     if (text.trim().length === 0) return
+    const rich = extras?.rich ?? (extras?.range ? richFragment(extras.range) : undefined)
+    const markdown =
+      extras?.markdown ??
+      (extras?.range
+        ? markdownFromHtml(extras.range.cloneContents(), listContextOf(extras.range))
+        : undefined)
     openAsk({
       kind: "text",
       title,
       ...(meta ? { meta } : {}),
       ...(rect ? { rect: frameRect(rect) } : {}),
-      ...(extras?.range ? { rich: richFragment(extras.range) } : {}),
-      ...(extras?.markdown ? { markdown: extras.markdown } : {}),
+      ...(rich === undefined ? {} : { rich }),
+      ...(markdown === undefined ? {} : { markdown }),
       text: clipText(text, 2000),
     })
   }
@@ -1181,96 +1168,197 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     })
   })
 
-  const clearHighlight = (): void => {
-    if (!marked) return
-    marked.style.outline = markedOutline
-    marked.style.outlineOffset = markedOffset
-    marked = null
+  const PREVIEW_SOURCE = "orangeai-preview"
+
+  const postToPreview = (message: Record<string, unknown>, transfer?: Transferable[]): void => {
+    const target = htmlFrame?.contentWindow
+    if (!target) return
+    try {
+      target.postMessage(message, "*", transfer)
+    } catch {
+      // The iframe may have navigated or been removed between frames.
+    }
   }
 
-  const highlightElement = (element: HTMLElement): void => {
-    if (marked === element) return
-    clearHighlight()
-    marked = element
-    markedOutline = element.style.outline
-    markedOffset = element.style.outlineOffset
-    element.style.outline = "2px solid #f08b33"
-    element.style.outlineOffset = "-2px"
+  const sendPickerState = (enabled: boolean): void => {
+    postToPreview({ source: PREVIEW_SOURCE, type: "picker", enabled })
   }
 
-  /** 预览 iframe 与父页面同源（srcdoc + allow-same-origin），可直接挂捕获监听。 */
+  const parsePreviewBox = (value: unknown): PreviewBox | undefined => {
+    if (typeof value !== "object" || value === null) return undefined
+    const record = value as Record<string, unknown>
+    const x = record.x
+    const y = record.y
+    const width = record.width
+    const height = record.height
+    if (
+      typeof x !== "number" ||
+      typeof y !== "number" ||
+      typeof width !== "number" ||
+      typeof height !== "number" ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !Number.isFinite(width) ||
+      !Number.isFinite(height)
+    ) {
+      return undefined
+    }
+    return { x, y, width, height }
+  }
+
+  const parseListContext = (value: unknown): { readonly ordered: boolean; readonly start: number } | undefined => {
+    if (typeof value !== "object" || value === null) return undefined
+    const record = value as Record<string, unknown>
+    if (typeof record.ordered !== "boolean" || typeof record.start !== "number") return undefined
+    if (!Number.isFinite(record.start)) return undefined
+    return { ordered: record.ordered, start: Math.trunc(record.start) }
+  }
+
+  /** Only read-only asset URLs for this preview's own directory are bridged. */
+  const resolvePreviewAsset = (raw: unknown): string | null => {
+    if (typeof raw !== "string" || raw.length === 0) return null
+    if (!raw.startsWith("/api/fs/read/") || raw.includes("\\") || raw.includes("\0")) return null
+    const directory = props.directory
+    if (!directory) return null
+    try {
+      const parsed = new URL(raw, window.location.origin)
+      if (parsed.origin !== window.location.origin) return null
+      if (!parsed.pathname.startsWith("/api/fs/read/")) return null
+      if (parsed.searchParams.get("location[directory]") !== directory) return null
+      return `${parsed.pathname}${parsed.search}`
+    } catch {
+      return null
+    }
+  }
+
+  const respondPreviewAsset = async (
+    target: Window,
+    id: number,
+    rawUrl: unknown,
+  ): Promise<void> => {
+    const send = (payload: Record<string, unknown>, transfer?: Transferable[]): void => {
+      if (htmlFrame?.contentWindow !== target) return
+      try {
+        target.postMessage({ source: PREVIEW_SOURCE, type: "asset-response", id, ...payload }, "*", transfer)
+      } catch {
+        // Ignore frames that went away while the request was in flight.
+      }
+    }
+    const directory = props.directory
+    const url = resolvePreviewAsset(rawUrl)
+    if (url === null || !directory) {
+      send({ ok: false, status: 403, contentType: "", body: null })
+      return
+    }
+    const response = await fetch(url, {
+      headers: { "x-opencode-directory": encodeURIComponent(directory) },
+    }).catch(() => null)
+    if (response === null || !response.ok) {
+      send({ ok: false, status: response?.status ?? 502, contentType: "", body: null })
+      return
+    }
+    const body = await response.arrayBuffer().catch(() => null)
+    if (body === null) {
+      send({ ok: false, status: 500, contentType: "", body: null })
+      return
+    }
+    send(
+      {
+        ok: true,
+        status: response.status,
+        contentType: response.headers.get("content-type") ?? "application/octet-stream",
+        body,
+      },
+      [body],
+    )
+  }
+
+  /**
+   * HTML preview 沙箱没有 `allow-same-origin`，父页面不能碰 contentDocument；
+   * 选区/元素选择/本地素材请求通过白名单 postMessage 协议往返。
+   */
   const attachFrame = (): void => {
     detachFrame?.()
     detachFrame = undefined
-    const doc = htmlFrame?.contentDocument
-    if (!doc) return
-    // iframe 内元素来自另一个 realm，不能用父页面的 instanceof 判断，只认 nodeType。
-    const elementOf = (event: Event): Element | null => {
-      const target = event.target
-      return target !== null && typeof target === "object" && (target as Node).nodeType === 1
-        ? (target as Element)
-        : null
+    const frame = htmlFrame
+    const target = frame?.contentWindow
+    if (!frame || !target) return
+    const onMessage = (event: MessageEvent): void => {
+      if (htmlFrame !== frame || event.source !== target) return
+      // sandbox without allow-same-origin serializes the iframe origin as null.
+      if (event.origin !== "null") return
+      const data = event.data
+      if (typeof data !== "object" || data === null) return
+      const message = data as Record<string, unknown>
+      if (message.source !== PREVIEW_SOURCE || typeof message.type !== "string") return
+      switch (message.type) {
+        case "ready":
+          sendPickerState(pickerOn())
+          return
+        case "escape":
+          if (pickerOn()) setPickerOn(false)
+          if (ask()) closeAsk()
+          return
+        case "element": {
+          if (typeof message.title !== "string" || message.title.length === 0) return
+          const rect = parsePreviewBox(message.rect)
+          setPickerOn(false)
+          openAsk({
+            kind: "element",
+            title: message.title,
+            html: typeof message.html === "string" ? message.html : "",
+            text: typeof message.text === "string" ? message.text : "",
+            ...(rect ? { rect: frameRect(rect) } : {}),
+          })
+          return
+        }
+        case "select": {
+          if (typeof message.text !== "string") return
+          const text = message.text.trim()
+          if (text.length === 0) return
+          const rich = typeof message.rich === "string" ? message.rich : undefined
+          let markdown: string | undefined
+          if (rich !== undefined) {
+            const template = document.createElement("template")
+            template.innerHTML = rich
+            markdown = markdownFromHtml(template.content, parseListContext(message.list))
+          }
+          const rect = parsePreviewBox(message.rect)
+          const lines = lineRangeOf(text)
+          openTextAsk(
+            text,
+            typeof message.title === "string" && message.title.length > 0 ? message.title : "选中文本",
+            rect,
+            lines ? `第 ${lines} 行` : undefined,
+            {
+              ...(rich === undefined ? {} : { rich }),
+              ...(markdown === undefined ? {} : { markdown }),
+            },
+          )
+          return
+        }
+        case "asset": {
+          const id = message.id
+          if (typeof id !== "number" || !Number.isInteger(id)) return
+          void respondPreviewAsset(target, id, message.url)
+          return
+        }
+        default:
+          return
+      }
     }
-    const onOver = (event: Event): void => {
-      if (!pickerOn()) return
-      const target = elementOf(event)
-      if (target) highlightElement(target as HTMLElement)
-    }
-    // 文本选中不拦截页面自身的选区行为，只在抬起指针后读取选区弹出输入框。
-    const onPointerUp = (): void => {
-      const selection = doc.getSelection()
-      if (!selection || selection.isCollapsed || selection.rangeCount === 0) return
-      const text = selection.toString().trim()
-      if (text.length === 0) return
-      const range = selection.getRangeAt(0)
-      const node = range.commonAncestorContainer
-      const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement
-      const lines = lineRangeOf(text)
-      openTextAsk(
-        text,
-        element ? selectorOf(element) : "选中文本",
-        range.getBoundingClientRect(),
-        lines ? `第 ${lines} 行` : undefined,
-        { range, markdown: markdownFromHtml(range.cloneContents(), listContextOf(range)) },
-      )
-    }
-    const onClick = (event: MouseEvent): void => {
-      if (!pickerOn()) return
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      const selection = doc.getSelection()
-      if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) return
-      const target = elementOf(event)
-      if (!target) return
-      // 先撤掉悬停高亮，避免把垫片加的 outline 一起写进元素 HTML。
-      clearHighlight()
-      setPickerOn(false)
-      const rect = frameRect(target.getBoundingClientRect())
-      openAsk({
-        kind: "element",
-        title: selectorOf(target),
-        html: clipText(target.outerHTML, 1500),
-        text: (target.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 300),
-        rect,
-      })
-    }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return
-      setPickerOn(false)
-      closeAsk()
-    }
-    doc.addEventListener("pointerover", onOver, true)
-    doc.addEventListener("pointerup", onPointerUp, true)
-    doc.addEventListener("click", onClick, true)
-    doc.addEventListener("keydown", onKey, true)
-    detachFrame = () => {
-      doc.removeEventListener("pointerover", onOver, true)
-      doc.removeEventListener("pointerup", onPointerUp, true)
-      doc.removeEventListener("click", onClick, true)
-      doc.removeEventListener("keydown", onKey, true)
-      clearHighlight()
-    }
+    window.addEventListener("message", onMessage)
+    detachFrame = () => window.removeEventListener("message", onMessage)
+    window.setTimeout(() => {
+      if (htmlFrame === frame) sendPickerState(pickerOn())
+    }, 0)
   }
+
+  createEffect(() => {
+    const enabled = pickerOn()
+    void htmlDoc()
+    sendPickerState(enabled)
+  })
 
   createEffect(() => {
     // htmlDoc 变化会重建 iframe，重建后的挂载由 onLoad 负责。
@@ -3406,7 +3494,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             <iframe
                               ref={(element) => (htmlFrame = element)}
                               class="file-workbench__html"
-                              sandbox="allow-scripts allow-same-origin"
+                              sandbox="allow-scripts"
                               srcdoc={htmlDoc()}
                               title={baseName(file().path)}
                               onLoad={attachFrame}

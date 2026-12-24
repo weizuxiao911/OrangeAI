@@ -2,6 +2,12 @@ import { For, Show } from "solid-js"
 import type { VcsDiffFile } from "../../services/api"
 import "./ChangesList.css"
 
+const splitPath = (value: string): { readonly name: string; readonly dir: string } => {
+  const index = value.lastIndexOf("/")
+  if (index < 0) return { name: value, dir: "" }
+  return { name: value.slice(index + 1), dir: value.slice(0, index) }
+}
+
 const statusLetter = (status: VcsDiffFile["status"]): string =>
   status === "added" ? "A" : status === "deleted" ? "D" : "M"
 
@@ -81,12 +87,20 @@ export const ChangesList = (props: ChangesListProps) => (
                   <span class="changes-list__status" data-status={file.status}>
                     {statusLetter(file.status)}
                   </span>
-                  <span
-                    class="changes-list__path"
-                    onPointerEnter={(event) => startPathMarquee(event.currentTarget)}
-                    onPointerLeave={(event) => stopPathMarquee(event.currentTarget)}
-                  >
-                    <span class="changes-list__path-text">{file.file}</span>
+                  <span class="changes-list__file">
+                    <span class="changes-list__name" title={file.file}>
+                      {splitPath(file.file).name}
+                    </span>
+                    <Show when={splitPath(file.file).dir.length > 0}>
+                      <span
+                        class="changes-list__path"
+                        title={splitPath(file.file).dir}
+                        onPointerEnter={(event) => startPathMarquee(event.currentTarget)}
+                        onPointerLeave={(event) => stopPathMarquee(event.currentTarget)}
+                      >
+                        <span class="changes-list__path-text">{splitPath(file.file).dir}</span>
+                      </span>
+                    </Show>
                   </span>
                   <span class="changes-list__stat">
                     <b class="is-add">+{file.additions}</b>

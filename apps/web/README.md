@@ -18,7 +18,7 @@ bun run typecheck
 ## 结构
 
 1. `src/app/`：应用挂载与根组件。
-2. `src/components/`：Sidebar / Chatbot / Workbench / VideoStudio / Settings / TaskCenter 等 UI。
+2. `src/components/`：Sidebar / Chatbot / Workbench / Settings / TaskCenter 等 UI。
 3. `src/services/`：HTTP（`api.ts`）、SSE（`stream.ts`）、路由、预设、清单等服务层。
 4. `src/styles/`：样式与主题变量。
 5. `public/`：图标、吉祥物、服务商 logo。

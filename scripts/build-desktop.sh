@@ -46,6 +46,14 @@ rsync -a \
   "$ROOT/apps/tsconfig.base.json" \
   "$STAGING/payload/app/"
 rm -rf "$STAGING/payload/app/node_modules/.old_modules-"*
+if [ "$(uname -s)" = "Darwin" ] && command -v swiftc >/dev/null 2>&1; then
+  mkdir -p "$STAGING/payload/app/server/resources/computer-use"
+  swiftc -O -o "$STAGING/payload/app/server/resources/computer-use/computer-use-helper" \
+    "$ROOT/apps/server/src/computer/helper.swift" "$ROOT/apps/server/src/computer/main.swift"
+  swiftc -O -emit-library -o "$STAGING/payload/app/server/resources/computer-use/computer-use-helper.dylib" \
+    "$ROOT/apps/server/src/computer/helper.swift"
+  codesign -f -s - "$STAGING/payload/app/server/resources/computer-use/computer-use-helper.dylib"
+fi
 mkdir -p "$STAGING/payload/app/webapp"
 rsync -a "$ROOT/apps/web/dist" "$STAGING/payload/app/webapp/"
 
@@ -79,7 +87,7 @@ if [ ! -d "$APP_BUILT" ]; then
 fi
 if ! codesign --verify --deep --strict "$APP_BUILT" >/dev/null 2>&1; then
   echo "  app 签名校验失败，重新签名..."
-  codesign --force --deep --options runtime --sign "$APPLE_SIGNING_IDENTITY" "$APP_BUILT"
+  codesign --force --deep --options runtime --entitlements "$DESKTOP/src-tauri/Entitlements.plist" --sign "$APPLE_SIGNING_IDENTITY" "$APP_BUILT"
   codesign --verify --deep --strict "$APP_BUILT"
 fi
 

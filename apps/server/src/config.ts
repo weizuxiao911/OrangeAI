@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises"
 import { writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { dirname, isAbsolute, join, resolve } from "node:path"
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path"
 
 export type AppLogLevel = "debug" | "info" | "warn" | "error"
 
@@ -23,7 +23,19 @@ export interface AppConfig {
   readonly openapiPath: string
   /** Directory served as the production webapp shell. */
   readonly webappDir: string
+  /**
+   * Directories the local HTTP edge may access. First root is the default
+   * working directory for operations without an explicit location.
+   */
+  readonly workspaceRoots: readonly string[]
+  /** Optional shared token required for non-browser/remote access. */
+  readonly edgeAuthToken?: string
 }
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"])
+
+export const isLoopbackHost = (host: string | undefined): boolean =>
+  host !== undefined && LOOPBACK_HOSTS.has(host.trim().toLowerCase())
 
 const parsePort = (raw: string | undefined): number => {
   if (raw === undefined || raw.trim() === "") return 34096
@@ -42,9 +54,12 @@ const parseLogLevel = (raw: string | undefined): AppLogLevel => {
 }
 
 const parseOrigins = (raw: string | undefined): readonly string[] => {
-  if (raw === undefined || raw.trim() === "") return ["*"]
-  const origins = raw.split(",").map((origin) => origin.trim()).filter(Boolean)
-  return origins.length > 0 ? origins : ["*"]
+  // 默认只允许同源；跨源必须显式配置 CORS_ORIGINS。空字符串不表示通配。
+  if (raw === undefined || raw.trim() === "") return []
+  return raw
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean)
 }
 
 const parseBoolean = (raw: string | undefined, fallback: boolean): boolean => {
@@ -76,6 +91,23 @@ const resolveDatabasePath = (raw: string | undefined, appRoot: string): string =
 const expandHome = (path: string): string =>
   path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path
 
+const parseWorkspaceRoots = (
+  raw: string | undefined,
+  appRoot: string,
+  configDir: string,
+): readonly string[] => {
+  const projectsRoot = join(appRoot, "projects")
+  const roots: string[] = [projectsRoot, configDir]
+  if (raw?.trim()) {
+    for (const part of raw.split(delimiter)) {
+      const value = part.trim()
+      if (!value) continue
+      roots.push(resolve(appRoot, expandHome(value)))
+    }
+  }
+  return [...new Set(roots.map((root) => resolve(root)))]
+}
+
 const isPackagedApp = (): boolean => process.execPath.includes(".app/Contents/")
 
 /**
@@ -98,6 +130,20 @@ export const loadConfig = async (env: NodeJS.ProcessEnv = process.env): Promise<
   const appRoot = requirePath(env.APP_ROOT, "APP_ROOT")
   const configDir = join(appRoot, ".config", "opencode")
   const hostname = env.HOST?.trim() || "127.0.0.1"
+  const allowRemote = parseBoolean(env.ALLOW_REMOTE, false)
+  const edgeAuthToken = env.EDGE_AUTH_TOKEN?.trim() || undefined
+  if (!isLoopbackHost(hostname)) {
+    if (!allowRemote) {
+      throw new Error(
+        `Refusing to bind non-loopback HOST=${hostname}: set ALLOW_REMOTE=true and EDGE_AUTH_TOKEN explicitly`,
+      )
+    }
+    if (!edgeAuthToken) {
+      throw new Error(
+        `Refusing to bind non-loopback HOST=${hostname} without EDGE_AUTH_TOKEN`,
+      )
+    }
+  }
   const port = parsePort(env.PORT)
   const databasePath = resolveDatabasePath(env.DATABASE?.trim(), appRoot)
   // OpenCode 凭据文件：XDG_DATA_HOME = <appRoot>/.local/share 时的官方路径。
@@ -144,5 +190,7 @@ export const loadConfig = async (env: NodeJS.ProcessEnv = process.env): Promise<
     openapiPath: join(import.meta.dir, "contract", "openapi.json"),
     // 跨项目产物路径，由 launcher 注入完整绝对路径；缺失时为空字符串，server 优雅降级。
     webappDir: env.WEB_APP?.trim() ? resolve(expandHome(env.WEB_APP.trim())) : "",
+    workspaceRoots: parseWorkspaceRoots(env.WORKSPACE_ROOTS, appRoot, configDir),
+    ...(edgeAuthToken ? { edgeAuthToken } : {}),
   }
 }
