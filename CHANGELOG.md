@@ -24,6 +24,8 @@
 - 将「创意APP开发」固化为产品能力：新增主专家 `创意APP开发` 与复用技能 `creative-app-build`（含黄金模板规范 `assets/template-spec.json`），统一 TypeScript 全链路选型（Fastify + TypeBox + Drizzle、每应用独立 SQLite 分区、uni-app Vue3 + TS 出 H5 / 微信小程序 / 移动端 App、pnpm workspace、Vitest + Playwright、Docker 镜像），模板固化登录/分页/上传/错误格式/健康检查等关键路径，AI 只生成业务实体、页面与接口；不懂技术的创作者可通过对话完成生成、构建、冒烟与预览。
 - 空态能力地图新增「创意APP开发」表单入口：填写应用想法、目标端（全部 / H5 / 微信小程序 / 移动端 App）与补充要求后，自动把统一选型与验收约束填入输入框；已通过 34096 实测（卡片、表单回填、召唤专家列表含 `创意APP开发` / `Build` / `Plan`，无页面错误）。
 
+- macOS arm64 发布资产 `OrangeAI_0.4.7_aarch64.dmg`，tag `macos-arm64-v0.4.7`（SHA-256 `60c366a44c839658571b9424b672a0470ad54c2413f7ef5c0094c69c459c2d83`）。
+
 ## 0.4.6（2026-12-22）
 
 - macOS 安装包修复下载后「已损坏，无法打开」：打包默认对 app bundle 做完整 ad-hoc 封签（可用 `APPLE_SIGNING_IDENTITY` 切换 Developer ID 并自动公证），并在 dmg 内置「首次打开橙子AI.command」启动器——双击后弹出 macOS 管理员授权，将应用复制到「应用程序」、清除下载隔离并启动；Info.plist 补充 AppleEvents 用途说明，权限申请可正确归属到应用。绿色版无需安装器。
