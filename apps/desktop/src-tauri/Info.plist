@@ -2,9 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- 菜单栏代理应用：无 Dock 图标、无主窗口，只在状态栏显示托盘 -->
-  <key>LSUIElement</key>
-  <true/>
+  <!-- 菜单栏代理应用：不设 LSUIElement；Dock 图标由运行时 ActivationPolicy::Accessory 隐藏。
+       两者同时使用在 macOS 26 上会被 ControlCenter 把状态栏项放到屏幕外。 -->
   <!-- 默认工作区在 ~/Documents，需要用途说明，macOS 才会弹出授权而不是静默拒绝 -->
   <key>NSDocumentsFolderUsageDescription</key>
   <string>橙子AI 需要访问“文稿”中的工作区文件，用于读取和编辑你的项目。</string>

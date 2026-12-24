@@ -3,6 +3,13 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.8（2026-12-24）
+
+- 修复 macOS 安装后「完整磁盘访问权限」多出 `OrangeAI-tray` 服务项、后台有两个橙子AI进程：托盘改回主进程内直接创建，去掉复制到 `~/.OrangeAI/bin/OrangeAI-tray` 的独立 helper 进程；启动时自动清理旧 helper 副本。
+- 修复 macOS 26 上主进程状态栏图标被系统放到屏幕外：Info.plist 移除 `LSUIElement`，仅由运行时 `ActivationPolicy::Accessory` 隐藏 Dock 图标，避免与 ControlCenter 策略冲突；授权列表只保留「橙子 AI」一项。
+
+- macOS arm64 发布资产 `OrangeAI_0.4.8_aarch64.dmg`，tag `macos-arm64-v0.4.8`（SHA-256 `2c02b228a9f47431076d11e775759eb5a2cfba5da2109485c3f924b571f6e804`）。
+
 ## 0.4.7（2026-12-23）
 
 - 修复资源管理目录下载：点击目录下载为 zip 时只包含所选目录内的内容（zip 内条目相对所选目录），不再带入从项目根开始的整段路径，避免看起来像下载了整个根目录。

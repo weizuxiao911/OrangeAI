@@ -6,8 +6,9 @@
 //!   3. 「打开工作台」用系统浏览器访问 http://127.0.0.1:34096/；
 //!   4. 退出时优雅带走 server（Unix 先 SIGTERM，超时才 SIGKILL；Windows 直接结束进程）。
 //!
-//! macOS 26 坑：.app 主可执行文件创建的状态栏项会被系统放到屏幕外。
-//! 托盘改由「同一份二进制 + --tray-helper」的独立进程创建（见参考实现）。
+//! 托盘在主进程内直接创建（单进程），不再复制二进制拉起独立 helper 进程；
+//! Info.plist 不设置 LSUIElement，改由运行时 ActivationPolicy::Accessory 隐藏 Dock 图标，
+//! 避免 macOS 26 上 LSUIElement 与运行时切换激活策略冲突导致状态栏项被放到屏幕外。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -15,14 +16,13 @@ use std::fs::{self, OpenOptions};
 use fs2::FileExt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
@@ -53,8 +53,8 @@ impl ServerPhase {
 struct ShellState {
     server: Mutex<Option<Child>>,
     phase: Mutex<ServerPhase>,
-    tray: Mutex<Option<Child>>,
-    tray_in: Mutex<Option<ChildStdin>>,
+    /// 托盘状态项（server 是否运行 / 端口）菜单项句柄，由主进程直接更新。
+    status_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     /// 当前实际监听端口（重启优先复用，避免浏览器标签指向死端口）。
     port: Mutex<u16>,
     /// 重启串行化：同一时刻只允许一次解压 / 启动。
@@ -233,14 +233,6 @@ fn ensure_runtime_extracted() -> Option<PathBuf> {
             None
         }
     }
-}
-
-fn tray_helper_path() -> Option<PathBuf> {
-    // Windows 的进程启动要求 .exe 后缀；macOS 保持原名。
-    #[cfg(windows)]
-    return data_dir().map(|dir| dir.join("bin/OrangeAI-tray.exe"));
-    #[cfg(not(windows))]
-    data_dir().map(|dir| dir.join("bin/OrangeAI-tray"))
 }
 
 fn workbench_url(port: u16) -> String {
@@ -567,132 +559,58 @@ fn spawn_server_monitor(handle: &AppHandle) {
     });
 }
 
-/// 托盘 helper 看护：被系统杀掉的 helper（签名失效、升级替换）自动重建。
-fn spawn_tray_monitor(handle: &AppHandle) {
-    let h = handle.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(2));
-        let state = h.state::<ShellState>();
-        let exited = match state.tray.lock().unwrap().as_mut() {
-            Some(child) => matches!(child.try_wait(), Ok(Some(_))),
-            None => false,
-        };
-        if !exited {
-            continue;
+/// 清理旧版复制到应用根 / 历史应用根的托盘 helper 副本（现在托盘在主进程内创建）。
+fn cleanup_legacy_tray_helper() {
+    let name = if cfg!(windows) { "OrangeAI-tray.exe" } else { "OrangeAI-tray" };
+    let mut candidates = Vec::new();
+    if let Some(dir) = data_dir() {
+        candidates.push(dir.join("bin").join(name));
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(PathBuf::from(home).join("OrangeAI/bin").join(name));
+    }
+    for path in candidates {
+        if path.is_file() && fs::remove_file(&path).is_ok() {
+            log(&format!("已清理旧版托盘 helper：{}", path.display()));
+            if let Some(parent) = path.parent() {
+                let _ = fs::remove_dir(parent);
+            }
         }
-        state.tray.lock().unwrap().take();
-        log("托盘 helper 已退出，自动重建");
-        drop(state);
-        start_tray_helper(&h);
-        std::thread::sleep(Duration::from_secs(5));
-    });
+    }
 }
 
-fn stop_tray_helper(state: &ShellState) {
-    if let Some(mut child) = state.tray.lock().unwrap().take() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    let _ = state.tray_in.lock().unwrap().take();
-}
+/// 托盘创建：在主进程内直接创建状态栏项与菜单（单进程，不再额外起 helper）。
+fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
+    let status = MenuItem::with_id(app, "status", "server：未运行", false, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "打开工作台", true, None::<&str>)?;
+    let restart = MenuItem::with_id(app, "restart", "重启 server", true, None::<&str>)?;
+    #[cfg(target_os = "macos")]
+    let fda = MenuItem::with_id(app, "fda", "完整磁盘访问授权…", true, None::<&str>)?;
+    let logs = MenuItem::with_id(app, "logs", "打开日志", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    #[cfg(target_os = "macos")]
+    let menu = Menu::with_items(app, &[&status, &open, &restart, &fda, &logs, &quit])?;
+    #[cfg(not(target_os = "macos"))]
+    let menu = Menu::with_items(app, &[&status, &open, &restart, &logs, &quit])?;
 
-/// 把当前可执行文件安装到数据目录供托盘 helper 使用。
-/// 必须复制成独立文件并重新做 ad-hoc 签名，不能硬链接 .app 内主二进制：
-/// 硬链接会让 TCC / proc_pidpath 把主进程身份解析到 .app 外的 helper 路径，
-/// 而 bundle 内签名脱离 Info.plist 后校验失败，导致完整磁盘访问权限无法命中。
-fn install_tray_helper(current: &Path, target: &Path) -> Result<(), String> {
-    if target.exists() {
-        fs::remove_file(target).map_err(|error| format!("清理旧 helper 失败：{error}"))?;
-    }
-
-    let temp = target.with_extension(format!("tmp-{}", std::process::id()));
-    let _ = fs::remove_file(&temp);
-    fs::copy(current, &temp).map_err(|error| format!("复制 helper 失败：{error}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&temp, fs::Permissions::from_mode(0o755))
-            .map_err(|error| format!("设置 helper 权限失败：{error}"))?;
-    }
-    // 升级替换 .app 期间可能读到半个二进制；复制出的 bundle 二进制脱离 Info.plist
-    // 后签名也无效，统一重新签成独立可执行文件再校验，避免被系统 SIGKILL 或 TCC 拒绝。
+    #[cfg(windows)]
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
+    #[cfg(not(windows))]
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/trayTemplate.png"))?;
+    #[allow(unused_mut)]
+    let mut tray_builder = TrayIconBuilder::new()
+        .icon(icon)
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| dispatch_menu(app, event.id.as_ref()));
     #[cfg(target_os = "macos")]
     {
-        let signed = Command::new("/usr/bin/codesign")
-            .args(["--force", "--sign", "-", "--identifier", "ai.orangeai.desktop.trayhelper"])
-            .arg(&temp)
-            .output();
-        if !matches!(signed, Ok(output) if output.status.success()) {
-            let _ = fs::remove_file(&temp);
-            return Err("helper 签名失败".into());
-        }
-        let checked = Command::new("/usr/bin/codesign").arg("--verify").arg("--strict").arg(&temp).output();
-        if !matches!(checked, Ok(output) if output.status.success()) {
-            let _ = fs::remove_file(&temp);
-            return Err("helper 签名校验失败（源文件可能正在被替换）".into());
-        }
+        tray_builder = tray_builder.icon_as_template(true);
     }
-    fs::rename(&temp, target).map_err(|error| format!("安装 helper 失败：{error}"))?;
+    tray_builder.build(app)?;
+    *app.state::<ShellState>().status_item.lock().unwrap() = Some(status);
     Ok(())
-}
-
-/// 托盘必须由 .app 之外的可执行文件创建：把二进制安装到数据目录再拉起。
-fn start_tray_helper(handle: &AppHandle) {
-    let Some(target) = tray_helper_path() else {
-        log("无法确定托盘 helper 路径");
-        return;
-    };
-    let Ok(current) = std::env::current_exe() else {
-        log("取不到当前可执行文件路径");
-        return;
-    };
-    let state = handle.state::<ShellState>();
-    stop_tray_helper(&state);
-    if let Some(dir) = target.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-    if let Err(error) = install_tray_helper(&current, &target) {
-        log(&format!("托盘 helper 安装失败：{error}"));
-        return;
-    }
-
-    let mut child = match Command::new(&target)
-        .arg("--tray-helper")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(error) => {
-            log(&format!("托盘 helper 启动失败：{error}"));
-            return;
-        }
-    };
-    let stdout = child.stdout.take();
-    let stdin = child.stdin.take();
-    log(&format!("托盘 helper 已启动 pid={}", child.id()));
-    *state.tray.lock().unwrap() = Some(child);
-    *state.tray_in.lock().unwrap() = stdin;
-
-    // 读 helper 点击事件，一行一条 JSON
-    if let Some(stdout) = stdout {
-        let h = handle.clone();
-        std::thread::spawn(move || {
-            use std::io::BufRead;
-            for line in std::io::BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
-                    continue;
-                };
-                if value.get("evt").and_then(|v| v.as_str()) != Some("click") {
-                    continue;
-                }
-                let id = value.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                dispatch_menu(&h, id);
-            }
-        });
-    }
 }
 
 fn dispatch_menu(handle: &AppHandle, id: &str) {
@@ -729,103 +647,34 @@ fn dispatch_menu(handle: &AppHandle, id: &str) {
             // 让正在排队的重启请求作废，避免退出后又拉起一个新 server。
             state.start_request.fetch_add(1, Ordering::SeqCst);
             stop_server(&state);
-            stop_tray_helper(&state);
             handle.exit(0);
         }
         _ => {}
     }
 }
 
-/// 推状态给 helper（server 是否运行、阶段、端口）。
+/// 刷新托盘菜单里的 server 状态文案。
 fn push_tray_state(handle: &AppHandle) {
     let state = handle.state::<ShellState>();
     let phase = *state.phase.lock().unwrap();
     let port = *state.port.lock().unwrap();
     let running = matches!(phase, ServerPhase::Running);
-    let payload = json!({
-        "cmd": "state",
-        "server": running,
-        "phase": phase.as_str(),
-        "port": port,
-    });
-    if let Some(stdin) = state.tray_in.lock().unwrap().as_mut() {
-        let _ = writeln!(stdin, "{payload}");
-        let _ = stdin.flush();
-    };
-}
-
-/// helper 进程：只画托盘和菜单，点击事件打到 stdout，状态从 stdin 读。
-fn run_tray_helper() {
-    tauri::Builder::default()
-        .setup(|app| {
-            #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-
-            let status = MenuItem::with_id(app, "status", "server：未运行", false, None::<&str>)?;
-            let open = MenuItem::with_id(app, "open", "打开工作台", true, None::<&str>)?;
-            let restart = MenuItem::with_id(app, "restart", "重启 server", true, None::<&str>)?;
-            #[cfg(target_os = "macos")]
-            let fda = MenuItem::with_id(app, "fda", "完整磁盘访问授权…", true, None::<&str>)?;
-            let logs = MenuItem::with_id(app, "logs", "打开日志", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            #[cfg(target_os = "macos")]
-            let menu = Menu::with_items(app, &[&status, &open, &restart, &fda, &logs, &quit])?;
-            #[cfg(not(target_os = "macos"))]
-            let menu = Menu::with_items(app, &[&status, &open, &restart, &logs, &quit])?;
-
-            #[cfg(windows)]
-            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
-            #[cfg(not(windows))]
-            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/trayTemplate.png"))?;
-            #[allow(unused_mut)]
-            let mut tray_builder = TrayIconBuilder::new()
-                .icon(icon)
-                .menu(&menu)
-                .show_menu_on_left_click(true)
-                .on_menu_event(|_app, event| {
-                    let payload = json!({ "evt": "click", "id": event.id.as_ref() });
-                    println!("{payload}");
-                    let _ = std::io::stdout().flush();
-                });
-            // 模板图标是 macOS 菜单栏的渲染约定，Windows 用普通彩色图标。
-            #[cfg(target_os = "macos")]
-            {
-                tray_builder = tray_builder.icon_as_template(true);
+    let text = if running {
+        format!("server：运行中 :{port}")
+    } else {
+        format!(
+            "server：{} :{port}",
+            match phase {
+                ServerPhase::Starting => "启动中",
+                ServerPhase::Stopping => "关闭中",
+                _ => "未运行",
             }
-            let tray = tray_builder.build(app)?;
-
-            // 读 stdin 状态：更新菜单文案
-            let status_item = status.clone();
-            std::thread::spawn(move || {
-                use std::io::BufRead;
-                for line in std::io::stdin().lock().lines() {
-                    let Ok(line) = line else { break };
-                    let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
-                        continue;
-                    };
-                    if value.get("cmd").and_then(|v| v.as_str()) == Some("state") {
-                        let running = value.get("server").and_then(|v| v.as_bool()).unwrap_or(false);
-                        let phase = value.get("phase").and_then(|v| v.as_str()).unwrap_or("stopped");
-                        let port = value.get("port").and_then(|v| v.as_u64()).unwrap_or(34096);
-                        let text = if running {
-                            format!("server：运行中 :{port}")
-                        } else {
-                            format!("server：{} :{port}", match phase {
-                                "starting" => "启动中",
-                                "stopping" => "关闭中",
-                                _ => "未运行",
-                            })
-                        };
-                        let _ = status_item.set_text(text.as_str());
-                    }
-                }
-            });
-
-            log(&format!("托盘（helper）已创建 id={:?}", tray.id()));
-            Ok(())
-        })
-        .run(tauri::generate_context!())
-        .expect("托盘 helper 运行失败");
+        )
+    };
+    let item = state.status_item.lock().unwrap().clone();
+    if let Some(item) = item {
+        let _ = item.set_text(text);
+    }
 }
 
 /// 单实例锁：持有数据目录下的 shell.lock 独占锁，已有实例在时新实例直接退出。
@@ -839,12 +688,6 @@ fn acquire_single_instance_lock() -> std::io::Result<std::fs::File> {
 }
 
 fn main() {
-    // 托盘 helper 模式：只画托盘
-    if std::env::args().any(|arg| arg == "--tray-helper") {
-        run_tray_helper();
-        return;
-    }
-
     // 已有实例在运行则直接退出（_lock 随进程生命周期持有）
     let _lock = match acquire_single_instance_lock() {
         Ok(lock) => lock,
@@ -856,33 +699,31 @@ fn main() {
 
     tauri::Builder::default()
         .setup(|app| {
-            #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             app.manage(ShellState {
                 server: Mutex::new(None),
                 phase: Mutex::new(ServerPhase::Stopped),
-                tray: Mutex::new(None),
-                tray_in: Mutex::new(None),
+                status_item: Mutex::new(None),
                 port: Mutex::new(PORT_START),
                 start_lock: Mutex::new(()),
                 start_request: AtomicU64::new(0),
                 opened_port: Mutex::new(None),
             });
             log("橙子AI托盘壳启动");
+            cleanup_legacy_tray_helper();
 
-            start_tray_helper(app.handle());
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            setup_tray(app.handle())?;
             let h = app.handle().clone();
             std::thread::spawn(move || start_server(&h));
             spawn_server_monitor(app.handle());
-            spawn_tray_monitor(app.handle());
 
-            // SIGINT/SIGTERM：带走 server 与 helper
+            // SIGINT/SIGTERM：带走 server
             let h = app.handle().clone();
             let _ = ctrlc::set_handler(move || {
                 let state = h.state::<ShellState>();
                 state.start_request.fetch_add(1, Ordering::SeqCst);
                 stop_server(&state);
-                stop_tray_helper(&state);
                 h.exit(0);
             });
             Ok(())

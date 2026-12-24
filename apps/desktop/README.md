@@ -6,7 +6,7 @@ Tauri 托盘应用：常驻系统托盘（macOS 菜单栏 / Windows 托盘），
 
 只做四件事，不渲染任何页面：
 
-1. **菜单栏托盘**：无 Dock 图标、无主窗口（`LSUIElement` + `ActivationPolicy::Accessory`），右键菜单 5 项；
+1. **菜单栏托盘**：无 Dock 图标、无主窗口（运行时 `ActivationPolicy::Accessory`，Info.plist 不设 `LSUIElement`），右键菜单 5 项；
 2. **拉起并守护 server**：启动 bundle 内的 `bun server/src/index.ts`，`/health` 就绪才显示「运行中」，意外退出自动重启（60s 内连续失败 3 次则退出壳）；
 3. **打开工作台**：`open http://127.0.0.1:{端口}/`（系统默认浏览器）；
 4. **优雅退出**：退出 / SIGINT / SIGTERM 时先给 server 发 SIGTERM（3s 超时才 SIGKILL），再收掉托盘。
@@ -25,15 +25,11 @@ Tauri 托盘应用：常驻系统托盘（macOS 菜单栏 / Windows 托盘），
 - 打开日志
 - 退出
 
-## 为什么用独立托盘进程（`--tray-helper`）
+## 为什么托盘在主进程内创建（macOS 26）
 
-macOS 26 会把 **`.app` 主可执行文件**创建的状态栏项判定为不显示（AX 坐标落到屏幕外）。所以托盘由「同一份二进制 + `--tray-helper`」的独立进程创建：
+macOS 26 的 ControlCenter 会拒绝同时设置 `LSUIElement=true` 与运行时切换 `ActivationPolicy::Accessory` 的应用的状态栏项（表现为图标被放到屏幕外）。本应用只在运行时设置 `ActivationPolicy::Accessory`、Info.plist 不写 `LSUIElement`，托盘与菜单直接在主进程内创建，只保留一个 `OrangeAI-tray` 进程。
 
-- 主进程把当前二进制复制到 `~/.OrangeAI/bin/OrangeAI-tray` 再拉起（必须在 `.app` 之外）；
-- helper 只画托盘和菜单，点击事件打到 stdout（一行一条 JSON），状态从 stdin 读；
-- 主进程解析事件并执行菜单动作。
-
-参考实现（`~/Documents/workspace/apps/desktop`）在 macOS 26 上踩过并解决了同一个坑。
+旧版本（≤0.4.7）曾把主二进制复制到 `~/.OrangeAI/bin/OrangeAI-tray` 再拉起独立 helper 进程；这会让系统把 helper 识别为额外应用（在「完整磁盘访问权限」里多出一项 `OrangeAI-tray`，进程列表也多一个）。0.4.8 起已去掉 helper，并在启动时清理该旧副本。
 
 ## 目录
 
@@ -42,7 +38,7 @@ desktop/
   src-tauri/
     src/main.rs          托盘壳 + helper + server 生命周期
     tauri.conf.json      bundle 配置（app bundle + resources）
-    Info.plist           LSUIElement
+    Info.plist           目录用途说明（不设 LSUIElement）
     icons/               app 图标（icns）+ 托盘模板（template PNG）
   assets/                图标源（app.iconset / trayTemplate / preview）
   scripts/make-icons.py  程序化生成图标（Pillow），可重复执行
@@ -61,7 +57,7 @@ powershell scripts/build-desktop.ps1 # Windows，产出 dist/橙子AI-setup.exe
 
 **macOS 签名与首次打开**：未设置证书时打包用 ad-hoc 签名封签整个 app bundle，下载后不再被 macOS 判为「已损坏」；dmg 内附带「首次打开橙子AI.command」，双击后由系统管理员授权弹窗完成复制到「应用程序」、清除下载隔离并启动应用。若有 Apple Developer 账号，可在打包时设置 `APPLE_SIGNING_IDENTITY="Developer ID Application: ..."` 以及 Apple ID/专用密码/Team ID（或 App Store Connect API Key），Tauri 构建流程会签名并自动尝试公证；此时用户可直接双击 app。
 
-**macOS 完整磁盘访问权限**：启动时主进程先读取 TCC.db 检测「完整磁盘访问权限」；未授权则弹窗说明并可直接打开 系统设置 → 隐私与安全性 → 完整磁盘访问权限（托盘菜单也保留「完整磁盘访问授权…」入口）。用户选择「稍后」时自动回退为逐项申请文稿、桌面、下载目录授权，再启动内置 server；这样工作区位于 `~/Documents` 等受保护目录时不会因 TCC `EPERM` 导致接口全部 500。托盘 helper 由主程序复制到应用根并单独做 ad-hoc 签名（不硬链接 .app 主二进制），避免 TCC 把主进程身份解析到 bundle 外的 helper 路径，确保完整磁盘访问授权被子进程正常继承。
+**macOS 完整磁盘访问权限**：启动时主进程先读取 TCC.db 检测「完整磁盘访问权限」；未授权则弹窗说明并可直接打开 系统设置 → 隐私与安全性 → 完整磁盘访问权限（托盘菜单也保留「完整磁盘访问授权…」入口）。用户选择「稍后」时自动回退为逐项申请文稿、桌面、下载目录授权，再启动内置 server；这样工作区位于 `~/Documents` 等受保护目录时不会因 TCC `EPERM` 导致接口全部 500。托盘在主进程内创建，不再复制独立 helper 可执行文件，因此系统设置「完整磁盘访问权限」里只会出现 `橙子 AI` 一项，完整磁盘访问授权由主进程直接持有并被内置 server 继承。
 
 Windows 版对齐同一套流程：`build-desktop.ps1` 同样组装 runtime.tar（Windows 的 node_modules 是真实目录，无符号链接问题），编译目录默认 `$env:APP_ROOT\build`（可用 `BUILD_DIR` 覆盖），Tauri CLI 优先 `cargo tauri`、缺失时用 `bunx @tauri-apps/cli@2.11.4`，bundle 目标为 NSIS。Rust（MSVC）与 Windows SDK 是前置依赖。
 
@@ -76,7 +72,6 @@ Windows 版对齐同一套流程：`build-desktop.ps1` 同样组装 runtime.tar�
 - `runtime/.config/opencode/` 应用配置（对齐 OpenCode 官方 ~）（首次从 bundle 的 `runtime/.config/opencode/` 复制；之后每次启动同步内置 `plugins/ui-commands`、`lib`、内置 `skills`，用户自建技能/插件保留）
 - `logs/server.log` server 日志（托盘「打开日志」）
 - `shell.log` 壳自身日志
-- `bin/OrangeAI-tray` 托盘 helper 副本
 - `.local/share/opencode/`、`.local/state/` 等 OpenCode 运行时数据
 
 ## 相关
