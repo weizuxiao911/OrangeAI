@@ -2574,18 +2574,20 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     return response.blob()
   }
 
-  /** 目录下载：逐层列出、逐个读取，在浏览器里打成 zip。 */
+  /** 目录下载：只打包所选目录内的内容（zip 内路径相对所选目录，不再带项目根前缀）。 */
   const downloadDirectory = async (relative: string, name: string): Promise<void> => {
     const directory = props.directory
     if (!directory) throw new Error("未选择工作目录")
+    const base = normalizeRelative(relative)
     const files: Record<string, Uint8Array> = {}
     let count = 0
     let bytes = 0
-    const walk = async (rel: string): Promise<void> => {
+    const walk = async (sub: string): Promise<void> => {
+      const rel = sub.length > 0 ? `${base}/${sub}` : base
       const full = rel.length > 0 ? `${directory}/${rel}` : directory
       const result = await api.listDirectory(full)
       for (const entry of result.entries) {
-        const child = rel.length > 0 ? `${rel}/${entry.path}` : entry.path
+        const child = sub.length > 0 ? `${sub}/${entry.path}` : entry.path
         if (entry.type === "directory") {
           await walk(child)
           continue
@@ -2595,7 +2597,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         if (count > DOWNLOAD_MAX_FILES) {
           throw new Error(`文件超过 ${DOWNLOAD_MAX_FILES} 个，建议先压缩`)
         }
-        const data = new Uint8Array(await (await fetchFile(`${directory}/${child}`)).arrayBuffer())
+        const childRel = base.length > 0 ? `${base}/${child}` : child
+        const data = new Uint8Array(await (await fetchFile(`${directory}/${childRel}`)).arrayBuffer())
         bytes += data.byteLength
         if (bytes > DOWNLOAD_MAX_BYTES) {
           throw new Error("目录超过 200MB，建议先压缩")
@@ -2603,7 +2606,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         files[`${name}/${child}`] = data
       }
     }
-    await walk(relative)
+    await walk("")
     if (count === 0) throw new Error("目录是空的")
     const zipped = await new Promise<Uint8Array>((resolve, reject) => {
       zip(files, { level: 6 }, (error, data) => (error ? reject(error) : resolve(data)))

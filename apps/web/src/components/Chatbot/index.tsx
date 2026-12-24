@@ -6180,7 +6180,6 @@ export const Chatbot = (props: ChatbotProps) => {
             sessionKey={session()?.id ?? "__new_session__"}
             mode={scene() === "task" ? "task"
               : scene() === "app" ? "app"
-              : scene() === "video" ? "video"
               : "default"}
             videoSessionID={videoSessionID()}
             onOpenVideo={openVideoProject}
