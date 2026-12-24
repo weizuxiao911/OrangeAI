@@ -22,6 +22,7 @@
 | `src/api/terminal.ts` | `pty.connect` 的 WebSocket 边缘 | 改终端 |
 | `src/computer/helper.swift` / `service.ts` / `src/api/computer.ts` | 本机后台 Computer Use（窗口/AX/输入/截图与 SSE 状态） | 改电脑操控 |
 | `src/browser/cdp.ts` / `service.ts` / `src/api/browser.ts` | 受管 headless Chrome + CDP Web 自动化（web.* 工具与截图面板） | 改 Web 自动化 |
+| `src/update/service.ts` / `scripts.ts` / `src/api/update.ts` | 应用内更新：参数校验、下载校验暂存、安装脚本生成与重启（`/api/update/*`） | 改更新与安装 |
 | `src/contract/openapi.json` | 官方 OpenAPI 原文（禁手改） | 查契约 |
 | `src/contract/operations.generated.ts` / `types.ts` | 215 operation 清单与类型（脚本生成，禁手改） | 查 operation |
 | `scripts/generate-contract.ts` | 契约生成/校验 | 升级 SDK 版本 |

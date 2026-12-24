@@ -3,6 +3,20 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.10（2026-12-25）
+
+- 版本号由 `0.4.9` 递增至 `0.4.10`（`000.004.010`）；`scripts/versions/windows.json` 同步到 `000.004.010`（Windows 下次打包起生效）。`0.4.9` 已发布，不复用。
+- 应用内更新闭环：版本徽标弹窗新增「下载并安装」——本机 server 从 GitHub Release 下载安装包，按发布声明的 `size` 与 `digest`（`sha256:...`）校验后暂存，再替换应用并重启。
+  - 新增 `/api/update/capability`、`/api/update/status`、`/api/update/download`、`/api/update/cancel`、`/api/update/install` 五个运行时原子接口（不改变 OpenCode V2 的 215 个 operation）。
+  - 下载只接受 `github.com`、`objects.githubusercontent.com`、`release-assets.githubusercontent.com` 的 HTTPS 地址，重定向逐跳校验；流式落盘到 `<APP_ROOT>/tmp/updates/<version>/`，大小/校验不符合或中断即删除临时文件并报错。
+  - macOS：挂载 dmg → 读取 `CFBundleShortVersionString` 校验版本 → 同目录替换当前 `.app`（失败恢复旧包）→ 重新打开；Windows：结束旧壳与内置 server → 静默运行 NSIS 安装包（`/S`）→ 重新启动新版本。
+  - 桌面壳启动内置 server 时注入 `ORANGEAI_DESKTOP_EXE` 与 `ORANGEAI_SHELL_PID`；源码 / `install.ps1` 服务方式运行时不注入，能力接口返回不支持，弹窗回退到发布页手动下载。
+  - 弹窗展示下载进度、取消下载、校验通过后的「安装并重启」、失败原因与重试；安装后轮询 `/api/boot`，检测到目标版本自动刷新页面。刷新页面后仍可恢复下载 / 暂存 / 安装进度。
+  - 更新检查的资产匹配扩展到 Windows `*setup.exe`（原先只匹配 macOS dmg），并读取 Release 资产的 `digest` 与 `size`；旧版无校验信息的 Release 仍可提示但只允许手动下载。
+- 打包与发布：`scripts/build-desktop.sh` 额外产出 `dist/OrangeAI_<version>_<arch>.dmg` 与 `.sha256`；`scripts/build-desktop.ps1` 产出版本化安装包与 `.sha256`；`scripts/install.sh` 在 Release 含 `.sha256` 资产时校验下载的 dmg。README、`docs/DESIGN.md`、`docs/MAINTENANCE.md`、`apps/desktop/README.md` 同步更新应用内更新说明与 Windows 桌面托盘版 / `install.ps1` 两种形态的差异。
+- 测试：新增 `apps/server/tests/update.test.ts`（16 项：能力检测、下载 / 校验 / 取消 / 超长拒绝、暂存跨重启恢复、安装参数、macOS 更新脚本端到端替换与 Windows 静默安装命令）与 `apps/web/tests/update.test.ts`（4 项：平台 / 架构资产匹配、digest 解析、版本比较）。
+- 验证：`bun run typecheck`、`bun run test`（server 65 pass / web 8 pass）、`bun run contract:check`（215 operations）、`bun run version:check`（macOS / Windows 均 `000.004.010`）、`bun run webapp:build`、`cargo check` 通过；临时 server（34110 端口 + 模拟桌面环境）Playwright 实测弹窗「不支持 / 可安装 / 已暂存 / 下载失败」四种状态与真实 `/api/update/*` 响应，无页面错误。Windows 安装脚本路径已完成参数与脚本生成测试，NSIS 真机升级待 Windows 环境回归。
+
 ## 0.4.9（2026-12-25）
 
 - 版本号由 `0.4.8` 递增至 `0.4.9`（`000.004.009`）；`0.4.8` 已发布 tag `macos-arm64-v0.4.8` 与 Release 资产，不再原地复用。

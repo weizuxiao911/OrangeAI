@@ -265,6 +265,18 @@ OpenCode 缺少的通用文件原子能力由 server 补齐，不带 UI/业务�
 
 工作区里的 `.mdx` 按 Markdown 预览，不执行文件内的 JavaScript；只有 webapp 空态预设 `public/presets/*.mdx` 会被 `evaluate`（含可填充输入框的引导卡片组件）。
 
+### 应用内更新（`/api/update/*`）
+
+桌面托盘版由 server 提供不含 UI 语义的更新原子能力；版本发现与文案在 webapp，server 不访问 GitHub API：
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET /api/update/capability` | 当前是否为桌面壳模式（`ORANGEAI_DESKTOP_EXE` + `ORANGEAI_SHELL_PID`）且应用目录可写 |
+| `GET /api/update/status?version=...` | 指定版本的下载 / 暂存 / 安装状态，供 web 轮询进度 |
+| `POST /api/update/download` | JSON `{version,url,sha256,size,assetName}`；只允许 GitHub Release 资产域名，流式下载并校验 SHA-256 |
+| `POST /api/update/cancel` | 取消下载并清理临时文件 |
+| `POST /api/update/install` | JSON `{version}`；复验 SHA-256 后替换应用并让桌面壳退出重启（macOS dmg / Windows NSIS 安装包） |
+
 ### UI 控制通道（`plugins/ui-commands`）
 
 webapp 与 agent 之间只通过官方插件 RPC + SSE 通信：

@@ -1,15 +1,20 @@
 /**
- * GitHub Releases update check.
+ * GitHub Releases update check + in-app update client.
  *
  * Releases are tagged `<platform>-<arch>-v<version>`, e.g.
  * `macos-arm64-v0.1.0`. This client only considers tags whose platform and
  * architecture exactly match the running app, then picks the highest version.
- * Installing stays a manual download; no server API is added for this.
+ *
+ * Installing uses the local runtime's atomic update endpoints
+ * (`/api/update/*`): the browser asks the server to download, verify SHA-256,
+ * stage and install the platform package, then quits the desktop shell. When
+ * the current run mode does not support in-app install (source/service mode,
+ * older packages without a digest), the UI falls back to the release page.
  */
 
 const REPO = "weizuxiao911/OrangeAI"
 const API = `https://api.github.com/repos/${REPO}/releases?per_page=100`
-const CACHE_KEY = "OrangeAI.update.check.v2"
+const CACHE_KEY = "OrangeAI.update.check.v3"
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000
 
 export interface UpdateInfo {
@@ -21,9 +26,39 @@ export interface UpdateInfo {
   readonly name: string
   readonly notes: string
   readonly url: string
-  /** Direct URL to the platform/arch-matched dmg asset, if present. */
+  /** Direct URL to the platform/arch-matched installer asset, if present. */
   readonly downloadUrl: string | null
+  readonly assetName: string | null
+  /** SHA-256 of the installer asset (GitHub release asset digest). */
+  readonly sha256: string | null
+  readonly size: number | null
   readonly publishedAt: string
+}
+
+export interface ReleaseAssetInfo {
+  readonly name: string
+  readonly url: string
+  readonly sha256: string | null
+  readonly size: number | null
+}
+
+export interface UpdateCapability {
+  readonly supported: boolean
+  readonly mode: "desktop" | "unavailable"
+  readonly platform: string
+  readonly arch: string
+  readonly reason?: string
+}
+
+export type UpdatePhase = "idle" | "downloading" | "ready" | "installing" | "error"
+
+export interface UpdateStatus {
+  readonly phase: UpdatePhase
+  readonly version: string | null
+  readonly received: number
+  readonly total: number
+  readonly assetName?: string
+  readonly error?: string
 }
 
 interface RuntimeInfo {
@@ -146,19 +181,56 @@ const writeCache = (entry: CacheEntry): void => {
   }
 }
 
-/** Release dmg assets look like OrangeAI_0.1.0_aarch64.dmg / OrangeAI_0.1.0_x86_64.dmg. */
-const findDmgAsset = (release: ReleasePayload, runtime: RuntimeInfo): string | null => {
-  if (!Array.isArray(release.assets)) return null
-  // tag arch is arm64/amd64; Tauri arch is aarch64/x86_64.
-  const archTokens =
-    runtime.arch === "arm64" ? ["aarch64", "arm64"] : runtime.arch === "amd64" ? ["x86_64", "amd64", "x64"] : [runtime.arch]
-  for (const asset of release.assets) {
-    if (typeof asset !== "object" || asset === null) continue
-    const record = asset as { name?: unknown; browser_download_url?: unknown }
-    const name = typeof record.name === "string" ? record.name.toLowerCase() : ""
-    if (!name.endsWith(".dmg")) continue
-    if (!archTokens.some((token) => name.includes(token))) continue
-    if (typeof record.browser_download_url === "string") return record.browser_download_url
+const archTokens = (arch: string): readonly string[] => {
+  if (arch === "arm64") return ["aarch64", "arm64"]
+  if (arch === "amd64") return ["x86_64", "amd64", "x64"]
+  return [arch]
+}
+
+const assetMatchesPlatform = (name: string, platform: string, arch: string): boolean => {
+  const lower = name.toLowerCase()
+  if (!archTokens(arch).some((token) => lower.includes(token))) return false
+  if (platform === "macos") return lower.endsWith(".dmg")
+  if (platform === "windows") return lower.endsWith(".exe") && lower.includes("setup")
+  return false
+}
+
+const parseDigest = (value: unknown): string | null => {
+  if (typeof value !== "string") return null
+  const match = /^sha256:([0-9a-f]{64})$/i.exec(value.trim())
+  return match ? match[1]!.toLowerCase() : null
+}
+
+/**
+ * Pick the installer asset for the running platform/arch.
+ * macOS: `...aarch64.dmg`; Windows: `...x64-setup.exe`; digest comes from the
+ * GitHub release asset `digest` field (`sha256:...`).
+ */
+export const selectReleaseAsset = (
+  assets: unknown,
+  runtime: { readonly platform: string; readonly arch: string },
+): ReleaseAssetInfo | null => {
+  if (!Array.isArray(assets)) return null
+  for (const entry of assets) {
+    if (typeof entry !== "object" || entry === null) continue
+    const record = entry as {
+      readonly name?: unknown
+      readonly browser_download_url?: unknown
+      readonly size?: unknown
+      readonly digest?: unknown
+    }
+    if (typeof record.name !== "string" || typeof record.browser_download_url !== "string") continue
+    if (!assetMatchesPlatform(record.name, runtime.platform, runtime.arch)) continue
+    const size =
+      typeof record.size === "number" && Number.isInteger(record.size) && record.size > 0
+        ? record.size
+        : null
+    return {
+      name: record.name,
+      url: record.browser_download_url,
+      sha256: parseDigest(record.digest),
+      size,
+    }
   }
   return null
 }
@@ -192,6 +264,7 @@ const latestRelease = async (runtime: RuntimeInfo): Promise<UpdateInfo | null> =
 
   const release = best.release
   const tag = typeof release.tag_name === "string" ? release.tag_name : ""
+  const asset = selectReleaseAsset(release.assets, runtime)
   return {
     current: display(runtime.version),
     version: display(best.version),
@@ -202,7 +275,10 @@ const latestRelease = async (runtime: RuntimeInfo): Promise<UpdateInfo | null> =
       typeof release.html_url === "string"
         ? release.html_url
         : `https://github.com/${REPO}/releases`,
-    downloadUrl: findDmgAsset(release, runtime),
+    downloadUrl: asset?.url ?? null,
+    assetName: asset?.name ?? null,
+    sha256: asset?.sha256 ?? null,
+    size: asset?.size ?? null,
     publishedAt: typeof release.published_at === "string" ? release.published_at : "",
   }
 }
@@ -235,3 +311,54 @@ export const checkForUpdate = async (options?: CheckOptions): Promise<UpdateInfo
   })
   return latest
 }
+
+const updateRequest = async <T>(path: string, init?: RequestInit): Promise<T> => {
+  const response = await fetch(path, { cache: "no-store", ...init })
+  let payload: unknown = null
+  try {
+    payload = await response.json()
+  } catch {
+    // 非 JSON 响应，下面按 HTTP 状态报错
+  }
+  if (!response.ok) {
+    const record = typeof payload === "object" && payload !== null ? (payload as { message?: unknown }) : {}
+    const message = typeof record.message === "string" && record.message.trim() ? record.message : `请求失败（HTTP ${response.status}）`
+    throw new Error(message)
+  }
+  return payload as T
+}
+
+const postJson = <T>(path: string, body: unknown): Promise<T> =>
+  updateRequest<T>(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  })
+
+/** 当前运行方式是否支持应用内下载与安装。 */
+export const fetchUpdateCapability = (): Promise<UpdateCapability> =>
+  updateRequest<UpdateCapability>("/api/update/capability")
+
+/** 指定版本的下载 / 暂存 / 安装状态。 */
+export const fetchUpdateStatus = (version: string): Promise<UpdateStatus> =>
+  updateRequest<UpdateStatus>(`/api/update/status?version=${encodeURIComponent(version)}`)
+
+/** 开始下载并校验更新包（由本机 server 落盘）。 */
+export const startUpdateDownload = (info: UpdateInfo): Promise<UpdateStatus> => {
+  if (!info.downloadUrl || !info.sha256 || !info.size || !info.assetName) {
+    return Promise.reject(new Error("发布信息缺少安装包或校验值，请到发布页下载"))
+  }
+  return postJson<UpdateStatus>("/api/update/download", {
+    version: info.version,
+    url: info.downloadUrl,
+    sha256: info.sha256,
+    size: info.size,
+    assetName: info.assetName,
+  })
+}
+
+export const cancelUpdateDownload = (): Promise<UpdateStatus> =>
+  postJson<UpdateStatus>("/api/update/cancel", {})
+
+export const installUpdate = (version: string): Promise<{ readonly ok: boolean; readonly restarting?: boolean }> =>
+  postJson<{ readonly ok: boolean; readonly restarting?: boolean }>("/api/update/install", { version })

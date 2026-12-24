@@ -30,6 +30,7 @@
 | 项目 | 任意目录即项目，输入区可切换；未选项目发消息时自动建时间戳目录 |
 | 专家·技能 / 插件·连接器 | 配置对话 + 右侧管理面板；插件按 `opencode.json` 的 `plugins` 启停，连接器支持远程 URL 与本地命令 MCP |
 | 定时任务 | 跨所有项目查询任务；由「任务管理」专家创建，到点在对应项目会话执行 |
+| 应用更新 | 启动及每 6 小时检查 GitHub Releases；桌面托盘版支持应用内下载、SHA-256 校验、替换并自动重启，源码 / 服务方式回退到发布页 |
 | AI 控制 UI | 打开工作区、预览文件、跳转会话、在内置浏览器打开网页并读取页面、获取窗口信息、创建 / 重命名项目、刷新列表与工作区 |
 
 ## 场景入口
@@ -73,7 +74,11 @@ curl -fsSL https://raw.githubusercontent.com/weizuxiao911/OrangeAI/dev/scripts/i
 powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/weizuxiao911/OrangeAI/dev/scripts/install.ps1 | iex"
 ```
 
-脚本安装 Bun、取源码、构建 webapp、生成开始菜单快捷方式「橙子AI」，并启动本地服务 <http://127.0.0.1:34096>。要求 Windows 10/11、PowerShell 5.1+。Windows 版是「本地服务 + 浏览器」形态，没有托盘壳。
+脚本安装 Bun、取源码、构建 webapp、生成开始菜单快捷方式「橙子AI」，并启动本地服务 <http://127.0.0.1:34096>。要求 Windows 10/11、PowerShell 5.1+。这条脚本是「本地服务 + 浏览器」形态，没有托盘壳，更新时点版本徽标前往发布页手动下载。
+
+也可以从 [Releases](https://github.com/weizuxiao911/OrangeAI/releases) 下载 Windows 桌面托盘版 `OrangeAI_<version>_x64-setup.exe`（NSIS 安装包，与 macOS 托盘壳同一套设计）：安装后常驻托盘，支持应用内更新。
+
+> 注意：安装包当前未签名，SmartScreen 可能提示「已保护你的电脑」，选「更多信息 → 仍要运行」。
 
 ### 首次启动
 
@@ -209,7 +214,11 @@ bash scripts/build-desktop.sh   # 本地只产出 dist/橙子AI.dmg
 用 `powershell -ExecutionPolicy Bypass -c "..."` 运行；公司电脑被策略限制时，可手动下载源码后执行 `bun install && bun run webapp:build && bun run start`。
 
 **怎么更新？**
-应用启动时和每 6 小时检查 GitHub Releases，只匹配当前平台 + 架构的 tag；侧栏版本徽标出现新版本时点开可看说明并前往下载。当前只做提醒，不在应用内替换安装包。
+应用启动时和每 6 小时检查 GitHub Releases，只匹配当前平台 + 架构的 tag；侧栏版本徽标出现新版本时点开可看说明。
+
+- 桌面托盘版（macOS dmg、Windows NSIS 安装包）：点「下载并安装」，由本机 server 下载安装包、校验 SHA-256、暂存；确认后替换应用并自动重启，页面随后自动刷新到新版本。
+- 源码 / 服务方式运行（`bun run dev`、Windows `install.ps1`）：不替换本机文件，弹窗里点「手动下载 / 前往下载」打开发布页。
+- 更新包只接受 GitHub Release 资产域名，校验值取自 Release 资产的 `digest`（`sha256:...`），不匹配会删除下载文件并提示重试。
 
 **怎么卸载？**
 删除应用与数据目录即可；项目文件独立存放，不会被动。

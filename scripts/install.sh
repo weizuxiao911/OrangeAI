@@ -81,6 +81,18 @@ if [[ -z "$dmg" ]]; then
   say "下载 $(basename "$dmg")"
   curl -fL --progress-bar -o "$tmp/app.dmg" "$dmg" || fail "下载失败。"
   downloaded="$tmp/app.dmg"
+
+  # 发布同时上传 <dmg>.sha256 时校验安装包；旧版本没有校验资产则跳过
+  sha_url="$(printf '%s\n' "$urls" | grep -i '\.dmg\.sha256$' | grep -i "$(basename "$dmg")" | head -1 || true)"
+  if [[ -n "$sha_url" ]]; then
+    curl -fsSL -o "$tmp/app.dmg.sha256" "$sha_url" || fail "下载校验文件失败。"
+    expected="$(awk 'NR==1 {print tolower($1)}' "$tmp/app.dmg.sha256")"
+    actual="$(shasum -a 256 "$downloaded" | awk '{print tolower($1)}')"
+    [[ -n "$expected" && "$expected" == "$actual" ]] || fail "安装包校验失败（SHA-256 不匹配），已中止。"
+    say "SHA-256 校验通过"
+  else
+    say "该版本未提供 .sha256 校验文件，跳过校验"
+  fi
 else
   say "使用本地 dmg：$dmg"
   downloaded="$dmg"

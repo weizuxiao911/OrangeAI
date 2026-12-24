@@ -16,7 +16,7 @@ const normalizeVersion = (raw: string): string | undefined => {
   return parts.map((part) => part.padStart(3, "0")).join(".")
 }
 
-const APP_VERSION = normalizeVersion(process.env.APP_VERSION ?? "") ?? "000.004.009"
+const APP_VERSION = normalizeVersion(process.env.APP_VERSION ?? "") ?? "000.004.010"
 
 /** npm 风格显示版本（0.3.12）。 */
 export const SERVICE_VERSION = APP_VERSION.split(".")

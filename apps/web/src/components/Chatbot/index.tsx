@@ -6229,7 +6229,7 @@ export const Chatbot = (props: ChatbotProps) => {
         <UpdateModal
           info={updateInfo()!}
           onClose={() => setUpdateOpen(false)}
-          onDownload={(url) => window.open(url, "_blank", "noopener,noreferrer")}
+          onOpenExternal={(url) => window.open(url, "_blank", "noopener,noreferrer")}
         />
       </Show>
 

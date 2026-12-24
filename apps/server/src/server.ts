@@ -19,6 +19,7 @@ import { sendSse } from "./api/sse.ts"
 import { registerPtyWebSocket } from "./api/terminal.ts"
 import { registerComputerRoutes } from "./api/computer.ts"
 import { registerBrowserRoutes } from "./api/browser.ts"
+import { registerUpdateRoutes } from "./api/update.ts"
 import {
   hasValidEdgeToken,
   isConfiguredOrigin,
@@ -168,6 +169,7 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
   app.post("/api/fs/open", async (request, reply) => await openPath(request, reply, await fsRoots(), logger))
   registerComputerRoutes(app, { config, logger })
   registerBrowserRoutes(app, { config, logger })
+  registerUpdateRoutes(app, { config, logger })
 
   for (const operation of operations) {
     const url = fastifyPath(operation.path)

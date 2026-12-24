@@ -63,6 +63,10 @@ Windows 版对齐同一套流程：`build-desktop.ps1` 同样组装 runtime.tar�
 
 升级机制：解压 marker 记录 `runtime.tar` 的「大小:修改时间」指纹，客户端启动时若指纹变化则清掉旧 runtime 重新解压——同版本号重建也能拿到新代码。
 
+## 应用内更新
+
+壳启动内置 server 时额外注入 `ORANGEAI_DESKTOP_EXE`（壳可执行文件路径）与 `ORANGEAI_SHELL_PID`（壳进程 PID）；server 的 `/api/update/capability` 据此判断能否在应用内替换应用。webapp 版本徽标弹窗提供「下载并安装」：server 从 GitHub Release 下载安装包并校验 SHA-256 后，macOS 挂载 dmg 替换当前 `.app`，Windows 静默运行 NSIS 安装包；随后结束旧壳/内置 server 并重新启动新版本。其它运行方式（源码、Windows `install.ps1`）回退到发布页手动下载。步骤与发布要求见 `docs/MAINTENANCE.md` 的「应用内更新」。
+
 依赖：`cargo`/`rustc`（已装）、Tauri CLI（`cargo tauri`，已装 2.11.4）、Pillow（生成图标时用）。
 
 ## 数据目录

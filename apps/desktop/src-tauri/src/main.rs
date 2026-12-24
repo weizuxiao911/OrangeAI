@@ -409,6 +409,7 @@ fn start_server_locked(handle: &AppHandle, state: &ShellState, request: u64) {
     let bun = bun_binary().unwrap_or_else(|| PathBuf::from("bun"));
     let app_root = data_dir().unwrap_or_else(|| PathBuf::from("/tmp/.OrangeAI"));
     let webapp_dir = root.join("webapp/dist");
+    let shell_exe = std::env::current_exe().unwrap_or_default();
     let mut command = Command::new(&bun);
     command
         .current_dir(&root)
@@ -417,7 +418,10 @@ fn start_server_locked(handle: &AppHandle, state: &ShellState, request: u64) {
         .env("WEB_APP", &webapp_dir)
         .env("PORT", port.to_string())
         .env("APP_VERSION", env!("CARGO_PKG_VERSION"))
-        .env("ORANGEAI_COMPUTER_WORKER", std::env::current_exe().unwrap_or_default())
+        .env("ORANGEAI_COMPUTER_WORKER", &shell_exe)
+        // 应用内更新：桌面壳可执行文件路径与进程 PID（更新脚本替换应用包后让壳退出并重启）
+        .env("ORANGEAI_DESKTOP_EXE", &shell_exe)
+        .env("ORANGEAI_SHELL_PID", std::process::id().to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

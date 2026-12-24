@@ -167,3 +167,12 @@ New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 Copy-Item $Bundle.FullName (Join-Path $Dist "橙子AI-setup.exe") -Force
 $exeSize = [math]::Round((Get-Item (Join-Path $Dist "橙子AI-setup.exe")).Length / 1MB, 1)
 Say "built $Dist\橙子AI-setup.exe (${exeSize} MB)"
+
+# 发布资产名（应用内更新按文件名匹配架构 + setup.exe）与 SHA-256 校验文件
+$PkgVersion = (Get-Content (Join-Path $Root "apps\package.json") -Raw | ConvertFrom-Json).version
+$ArchName = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
+$VersionedName = "OrangeAI_${PkgVersion}_${ArchName}-setup.exe"
+Copy-Item (Join-Path $Dist "橙子AI-setup.exe") (Join-Path $Dist $VersionedName) -Force
+$Hash = (Get-FileHash -Algorithm SHA256 (Join-Path $Dist $VersionedName)).Hash.ToLowerInvariant()
+"$Hash  $VersionedName" | Set-Content -Encoding ASCII -Path (Join-Path $Dist "$VersionedName.sha256")
+Say "release asset: $Dist\$VersionedName (+ .sha256)"

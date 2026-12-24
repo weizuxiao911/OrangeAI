@@ -113,9 +113,15 @@ rm -rf "$DMG_STAGE"
 VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$ROOT/apps/package.json" | head -1)"
 ARCH="$(uname -m)"
 if [ "$ARCH" = "arm64" ]; then ARCH="aarch64"; fi
+VERSIONED_NAME="OrangeAI_${VERSION}_${ARCH}.dmg"
 mkdir -p "$BUILD_ROOT/desktop/src-tauri/target/release/bundle/dmg"
-cp "$DIST/橙子AI.dmg" "$BUILD_ROOT/desktop/src-tauri/target/release/bundle/dmg/橙子AI_${VERSION}_${ARCH}.dmg"
+cp "$DIST/橙子AI.dmg" "$BUILD_ROOT/desktop/src-tauri/target/release/bundle/dmg/$VERSIONED_NAME"
+# 发布资产名直接生成到 dist，并附 SHA-256 校验文件（应用内更新读取 GitHub Release 的 digest）
+cp "$DIST/橙子AI.dmg" "$DIST/$VERSIONED_NAME"
+(cd "$DIST" && shasum -a 256 "$VERSIONED_NAME" > "$VERSIONED_NAME.sha256")
 echo "built $DIST/橙子AI.dmg ($(du -sh "$DIST/橙子AI.dmg" | cut -f1))"
+echo "release asset: $DIST/$VERSIONED_NAME"
+echo "checksum: $DIST/$VERSIONED_NAME.sha256"
 
 # 本地打包只交付 dmg：清理旧版本留在仓库根的 .app，以及构建目录里的中间 .app。
 rm -rf "$APP"

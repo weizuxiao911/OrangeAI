@@ -192,4 +192,65 @@
   height: 1.75rem;
   padding: 0 0.625rem;
   font-size: 0.7188rem;
+  flex: none;
+}
+
+.update-modal__progress {
+  flex: none;
+  margin-top: 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--tone-accent) 8%, transparent);
+}
+
+.update-modal__progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.update-modal__bar {
+  height: 0.375rem;
+  margin: 0.5rem 0 0.25rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone-brown) 10%, transparent);
+  overflow: hidden;
+}
+
+.update-modal__bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #f0a03c, #d9690e);
+  transition: width 0.2s ease;
+}
+
+.update-modal__progress-meta {
+  color: var(--fg-faint);
+  font-size: 0.6875rem;
+}
+
+.update-modal__status,
+.update-modal__hint {
+  flex: none;
+  margin: 0.625rem 0 0;
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.update-modal__error {
+  flex: none;
+  margin: 0.625rem 0 0;
+  color: var(--tone-danger);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.update-modal__download:disabled {
+  opacity: 0.62;
+  box-shadow: none;
+  cursor: default;
 }
