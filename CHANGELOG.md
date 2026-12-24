@@ -18,7 +18,7 @@
 - 新增本机后台 Computer Use（macOS 首发）：`computer` 插件工具（窗口/应用列表、AX 快照、截图、后台 press/set_value/focus/type/key/click_at/scroll/open_app），server `/api/computer/*` 原子接口与 SSE 状态，组件 `ComputerPanel` 保留为可选可视化（当前工作区两个入口均为浏览器）；不移动用户鼠标、不抢焦点，支持请求并检查辅助功能与屏幕录制权限。
 - 修复问题清单 1–18 并在文档中以删除线标记：默认 CORS 收紧为同源；`/api/fs/*` 与 `location.directory` 校验允许根目录（含用户挂载项目）并处理符号链接越界；无 `WEB_APP` 时不再回退进程工作目录；HTML 预览改为 `allow-scripts` 不透明源 + 白名单 `postMessage` 桥接；非回环监听必须显式 `ALLOW_REMOTE=true` 且配置 `EDGE_AUTH_TOKEN`；PTY WebSocket 握手增加 Host/Origin/令牌与目录校验；二进制响应改为 `private, no-store`；移动/复制冲突返回 409 且不自动建父目录；全局凭据同步支持更新、仅清理受管 ID、损坏状态保守跳过、远端请求 3 秒超时并后台导入；非 SSE 断连取消上游信号；SSE 背压等待在断连时退出；`openPath` 处理子进程启动失败；错误映射补齐且不回传本地路径；统一版本字段与 `version:check`（版本线递增至 `0.4.9`）；文档 operation 口径统一为 215；补充 server 安全/生命周期/凭据/PTY 测试与 web 路由及预览沙箱浏览器测试。
 
-- 本地打包 macOS arm64 安装包 `dist/橙子AI.dmg`（版本 `0.4.9`，未发布到 GitHub Releases；含 Computer Use helper 与受管 Web 自动化浏览器）。清理残留视频业务组件合入后，按同一版本号原地重建 dmg（最终 SHA-256 `2035d8fd038f779bee8a9695dff912d7d481b1dc2eada9044f1b885be1a92e8e`）。`0.4.8` 已发布 tag `macos-arm64-v0.4.8` 与 Release 资产，不再原地复用。
+- macOS arm64 发布资产 `OrangeAI_0.4.9_aarch64.dmg`，tag `macos-arm64-v0.4.9`（含 Computer Use helper 与受管 Web 自动化浏览器；SHA-256 `2035d8fd038f779bee8a9695dff912d7d481b1dc2eada9044f1b885be1a92e8e`）。`0.4.8` 已发布 tag `macos-arm64-v0.4.8` 与 Release 资产，不再原地复用。
 
 ## 0.4.8（2026-12-24）
 
