@@ -86,7 +86,7 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 
 - 默认本地打包：`bash scripts/build-desktop.sh`，只产出 `dist/橙子AI.dmg`；不复制、不保留 `.app`。Tauri 的 `.app` 仅是 dmg 的中间物，构建完成后由脚本清理。
 - 除用户明确要求外，不重打 dmg。
-- 未经用户明确说「走 CI」，不触发 GitHub Actions / Release 流水线；需要发布时本地构建后用 `gh release create` 上传 dmg。
+- 发布（`gh release create` / 上传 dmg / 创建发布 tag）与 GitHub Actions / Release 流水线都必须先获得用户明确授权；未授权时不发布、不触发 CI，仅本地构建与验证。
 - 打包前先完成构建与门禁，并确认当前代码就是用户要的版本。
 - 打包产物不提交到仓库。
 
@@ -119,7 +119,7 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 2. 更新 `scripts/versions/<platform>.json`，执行 `bun run version:sync` 同步 npm / Tauri 版本字段；同步 `apps/desktop/src-tauri/Cargo.toml` 的 `version` 与 `apps/server/src/app-info.ts` 的内置兜底值，再更新 `CHANGELOG.md`。执行 `bun run version:check <platform>` 校验一致。
 3. **重启开发 server**：执行 `bash scripts/dev-restart.sh`，让新的 `APP_VERSION` 注入开发进程。`bun --watch` 只重载代码、不重读启动环境变量，漏此步则开发版 `/api/boot` 仍显示旧版本号。
 4. 本地构建：`bash scripts/build-desktop.sh`。只产出 `dist/橙子AI.dmg`，不保留 `.app`。
-5. 本地发布：`gh release create <tag> dist/OrangeAI_<version>_<arch>.dmg --target dev --notes-from-tag --latest`。tag 必须是 `<platform>-<arch>-v<version>`，且与版本事实源一致、单调不回退；上传前把 dmg 复制成纯 ASCII 的 `OrangeAI_<version>_<arch>.dmg`，说明写在 `CHANGELOG.md`。
+5. 获用户明确授权后本地发布：`gh release create <tag> dist/OrangeAI_<version>_<arch>.dmg --target dev --notes-from-tag --latest`（未获授权不得发布）。tag 必须是 `<platform>-<arch>-v<version>`，且与版本事实源一致、单调不回退；上传前把 dmg 复制成纯 ASCII 的 `OrangeAI_<version>_<arch>.dmg`，说明写在 `CHANGELOG.md`。
 6. Windows 桌面壳用 `scripts/build-desktop.ps1` 构建 NSIS 安装包（`dist/橙子AI-setup.exe`）；不依赖安装包分发时，`install.ps1` 按 `windows-<arch>-v*` tag 解析该平台最新版本（不依赖 GitHub 全局 Latest），拉取源码包，安装 Bun、构建 webapp、生成开始菜单快捷方式并启动本地服务。
 7. 未打 tag、也未发布到 GitHub Releases 的版本允许本地原地重建：修改源码后按同一版本号重新打包，不递增版本号；发布后版本号必须单调递增、不得重用。重建需在 `CHANGELOG.md` 注明。
 
