@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
-import { api, type VcsDiffFile } from "../../services/api"
+import { ApiError, api, type VcsDiffFile } from "../../services/api"
 import { joinPath, pathKey } from "../../services/workspacePaths"
 import { Markdown, type MarkdownRendererProps } from "../Markdown"
 import { openPreview } from "../PreviewModal"
@@ -555,6 +555,13 @@ const CopyIcon = () => (
   </svg>
 )
 
+const RenameIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 20h4l10.2-10.2a2 2 0 0 0-2.8-2.8L5.2 17.2 4 20Z" />
+    <path d="m13.2 8.2 2.6 2.6" />
+  </svg>
+)
+
 const DownloadIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M12 4v10" />
@@ -870,6 +877,14 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [creating, setCreating] = createSignal<"directory" | "file" | null>(null)
   const [createName, setCreateName] = createSignal("")
   const [createError, setCreateError] = createSignal("")
+  // 树内条目重命名：双击名称 / 右键菜单 / F2 进入，原地编辑后 Enter 或失焦提交。
+  const [renaming, setRenaming] = createSignal<FileEntry | null>(null)
+  const [renameValue, setRenameValue] = createSignal("")
+  const [renameError, setRenameError] = createSignal("")
+  const [renameBusy, setRenameBusy] = createSignal(false)
+  let renameInputEl: HTMLInputElement | undefined
+  let renamePressExpanded: boolean | undefined
+  let renamePressAt = 0
   const [sheetData, setSheetData] = createSignal<SpreadsheetData | undefined>(undefined)
   const [listWidth, setListWidth] = createSignal<number | null>(readListWidth())
   const [listResizing, setListResizing] = createSignal(false)
@@ -1840,6 +1855,12 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     setActiveDir("")
     setSelected(null)
     setSelectedDir(null)
+    setRenaming(null)
+    setRenameValue("")
+    setRenameError("")
+    setRenameBusy(false)
+    renameInputEl = undefined
+    renamePressExpanded = undefined
     resetPreview()
     setError("")
     if (!directory) {
@@ -2575,6 +2596,187 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     }
   }
 
+  const focusRenameInput = (selectAll = false): void => {
+    const input = renameInputEl
+    if (!input || !input.isConnected) return
+    input.focus()
+    if (selectAll) input.select()
+  }
+
+  const cancelRename = (): void => {
+    if (renameBusy()) return
+    renamePressExpanded = undefined
+    setRenaming(null)
+    setRenameValue("")
+    setRenameError("")
+    renameInputEl = undefined
+  }
+
+  /** 进入重命名；restoreExpanded 用于双击时抵消首次单击造成的目录折叠/展开。 */
+  const startRename = (entry: FileEntry, restoreExpanded?: boolean): void => {
+    if (renaming() !== null) return
+    if (entry.type === "directory" && restoreExpanded !== undefined) {
+      setDirExpanded(entry.path, restoreExpanded)
+      if (restoreExpanded && !childrenByDir().has(entry.path)) void loadDirectory(entry.path)
+    }
+    renamePressExpanded = undefined
+    setMenu(null)
+    setRenameError("")
+    setRenameValue(baseName(entry.path))
+    setRenameBusy(false)
+    setRenaming(entry)
+  }
+
+  const renameFailureMessage = (cause: unknown): string => {
+    if (cause instanceof ApiError) {
+      if (cause.status === 409) return "当前目录已有同名项，或目标位置不可用"
+      if (cause.status === 403) return "没有权限重命名这个项目"
+      if (cause.status === 404) return "源文件或父目录已不存在，请刷新后重试"
+      if (cause.status === 400) return "名称无效或包含不支持的字符"
+    }
+    return cause instanceof Error ? cause.message : "重命名失败"
+  }
+
+  /** 重命名成功后同步内存里的路径：子树缓存、展开状态、选中项与 URL、新建作用域一起改到新路径。 */
+  const applyRenamedEntry = (entry: FileEntry, destination: string): void => {
+    const source = entry.path
+    const withinSource = (value: string): boolean => value === source || value.startsWith(`${source}/`)
+    const remap = (value: string): string =>
+      value === source
+        ? destination
+        : value.startsWith(`${source}/`)
+          ? `${destination}${value.slice(source.length)}`
+          : value
+    const underDestination = (value: string): boolean =>
+      value === destination || value.startsWith(`${destination}/`)
+
+    // 旧路径上尚未返回的目录加载作废，避免回来后把旧 key 写回缓存。
+    for (const key of [...dirTokens.keys()]) {
+      if (withinSource(key)) dirTokens.set(key, (dirTokens.get(key) ?? 0) + 1)
+    }
+    for (const key of [...pendingDirLoads.keys()]) {
+      if (withinSource(key)) pendingDirLoads.delete(key)
+    }
+
+    setChildrenByDir((current) => {
+      const next = new Map<string, readonly FileEntry[]>()
+      for (const [dir, entries] of current) {
+        next.set(
+          remap(dir),
+          entries.map((item) => (withinSource(item.path) ? { path: remap(item.path), type: item.type } : item)),
+        )
+      }
+      return next
+    })
+    setExpandedDirs((current) => new Set([...current].map(remap)))
+    setDirErrors((current) => {
+      const next = new Map<string, string>()
+      for (const [dir, message] of current) next.set(remap(dir), message)
+      return next
+    })
+    setLoadingDirs((current) => new Set([...current].filter((dir) => !withinSource(dir))))
+    setDragPath((current) => (current !== null && withinSource(current) ? remap(current) : current))
+    const currentDrop = dropDir()
+    if (currentDrop !== null && withinSource(currentDrop)) setDropDir(remap(currentDrop))
+
+    const currentActive = activeDir()
+    if (withinSource(currentActive)) setActiveDir(remap(currentActive))
+
+    const currentDir = selectedDir()
+    if (currentDir !== null && withinSource(currentDir)) {
+      const nextDir = remap(currentDir)
+      setSelectedDir(nextDir)
+      props.onSelectChange?.(nextDir)
+    }
+
+    const currentFile = selected()
+    if (currentFile && withinSource(currentFile.path)) {
+      const nextPath = remap(currentFile.path)
+      setSelected({ path: nextPath, type: currentFile.type })
+      props.onSelectChange?.(nextPath)
+      // 扩展名变了会影响预览类型；编辑中的草稿保留，其余按新路径重新打开。
+      if (mode() !== "edit" && extensionOf(currentFile.path) !== extensionOf(nextPath)) {
+        void openFileByPath(nextPath)
+      }
+    }
+
+    // 改名时正处于加载中的已展开子目录，改按新路径继续加载。
+    const loaded = childrenByDir()
+    for (const expanded of expandedDirs()) {
+      if (underDestination(expanded) && !loaded.has(expanded)) void loadDirectory(expanded)
+    }
+  }
+
+  const submitRename = async (fromBlur = false): Promise<void> => {
+    const entry = renaming()
+    if (!entry || renameBusy()) return
+    const original = baseName(entry.path)
+    const next = renameValue().trim()
+    const reset = (): void => {
+      setRenaming(null)
+      setRenameValue("")
+      setRenameError("")
+      renameInputEl = undefined
+    }
+    if (next === original) {
+      reset()
+      return
+    }
+    if (fromBlur && next.length === 0) {
+      reset()
+      return
+    }
+    const invalid = (message: string): void => {
+      setRenameError(message)
+      queueMicrotask(() => focusRenameInput(true))
+    }
+    if (next.length === 0) {
+      invalid("名称不能为空")
+      return
+    }
+    if (next === "." || next === "..") {
+      invalid("名称不能是 . 或 ..")
+      return
+    }
+    if (/[\\/]/.test(next)) {
+      invalid("名称不能包含 / 或 \\")
+      return
+    }
+    if (next.includes("\0")) {
+      invalid("名称包含不支持的字符")
+      return
+    }
+    const parent = parentOf(entry.path)
+    const destination = parent.length > 0 ? `${parent}/${next}` : next
+    const fromAbsolute = absoluteFromRelative(entry.path)
+    const toAbsolute = absoluteFromRelative(destination)
+    if (!fromAbsolute || !toAbsolute) {
+      invalid("尚未选择工作目录")
+      return
+    }
+
+    setRenameBusy(true)
+    setRenameError("")
+    let failure: string | undefined
+    try {
+      await api.movePath(fromAbsolute, toAbsolute)
+      applyRenamedEntry(entry, destination)
+      reset()
+      props.onToast(`已重命名为「${next}」`)
+    } catch (cause) {
+      failure = renameFailureMessage(cause)
+      setRenameError(failure)
+    } finally {
+      setRenameBusy(false)
+    }
+    if (failure !== undefined) {
+      // 出错保留输入内容，回到输入框继续修改（等 disabled 解除后再聚焦）。
+      queueMicrotask(() => focusRenameInput(true))
+      return
+    }
+    await loadDirectory(parent, { force: true }).catch(() => false)
+  }
+
   const saveText = async (file: string): Promise<void> => {
     const text = draft()
     await writeRaw(file, text)
@@ -3019,6 +3221,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                       // 目录拖入自身；文件拖入它所在的目录。
                       const dropTarget = (): string =>
                         isDirectory ? entry.path : parentOfRelative(entry.path)
+                      const isRenamingRow = (): boolean => renaming()?.path === entry.path
                       return (
                         <div
                           class="file-workbench__row-shell"
@@ -3027,10 +3230,14 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                           classList={{
                             "is-menu-open": menu()?.entry.path === entry.path,
                             "is-dragging": dragPath() === entry.path,
+                            "is-renaming": isRenamingRow(),
                           }}
-                          draggable={true}
+                          draggable={!isRenamingRow()}
                           onDragStart={(event) => {
-                            if (!event.dataTransfer) return
+                            if (isRenamingRow() || !event.dataTransfer) {
+                              if (isRenamingRow()) event.preventDefault()
+                              return
+                            }
                             event.dataTransfer.effectAllowed = "move"
                             event.dataTransfer.setData(TREE_DRAG_TYPE, entry.path)
                             event.dataTransfer.setData("text/plain", entry.path)
@@ -3063,9 +3270,77 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                           onContextMenu={(event) => {
                             event.preventDefault()
                             event.stopPropagation()
+                            if (renaming() !== null) return
                             openMenuAt(entry, event.clientX, event.clientY)
                           }}
                         >
+                          <Show
+                            when={!isRenamingRow()}
+                            fallback={
+                              <div class="file-workbench__row file-workbench__row--tree is-editing">
+                                <span
+                                  class="file-workbench__tree-caret"
+                                  classList={{ "is-open": item.expanded }}
+                                  aria-hidden="true"
+                                >
+                                  <Show when={isDirectory}>
+                                    <svg viewBox="0 0 24 24">
+                                      <path d="m9 6 6 6-6 6" />
+                                    </svg>
+                                  </Show>
+                                </span>
+                                <span
+                                  class="file-workbench__row-icon"
+                                  data-type={entry.type}
+                                  data-kind={isDirectory ? "folder" : fileKind(entry.path)}
+                                >
+                                  <Show
+                                    when={isDirectory}
+                                    fallback={<FileTypeIcon kind={fileKind(entry.path)} />}
+                                  >
+                                    <FolderIcon />
+                                  </Show>
+                                </span>
+                                <input
+                                  ref={(el) => {
+                                    renameInputEl = el
+                                    queueMicrotask(() => {
+                                      if (!el.isConnected) return
+                                      el.focus()
+                                      const name = baseName(entry.path)
+                                      const dot = name.lastIndexOf(".")
+                                      const end = entry.type === "file" && dot > 0 ? dot : name.length
+                                      el.setSelectionRange(0, Math.max(0, end))
+                                    })
+                                  }}
+                                  class="file-workbench__rename-input"
+                                  value={renameValue()}
+                                  aria-label={`重命名 ${baseName(entry.path)}`}
+                                  autocomplete="off"
+                                  spellcheck={false}
+                                  disabled={renameBusy()}
+                                  onInput={(event) => {
+                                    setRenameValue(event.currentTarget.value)
+                                    if (renameError().length > 0) setRenameError("")
+                                  }}
+                                  onKeyDown={(event) => {
+                                    event.stopPropagation()
+                                    if (event.key === "Enter" && !event.isComposing) {
+                                      event.preventDefault()
+                                      void submitRename()
+                                    } else if (event.key === "Escape") {
+                                      event.preventDefault()
+                                      cancelRename()
+                                    }
+                                  }}
+                                  onBlur={() => void submitRename(true)}
+                                  onClick={(event) => event.stopPropagation()}
+                                  onDblClick={(event) => event.stopPropagation()}
+                                  onPointerDown={(event) => event.stopPropagation()}
+                                />
+                              </div>
+                            }
+                          >
                           <button
                             type="button"
                             class="file-workbench__row file-workbench__row--tree"
@@ -3075,7 +3350,21 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                               "is-drop-target": isDirectory && dropDir() === entry.path,
                             }}
                             title={absolute()}
-                            onClick={() => void (isDirectory ? toggleDirectory(entry.path) : openFileByPath(entry.path))}
+                            onClick={(event) => {
+                              if (event.detail > 1) return
+                              if (isDirectory && event.detail === 1) {
+                                // 记录单击切换前的展开状态；双击进入重命名时用它恢复，抵消首次单击的切换。
+                                renamePressExpanded = expandedDirs().has(entry.path)
+                                renamePressAt = Date.now()
+                              }
+                              void (isDirectory ? toggleDirectory(entry.path) : openFileByPath(entry.path))
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key !== "F2") return
+                              event.preventDefault()
+                              event.stopPropagation()
+                              startRename(entry)
+                            }}
                           >
                             <span
                               class="file-workbench__tree-caret"
@@ -3105,6 +3394,17 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                               title={absolute()}
                               onPointerEnter={(event) => startLabelMarquee(event.currentTarget)}
                               onPointerLeave={(event) => stopLabelMarquee(event.currentTarget)}
+                              onDblClick={(event) => {
+                                event.preventDefault()
+                                event.stopPropagation()
+                                const restore =
+                                  isDirectory &&
+                                  renamePressExpanded !== undefined &&
+                                  Date.now() - renamePressAt < 600
+                                    ? renamePressExpanded
+                                    : undefined
+                                startRename(entry, restore)
+                              }}
                             >
                               <span class="file-workbench__row-label-text">{baseName(entry.path)}</span>
                             </span>
@@ -3122,6 +3422,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                               )}
                             </Show>
                           </button>
+                          </Show>
+                          <Show when={!isRenamingRow()}>
                           <div class="file-workbench__row-actions">
                             <button
                               type="button"
@@ -3187,6 +3489,12 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                               <MoreIcon />
                             </button>
                           </div>
+                          </Show>
+                          <Show when={isRenamingRow() && renameError().length > 0}>
+                            <div class="file-workbench__rename-error" role="alert">
+                              {renameError()}
+                            </div>
+                          </Show>
                         </div>
                       )
                     }}
@@ -3582,7 +3890,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           }
           const menuStyle = (): string => {
             const width = 184
-            const height = 240
+            const height = 280
             const maxX = Math.max(0, window.innerWidth - width - 8)
             const maxY = Math.max(0, window.innerHeight - height - 8)
             return `left:${Math.min(state().x, maxX)}px;top:${Math.min(state().y, maxY)}px`
@@ -3630,6 +3938,18 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                 >
                   <CopyIcon />
                   <span>复制相对路径</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = entry()
+                    close()
+                    startRename(target)
+                  }}
+                >
+                  <RenameIcon />
+                  <span>重命名</span>
                 </button>
                 <button
                   type="button"

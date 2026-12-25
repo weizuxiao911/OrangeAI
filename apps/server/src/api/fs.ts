@@ -197,9 +197,14 @@ export const removePath = async (
   }
 }
 
-const ensureDestinationAvailable = async (target: string): Promise<void> => {
+const ensureDestinationAvailable = async (target: string, source?: string): Promise<void> => {
   try {
-    await lstat(target)
+    const targetInfo = await lstat(target)
+    if (source !== undefined) {
+      // 仅大小写不同的重命名：在大小写不敏感的文件系统上目标与源是同一文件（同 dev/ino），放行。
+      const sourceInfo = await lstat(source)
+      if (sourceInfo.dev === targetInfo.dev && sourceInfo.ino === targetInfo.ino) return
+    }
     throw new HttpError(409, { _tag: "ConflictError", message: "Destination already exists" })
   } catch (error) {
     if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return
@@ -232,7 +237,7 @@ export const movePath = async (
   const from = await targetPath(request, roots, bodyPath(request.body, "from"))
   const to = await targetPath(request, roots, bodyPath(request.body, "to"))
   try {
-    await ensureDestinationAvailable(to)
+    await ensureDestinationAvailable(to, from)
     await ensureParentDirectory(to)
     await rename(from, to)
     reply.status(204).send()

@@ -13,9 +13,12 @@
   - 桌面壳启动内置 server 时注入 `ORANGEAI_DESKTOP_EXE` 与 `ORANGEAI_SHELL_PID`；源码 / `install.ps1` 服务方式运行时不注入，能力接口返回不支持，弹窗回退到发布页手动下载。
   - 弹窗展示下载进度、取消下载、校验通过后的「安装并重启」、失败原因与重试；安装后轮询 `/api/boot`，检测到目标版本自动刷新页面。刷新页面后仍可恢复下载 / 暂存 / 安装进度。
   - 更新检查的资产匹配扩展到 Windows `*setup.exe`（原先只匹配 macOS dmg），并读取 Release 资产的 `digest` 与 `size`；旧版无校验信息的 Release 仍可提示但只允许手动下载。
+- 资源管理支持原地重命名：双击文件名或目录名进入编辑（右键菜单「重命名」与聚焦后按 F2 同样进入），Enter 或失焦提交、Esc 取消；文件默认只选中主文件名（不含扩展名），目录选中全名；空名称、`.` / `..`、路径分隔符就地校验，冲突 / 权限 / 源已删除按状态码转成中文提示并保留输入继续修改。
+  - 双击目录重命名时保持双击前的展开状态（抵消首次单击的展开/折叠）；重命名目录会同步重映射已加载子树缓存、展开状态、选中目录、新建作用域、拖拽状态与选中文件，`?path=` 与预览跟随；扩展名变化且不在编辑态时按新类型重新打开预览。
+  - 仅大小写不同的重命名（如 `readme.md` → `README.md`）放行：server `/api/fs/move` 在目标与源为同一文件（dev/ino 相同）时不再判 409 冲突。
 - 打包与发布：`scripts/build-desktop.sh` 额外产出 `dist/OrangeAI_<version>_<arch>.dmg` 与 `.sha256`；`scripts/build-desktop.ps1` 产出版本化安装包与 `.sha256`；`scripts/install.sh` 在 Release 含 `.sha256` 资产时校验下载的 dmg。README、`docs/DESIGN.md`、`docs/MAINTENANCE.md`、`apps/desktop/README.md` 同步更新应用内更新说明与 Windows 桌面托盘版 / `install.ps1` 两种形态的差异。
-- 测试：新增 `apps/server/tests/update.test.ts`（16 项：能力检测、下载 / 校验 / 取消 / 超长拒绝、暂存跨重启恢复、安装参数、macOS 更新脚本端到端替换与 Windows 静默安装命令）与 `apps/web/tests/update.test.ts`（4 项：平台 / 架构资产匹配、digest 解析、版本比较）。
-- 验证：`bun run typecheck`、`bun run test`（server 65 pass / web 8 pass）、`bun run contract:check`（215 operations）、`bun run version:check`（macOS / Windows 均 `000.004.010`）、`bun run webapp:build`、`cargo check` 通过；临时 server（34110 端口 + 模拟桌面环境）Playwright 实测弹窗「不支持 / 可安装 / 已暂存 / 下载失败」四种状态与真实 `/api/update/*` 响应，无页面错误。Windows 安装脚本路径已完成参数与脚本生成测试，NSIS 真机升级待 Windows 环境回归。
+- 测试：新增 `apps/server/tests/update.test.ts`（16 项：能力检测、下载 / 校验 / 取消 / 超长拒绝、暂存跨重启恢复、安装参数、macOS 更新脚本端到端替换与 Windows 静默安装命令）与 `apps/web/tests/update.test.ts`（4 项：平台 / 架构资产匹配、digest 解析、版本比较）；`apps/server/tests/security.test.ts` 补充仅大小写不同的重命名用例。
+- 验证：`bun run typecheck`、`bun run test`（server 66 pass / web 8 pass）、`bun run contract:check`（215 operations）、`bun run version:check`（macOS / Windows 均 `000.004.010`）、`bun run webapp:build`、`cargo check` 通过；临时 server（34110 端口 + 模拟桌面环境）Playwright 实测弹窗「不支持 / 可安装 / 已暂存 / 下载失败」四种状态与真实 `/api/update/*` 响应；资源管理重命名用 34111 端口临时 server 实测双击文件/目录名称、主文件名选区、大小写重命名、展开子树跟随、右键菜单与 F2、Esc 取消、失焦提交/清空取消、冲突与非法字符提示、祖先目录改名时嵌套选中文件与 `?path=` 跟随、折叠目录双击保持折叠，无页面错误。Windows 安装脚本路径已完成参数与脚本生成测试，NSIS 真机升级待 Windows 环境回归。
 
 ## 0.4.9（2026-12-25）
 

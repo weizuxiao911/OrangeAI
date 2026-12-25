@@ -100,6 +100,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/wei
 顶部按钮展开右侧文件区：
 
 - 点目录浏览，点文件预览；文本、Markdown、HTML、XLSX、CSV 可直接编辑保存。
+- 双击文件名或目录名就地重命名（右键菜单「重命名」、聚焦后按 F2 同样可用）：Enter 或失焦提交，Esc 取消；重命名当前预览文件会同步更新预览与 `?path=`。
 - 文件与目录支持下载（目录打包为 zip）。
 - AI 新建文件会自动打开；修改已有文件只刷新，不抢你正在看的内容。
 - 预览里可点选 DOM 元素、选中文本，或用「截图」框选区域：写完要求后连同文件路径、选择器 / 行号一起填入对话输入框（不自动发送）。

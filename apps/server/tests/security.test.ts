@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AppConfig } from "../src/config.ts"
@@ -173,6 +173,20 @@ describe("HTTP edge security boundaries", () => {
       { method: "DELETE" },
     )
     expect(removeRoot.status).toBe(400)
+  })
+
+  test("allows renaming a file to a different letter case", async () => {
+    await writeFile(join(workspace, "casefile.txt"), "case-content")
+    const response = await rawRequest(address, "/api/fs/move", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ from: "casefile.txt", to: "CaseFile.txt" }),
+    })
+    expect(response.status).toBe(204)
+    const names = await readdir(workspace)
+    expect(names).toContain("CaseFile.txt")
+    expect(names).not.toContain("casefile.txt")
+    expect(await readFile(join(workspace, "CaseFile.txt"), "utf8")).toBe("case-content")
   })
 
   test("maps filesystem errors to 4xx without leaking local paths", async () => {
