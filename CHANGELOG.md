@@ -19,6 +19,7 @@
 - 打包与发布：`scripts/build-desktop.sh` 额外产出 `dist/OrangeAI_<version>_<arch>.dmg` 与 `.sha256`；`scripts/build-desktop.ps1` 产出版本化安装包与 `.sha256`；`scripts/install.sh` 在 Release 含 `.sha256` 资产时校验下载的 dmg。README、`docs/DESIGN.md`、`docs/MAINTENANCE.md`、`apps/desktop/README.md` 同步更新应用内更新说明与 Windows 桌面托盘版 / `install.ps1` 两种形态的差异。
 - 测试：新增 `apps/server/tests/update.test.ts`（16 项：能力检测、下载 / 校验 / 取消 / 超长拒绝、暂存跨重启恢复、安装参数、macOS 更新脚本端到端替换与 Windows 静默安装命令）与 `apps/web/tests/update.test.ts`（4 项：平台 / 架构资产匹配、digest 解析、版本比较）；`apps/server/tests/security.test.ts` 补充仅大小写不同的重命名用例。
 - 验证：`bun run typecheck`、`bun run test`（server 66 pass / web 8 pass）、`bun run contract:check`（215 operations）、`bun run version:check`（macOS / Windows 均 `000.004.010`）、`bun run webapp:build`、`cargo check` 通过；临时 server（34110 端口 + 模拟桌面环境）Playwright 实测弹窗「不支持 / 可安装 / 已暂存 / 下载失败」四种状态与真实 `/api/update/*` 响应；资源管理重命名用 34111 端口临时 server 实测双击文件/目录名称、主文件名选区、大小写重命名、展开子树跟随、右键菜单与 F2、Esc 取消、失焦提交/清空取消、冲突与非法字符提示、祖先目录改名时嵌套选中文件与 `?path=` 跟随、折叠目录双击保持折叠，无页面错误。Windows 安装脚本路径已完成参数与脚本生成测试，NSIS 真机升级待 Windows 环境回归。
+- macOS arm64 发布资产 `OrangeAI_0.4.10_aarch64.dmg` 与校验文件 `OrangeAI_0.4.10_aarch64.dmg.sha256`，tag `macos-arm64-v0.4.10`（含应用内更新与资源管理双击重命名；SHA-256 `3e47dbb98b06f0fbd4fda9ac07ccfd3775ee0a3147b37e82e9d54d4254cca2d4`）。`0.4.9` 已发布 tag `macos-arm64-v0.4.9` 与 Release 资产，不再原地复用；`0.4.10` 发布后同样不可重建。
 
 ## 0.4.9（2026-12-25）
 
