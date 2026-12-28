@@ -3,6 +3,14 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.13（2026-12-28）
+
+- 版本号由 `0.4.12` 递增至 `0.4.13`（`000.004.013`）；`scripts/versions/windows.json` 同步到 `000.004.013`（Windows 下次打包起生效）。`0.4.12` 已发布 tag `macos-arm64-v0.4.12`，不再复用。
+- 修复 question（`需要你回答` 卡片）在小屏幕 / 矮窗口下被裁切：`.dynamic-requests` 是限高（`min(72vh, 42.5rem)`）的 flex 列滚动容器，`.request-card` 作为 flex 子项默认 `flex-shrink: 1`，且 `overflow: hidden` 使其自动最小高度为 0，卡片被压缩到容器高度后底部选项、`其他答案…` 输入框和「提交」按钮直接被裁掉，容器也不出现滚动。
+  - `apps/web/src/components/Chatbot/DynamicRequests.css`：`.dynamic-requests > .request-card { flex: 0 0 auto; }` 让卡片保持完整高度、由外层容器滚动；顶部标题行与底部操作行允许换行（`flex-wrap: wrap`），窄屏下长标题 / 按钮不挤出卡片。
+  - 补齐 `.form-tabs` / `.form-tab` 样式（多问题时的问题切换条：单行横向滚动、胶囊选中态）；表单选项文案加 `overflow-wrap: anywhere`，窄屏长 URL / 英文不断行不再撑宽；≤720px 时缩小卡片内边距。
+  - 验证：在 34096 页面的 `.chat-pane` 注入与原问题同构的卡片（4 个选项 + 其他答案 + 操作行，内容高于容器）后测量：修复前 `host scrollHeight 496 / clientHeight 496`（不可滚），卡片 `clientHeight 485 / scrollHeight 570`（内部被裁），「提交」按钮在可视区外；修复后 `host scrollHeight 581 / clientHeight 496`（可滚），卡片 `clientHeight 570 = scrollHeight 570`，滚到底后「提交」按钮完整可见；截图确认 4 个选项、`其他答案…`、忽略 / 提交完整展示。`bun run version:check` → `ok 000.004.013 (0.4.13)`；`bun run typecheck` 通过；`bun run test`（server 66 pass / web 9 pass）通过；`bun run contract:check`（215 operations）通过；`bun run webapp:build` 通过并同步到运行中应用 `~/.OrangeAI/runtime/app/webapp/dist/`。
+
 ## 0.4.12（2026-12-28）
 
 - 版本号由 `0.4.11` 递增至 `0.4.12`（`000.004.012`）；`scripts/versions/windows.json` 同步到 `000.004.012`（Windows 下次打包起生效）。`0.4.11` 已发布 tag `macos-arm64-v0.4.11`，不再复用。
