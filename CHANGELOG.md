@@ -10,6 +10,7 @@
   - `apps/web/src/components/Chatbot/DynamicRequests.css`：`.dynamic-requests > .request-card { flex: 0 0 auto; }` 让卡片保持完整高度、由外层容器滚动；顶部标题行与底部操作行允许换行（`flex-wrap: wrap`），窄屏下长标题 / 按钮不挤出卡片。
   - 补齐 `.form-tabs` / `.form-tab` 样式（多问题时的问题切换条：单行横向滚动、胶囊选中态）；表单选项文案加 `overflow-wrap: anywhere`，窄屏长 URL / 英文不断行不再撑宽；≤720px 时缩小卡片内边距。
   - 验证：在 34096 页面的 `.chat-pane` 注入与原问题同构的卡片（4 个选项 + 其他答案 + 操作行，内容高于容器）后测量：修复前 `host scrollHeight 496 / clientHeight 496`（不可滚），卡片 `clientHeight 485 / scrollHeight 570`（内部被裁），「提交」按钮在可视区外；修复后 `host scrollHeight 581 / clientHeight 496`（可滚），卡片 `clientHeight 570 = scrollHeight 570`，滚到底后「提交」按钮完整可见；截图确认 4 个选项、`其他答案…`、忽略 / 提交完整展示。`bun run version:check` → `ok 000.004.013 (0.4.13)`；`bun run typecheck` 通过；`bun run test`（server 66 pass / web 9 pass）通过；`bun run contract:check`（215 operations）通过；`bun run webapp:build` 通过并同步到运行中应用 `~/.OrangeAI/runtime/app/webapp/dist/`。
+- macOS arm64 发布资产 `OrangeAI_0.4.13_aarch64.dmg` 与校验文件 `OrangeAI_0.4.13_aarch64.dmg.sha256`，tag `macos-arm64-v0.4.13`（含 question 卡片小屏裁切修复；SHA-256 `0897923d023b69817069a3e5300188f2f02397390478c8743e1ddf58f971a70c`）。`0.4.12` 已发布 tag `macos-arm64-v0.4.12` 与 Release 资产，不再原地复用；`0.4.13` 发布后同样不可重建。
 
 ## 0.4.12（2026-12-28）
 
