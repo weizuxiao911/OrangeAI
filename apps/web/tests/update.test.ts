@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { compareVersions, selectReleaseAsset } from "../src/services/update.ts"
+import {
+  NO_UPDATE_INTERVAL,
+  cacheTtl,
+  compareVersions,
+  selectReleaseAsset,
+  type UpdateInfo,
+} from "../src/services/update.ts"
 
 const digest = `sha256:${"a".repeat(64)}`
 
@@ -68,5 +74,13 @@ describe("release asset selection", () => {
     expect(compareVersions("000.004.010", "0.4.9")).toBeGreaterThan(0)
     expect(compareVersions("v0.4.10", "0.4.10")).toBe(0)
     expect(compareVersions("0.4.9", "0.4.10")).toBeLessThan(0)
+  })
+
+  test("keeps a short cache for no-update results so new releases show up quickly", () => {
+    expect(NO_UPDATE_INTERVAL).toBe(15 * 60 * 1000)
+    expect(cacheTtl(null)).toBe(15 * 60 * 1000)
+    const info = { version: "0.4.11" } as UpdateInfo
+    expect(cacheTtl(info)).toBe(6 * 60 * 60 * 1000)
+    expect(cacheTtl(info)).toBeGreaterThan(cacheTtl(null))
   })
 })

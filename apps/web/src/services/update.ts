@@ -15,7 +15,16 @@
 const REPO = "weizuxiao911/OrangeAI"
 const API = `https://api.github.com/repos/${REPO}/releases?per_page=100`
 const CACHE_KEY = "OrangeAI.update.check.v3"
+/** 已发现新版本：6 小时内不重复请求 GitHub。 */
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000
+/** 没查到新版本：15 分钟后允许再查，新版本随时可能发布，不能把「无更新」缓存 6 小时。 */
+export const NO_UPDATE_INTERVAL = 15 * 60 * 1000
+/** 页面保持打开时的复检周期（与无更新缓存时长一致）。 */
+export const UPDATE_RECHECK_INTERVAL = NO_UPDATE_INTERVAL
+
+/** 缓存有效期：查到更新按 6 小时算，没查到只保留 15 分钟。 */
+export const cacheTtl = (latest: UpdateInfo | null): number =>
+  latest === null ? NO_UPDATE_INTERVAL : CHECK_INTERVAL
 
 export interface UpdateInfo {
   /** Currently running version in display form, e.g. 0.1.0 */
@@ -296,7 +305,7 @@ export const checkForUpdate = async (options?: CheckOptions): Promise<UpdateInfo
       cached.platform === runtime.platform &&
       cached.arch === runtime.arch &&
       cached.current === runtime.version &&
-      Date.now() - cached.at < CHECK_INTERVAL
+      Date.now() - cached.at < cacheTtl(cached.latest)
     ) {
       return cached.latest
     }

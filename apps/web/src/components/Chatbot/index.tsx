@@ -38,7 +38,7 @@ import { ProjectManager } from "../ProjectManager"
 import { applyStreamEvent } from "../../services/stream"
 import { notifyFilesChanged } from "../../services/fileEvents"
 import { loadRuntimeInfo } from "../../services/runtimeInfo"
-import { checkForUpdate, fetchCurrentVersion, type UpdateInfo } from "../../services/update"
+import { checkForUpdate, fetchCurrentVersion, UPDATE_RECHECK_INTERVAL, type UpdateInfo } from "../../services/update"
 import type { AutomationInfo } from "../../services/automation"
 import { parentDir, pathKey, resolveWorkspacePath, stripDriveRoot } from "../../services/workspacePaths"
 import {
@@ -718,14 +718,30 @@ export const Chatbot = (props: ChatbotProps) => {
   const [updateOpen, setUpdateOpen] = createSignal(false)
 
   onMount(() => {
+    const refreshUpdate = (): void => {
+      void checkForUpdate()
+        .then((info) => {
+          if (!info) return
+          setAppVersion(info.current)
+          setUpdateInfo(info)
+        })
+        .catch(() => undefined)
+    }
     void fetchCurrentVersion().then((version) => setAppVersion(version)).catch(() => undefined)
-    void checkForUpdate()
-      .then((info) => {
-        if (!info) return
-        setAppVersion(info.current)
-        setUpdateInfo(info)
-      })
-      .catch(() => undefined)
+    refreshUpdate()
+    // 「无更新」缓存只保留 15 分钟：页面保持打开时定时复检，切回标签页 / 窗口重新聚焦时也复检，
+    // 新版本发布后不必等页面重开或缓存过期。
+    const timer = window.setInterval(refreshUpdate, UPDATE_RECHECK_INTERVAL)
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") refreshUpdate()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    window.addEventListener("focus", onVisible)
+    onCleanup(() => {
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", onVisible)
+      window.removeEventListener("focus", onVisible)
+    })
   })
 
   const handleVersionClick = (): void => {

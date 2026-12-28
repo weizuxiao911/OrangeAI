@@ -3,6 +3,15 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.12（2026-12-28）
+
+- 版本号由 `0.4.11` 递增至 `0.4.12`（`000.004.012`）；`scripts/versions/windows.json` 同步到 `000.004.012`（Windows 下次打包起生效）。`0.4.11` 已发布 tag `macos-arm64-v0.4.11`，不再复用。
+- 修复新版本发布后长时间不提示更新：更新检查把「无更新」结果也按 6 小时缓存，且只在页面加载时查一次；应用在发版前启动时，最长要等 6 小时（或手动点版本徽标）才会看到更新提示。
+  - `apps/web/src/services/update.ts`：新增 `NO_UPDATE_INTERVAL`（15 分钟）与 `cacheTtl(latest)`——查到新版本仍缓存 6 小时，没有新版本只缓存 15 分钟；`checkForUpdate` 按 `cacheTtl` 判断缓存是否新鲜。
+  - `apps/web/src/components/Chatbot/index.tsx`：`onMount` 里新增每 15 分钟定时复检、`visibilitychange` 回到可见与窗口 `focus` 时复检；组件卸载时清理定时器与监听。
+  - `apps/web/tests/update.test.ts`：新增 `cacheTtl` 用例（无更新 15 分钟、有更新 6 小时）。
+  - 验证：`bun run version:check` → `ok 000.004.012 (0.4.12)`；`bun run typecheck` 通过；`bun run test`（server 66 pass / web 9 pass）；`bun run contract:check`（215 operations）通过；`bun run webapp:build` 通过；在 34096 页面用浏览器自动化确认版本徽标检测到 `v0.4.10 → v0.4.11`（`updateInfo` 含 `downloadUrl` / `sha256` / `size`）。
+
 ## 0.4.11（2026-12-28）
 
 - 版本号由 `0.4.10` 递增至 `0.4.11`（`000.004.011`）；`scripts/versions/windows.json` 同步到 `000.004.011`（Windows 下次打包起生效）。`0.4.10` 已发布 tag `macos-arm64-v0.4.10`，不再复用。
