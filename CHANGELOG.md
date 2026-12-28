@@ -18,6 +18,7 @@
   - `apps/web/src/components/Workbench/FileWorkbench.tsx`：`vcsFilesByAbsolute` 把仓库根的 `vcs.diff` 结果按绝对路径索引，`diffTarget` 控制预览区显示 Diff（文件树行高亮；进入变更面板 / 切换目录 / 打开文件时清除；变更列表刷新后文件已无差异则显示无变更提示）。
   - `apps/web/src/components/Workbench/FileDiffView.tsx` / `FileDiffView.css`：新增可选 `onBack`，在头部右侧显示「返回文件」按钮。
   - 验证：34100 临时 server 用浏览器自动化实测：右键 `CHANGELOG.md` → 菜单出现「查看 Diff」→ 点击后内容区显示 `CHANGELOG.md` 的 diff（+12 -0，23 行）；点「返回文件」回到 Markdown 预览；右键未修改的 `README.md` → 提示「该文件没有未提交的变更」且不切换视图；右键目录 `apps` 菜单不含「查看 Diff」；Diff 打开时点击其它文件，Diff 关闭并打开该文件。`bun run typecheck` 通过；`bun run test`（server 66 pass / web 8 pass，含 `tests/preview.test.ts` 链接桥用例）通过。
+- macOS arm64 发布资产 `OrangeAI_0.4.11_aarch64.dmg` 与校验文件 `OrangeAI_0.4.11_aarch64.dmg.sha256`，tag `macos-arm64-v0.4.11`（含目录式原型设计与文件右键查看 Diff；SHA-256 `322ec889f9cb1cedc602136bcc3ef5f3bffaee0bba45940dd6c18f2639043d28`）。`0.4.10` 已发布 tag `macos-arm64-v0.4.10` 与 Release 资产，不再原地复用；`0.4.11` 发布后同样不可重建。
 
 ## 0.4.10（2026-12-25）
 
