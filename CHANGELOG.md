@@ -11,6 +11,7 @@
   - `apps/web/src/components/Chatbot/index.tsx`：`onMount` 里新增每 15 分钟定时复检、`visibilitychange` 回到可见与窗口 `focus` 时复检；组件卸载时清理定时器与监听。
   - `apps/web/tests/update.test.ts`：新增 `cacheTtl` 用例（无更新 15 分钟、有更新 6 小时）。
   - 验证：`bun run version:check` → `ok 000.004.012 (0.4.12)`；`bun run typecheck` 通过；`bun run test`（server 66 pass / web 9 pass）；`bun run contract:check`（215 operations）通过；`bun run webapp:build` 通过；在 34096 页面用浏览器自动化确认版本徽标检测到 `v0.4.10 → v0.4.11`（`updateInfo` 含 `downloadUrl` / `sha256` / `size`）。
+- macOS arm64 发布资产 `OrangeAI_0.4.12_aarch64.dmg` 与校验文件 `OrangeAI_0.4.12_aarch64.dmg.sha256`，tag `macos-arm64-v0.4.12`（含无更新缓存缩为 15 分钟与定时/回到页面复检；SHA-256 `44fc04988606ab004ddbda4a9e01a371cb9649a9cfb812b3cbc9113f364a4e7b`）。`0.4.11` 已发布 tag `macos-arm64-v0.4.11` 与 Release 资产，不再原地复用；`0.4.12` 发布后同样不可重建。
 
 ## 0.4.11（2026-12-28）
 
