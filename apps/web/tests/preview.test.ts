@@ -96,10 +96,10 @@ describe("HTML preview isolation", () => {
             headers: { "content-type": "application/json" },
           })
         }
-        if (url.pathname === "/api/fs/read/pixel.png") {
+        if (url.pathname === "/api/fs/read/prototype/pixel.png") {
           return new Response(png, { headers: { "content-type": "image/png" } })
         }
-        if (url.pathname === "/api/fs/read/data.json") return Response.json({ value: 42 })
+        if (url.pathname === "/api/fs/read/prototype/data.json") return Response.json({ value: 42 })
         if (url.pathname === "/api/boot") return Response.json({ ok: true, secret: "parent-api" })
         return new Response("not found", { status: 404 })
       },
@@ -110,7 +110,7 @@ describe("HTML preview isolation", () => {
       const match = /data-results="([^"]*)"/.exec(dom)
       expect(match).not.toBeNull()
       const results = JSON.parse(decodeAttribute(match![1]!)) as {
-        messages: Array<{ type: string; title?: string; text?: string; rich?: boolean }>
+        messages: Array<{ type: string; title?: string; text?: string; rich?: boolean; path?: string }>
         assetRequests: string[]
         errors: string[]
         htmlHasSameOrigin: boolean
@@ -130,9 +130,12 @@ describe("HTML preview isolation", () => {
         data: 42,
         image: "loaded",
       })
-      expect(results.assetRequests.some((url) => url.startsWith("/api/fs/read/data.json"))).toBe(true)
+      expect(results.assetRequests.some((url) => url.startsWith("/api/fs/read/prototype/data.json"))).toBe(true)
       expect(results.messages.some((message) => message.type === "element" && message.title === "#title")).toBe(true)
       expect(results.messages.some((message) => message.type === "select" && message.text === "Hello preview")).toBe(true)
+      // 相对链接按当前文件所在目录解析后交给父页面；外链/锚点/越界路径不发送。
+      const openFiles = results.messages.filter((message) => message.type === "open-file")
+      expect(openFiles.map((message) => message.path)).toEqual(["prototype/detail.html"])
     } finally {
       await rm(profileDir, { recursive: true, force: true })
     }

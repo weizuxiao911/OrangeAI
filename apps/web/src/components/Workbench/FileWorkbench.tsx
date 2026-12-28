@@ -570,6 +570,16 @@ const DownloadIcon = () => (
   </svg>
 )
 
+const DiffIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7 3.5h6.6a2 2 0 0 1 1.4.6l3.4 3.4a2 2 0 0 1 .6 1.4V18a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 4.5 18V6A2.5 2.5 0 0 1 7 3.5Z" />
+    <path d="M13.5 3.7V7a1 1 0 0 0 1 1h3.3" />
+    <path d="M8.5 12.5h7" />
+    <path d="M12 15.5v4" />
+    <path d="M10 17.5h4" />
+  </svg>
+)
+
 const TerminalIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <rect x="3" y="4" width="18" height="16" rx="2.5" />
@@ -658,6 +668,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [changesError, setChangesError] = createSignal("")
   const [changesSelected, setChangesSelected] = createSignal<string | undefined>(undefined)
   const [changesBranch, setChangesBranch] = createSignal<string | undefined>(undefined)
+  // 文件右键「查看 Diff」：不离开文件树，内容区直接显示该文件的未提交差异（相对项目根路径）。
+  const [diffTarget, setDiffTarget] = createSignal<string | undefined>(undefined)
   let changesToken = 0
 
   const loadChanges = async (): Promise<void> => {
@@ -713,6 +725,11 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (key === changesLoadKey) return
     changesLoadKey = key
     void loadChanges()
+  })
+
+  // 进入变更面板时关闭文件右键打开的 Diff；离开后回到文件树预览。
+  createEffect(() => {
+    if (props.changesMode === true) setDiffTarget(undefined)
   })
 
   const selectedChange = createMemo(() =>
@@ -1358,6 +1375,18 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           void respondPreviewAsset(target, id, message.url)
           return
         }
+        case "open-file": {
+          // 目录式原型：页面里的相对链接交给工作区打开同目录内的目标文件。
+          const path = message.path
+          if (typeof path !== "string" || path.length === 0) return
+          if (path.startsWith("/") || path.includes("\\") || path.includes("\0")) return
+          if (path.split("/").some((part) => part.length === 0 || part === "." || part === "..")) return
+          if (!props.directory) return
+          void revealPath(path).catch((cause: unknown) => {
+            setPreviewError(cause instanceof Error ? cause.message : "打开链接失败")
+          })
+          return
+        }
         default:
           return
       }
@@ -1732,6 +1761,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   /** 选中目录：写入 URL 定位并高亮；已有文件预览时收起，保证只有一处选中态。 */
   const selectDirectory = (dir: string): void => {
     setSelectedDir(dir)
+    setDiffTarget(undefined)
     if (selected()) {
       setSelected(null)
       resetPreview()
@@ -1855,6 +1885,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     setActiveDir("")
     setSelected(null)
     setSelectedDir(null)
+    setDiffTarget(undefined)
     setRenaming(null)
     setRenameValue("")
     setRenameError("")
@@ -1885,14 +1916,56 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     deleted: 1,
   }
 
-  /** 仓库根的变更按绝对路径索引：文件树角标与变更面板共用同一份 vcs.diff 数据。 */
-  const vcsByAbsolute = createMemo<ReadonlyMap<string, VcsDiffFile["status"]>>(() => {
+  /** 仓库根的变更按绝对路径索引：文件树角标、右键 Diff 与变更面板共用同一份 vcs.diff 数据。 */
+  const vcsFilesByAbsolute = createMemo<ReadonlyMap<string, VcsDiffFile>>(() => {
     const root = props.repoRoot
-    const map = new Map<string, VcsDiffFile["status"]>()
+    const map = new Map<string, VcsDiffFile>()
     if (!root) return map
-    for (const file of changes() ?? []) map.set(pathKey(joinPath(root, file.file)), file.status)
+    for (const file of changes() ?? []) map.set(pathKey(joinPath(root, file.file)), file)
     return map
   })
+
+  const vcsByAbsolute = createMemo<ReadonlyMap<string, VcsDiffFile["status"]>>(() => {
+    const map = new Map<string, VcsDiffFile["status"]>()
+    for (const [key, file] of vcsFilesByAbsolute()) map.set(key, file.status)
+    return map
+  })
+
+  /** 当前内容区要显示的 Diff：按项目根解析出对应文件的 vcs.diff 记录。 */
+  const diffView = createMemo<{ readonly path: string; readonly file: VcsDiffFile } | undefined>(() => {
+    const target = diffTarget()
+    const directory = props.directory
+    if (!target || !directory) return undefined
+    const file = vcsFilesByAbsolute().get(pathKey(joinPath(directory, target)))
+    return file ? { path: target, file } : undefined
+  })
+
+  /** 准备 Diff 的目标：文件无未提交变更时给出提示，不切换内容区。 */
+  const showDiff = async (entry: FileEntry): Promise<void> => {
+    const directory = props.directory
+    if (!directory) return
+    if (!props.repoRoot) {
+      props.onToast("当前目录不在 Git 仓库中")
+      return
+    }
+    const absoluteKey = pathKey(joinPath(directory, fullPathOf(entry)))
+    let file = vcsFilesByAbsolute().get(absoluteKey)
+    if (!file && changes() === undefined) {
+      await loadChanges()
+      file = vcsFilesByAbsolute().get(absoluteKey)
+    }
+    if (!file) {
+      props.onToast("该文件没有未提交的变更")
+      return
+    }
+    setDiffTarget(fullPathOf(entry))
+  }
+
+  const closeDiff = (): void => {
+    const target = diffTarget()
+    setDiffTarget(undefined)
+    if (target) void openFileByPath(target)
+  }
 
   /** 当前行的 git 状态：文件取其自身，目录聚合其下所有变更文件的状态。 */
   const vcsOf = (entry: FileEntry): { readonly status: VcsDiffFile["status"] } | undefined => {
@@ -2021,6 +2094,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (soft) {
       releaseMedia()
     } else {
+      setDiffTarget(undefined)
       setSelected({ path: full, type: "file" })
       setSelectedDir(null)
       props.onSelectChange?.(full)
@@ -3345,7 +3419,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             type="button"
                             class="file-workbench__row file-workbench__row--tree"
                             classList={{
-                              "is-active": selected()?.path === entry.path || (isDirectory && selectedDir() === entry.path),
+                              "is-active": selected()?.path === entry.path || diffTarget() === entry.path || (isDirectory && selectedDir() === entry.path),
                               "is-scope": isDirectory && activeDir() === entry.path,
                               "is-drop-target": isDirectory && dropDir() === entry.path,
                             }}
@@ -3530,318 +3604,336 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           />
 
           <section class="file-workbench__preview" onMouseUp={onPreviewMouseUp}>
-            <Show
-              when={selected()}
-              fallback={
-                <div class="file-workbench__preview-empty">
-                  <span>选择左侧文件查看内容</span>
-                  <small>支持 PDF、docx、pptx、xlsx、CSV/TSV、Markdown/MDX、图片（含 SVG/GIF）、音视频、压缩包目录、文本代码；其他文件显示十六进制</small>
-                </div>
-              }
-            >
-              {(file) => (
-                <>
-                  <header class="file-workbench__preview-head">
-                    <div class="file-workbench__preview-title" title={file().path}>
-                      <strong>{baseName(file().path)}</strong>
-                      <Show when={file().path !== baseName(file().path)}>
-                        <span>{file().path}</span>
-                      </Show>
-                    </div>
-                    <div class="file-workbench__actions">
-                      <button type="button" class="file-workbench__action" title="截图并框选区域发给 AI" onClick={() => void captureShot()}>
-                        截图
-                      </button>
-                      <Show when={kind() === "docx"}>
-                        <button type="button" class="file-workbench__action" title="缩小" aria-label="缩小" onClick={() => zoomDocx(-DOCX_SCALE_STEP)}>
-                          −
+            <Show when={diffTarget()}>
+              <Show
+                when={diffView()}
+                fallback={
+                  <div class="file-workbench__preview-empty">
+                    <span>该文件没有未提交的变更</span>
+                    <small>文件已提交或恢复后，右键「查看 Diff」没有内容可显示</small>
+                    <button type="button" class="file-workbench__choose" onClick={() => closeDiff()}>
+                      返回文件
+                    </button>
+                  </div>
+                }
+              >
+                {(diff) => <FileDiffView file={diff().file} onBack={closeDiff} />}
+              </Show>
+            </Show>
+            <Show when={!diffTarget()}>
+              <Show
+                when={selected()}
+                fallback={
+                  <div class="file-workbench__preview-empty">
+                    <span>选择左侧文件查看内容</span>
+                    <small>支持 PDF、docx、pptx、xlsx、CSV/TSV、Markdown/MDX、图片（含 SVG/GIF）、音视频、压缩包目录、文本代码；其他文件显示十六进制</small>
+                  </div>
+                }
+              >
+                {(file) => (
+                  <>
+                    <header class="file-workbench__preview-head">
+                      <div class="file-workbench__preview-title" title={file().path}>
+                        <strong>{baseName(file().path)}</strong>
+                        <Show when={file().path !== baseName(file().path)}>
+                          <span>{file().path}</span>
+                        </Show>
+                      </div>
+                      <div class="file-workbench__actions">
+                        <button type="button" class="file-workbench__action" title="截图并框选区域发给 AI" onClick={() => void captureShot()}>
+                          截图
                         </button>
-                        <button type="button" class="file-workbench__action" title="重置为 100%" onClick={resetDocxZoom}>
-                          {Math.round(docxScale() * 100)}%
-                        </button>
-                        <button type="button" class="file-workbench__action" title="放大" aria-label="放大" onClick={() => zoomDocx(DOCX_SCALE_STEP)}>
-                          +
-                        </button>
-                      </Show>
-                      <Show when={kind() === "docx" && docxComments().length > 0}>
-                        <button
-                          type="button"
-                          class="file-workbench__action"
-                          onClick={() => setShowDocxComments((value) => !value)}
-                        >
-                          {showDocxComments() ? `隐藏批注（${docxComments().length}）` : `显示批注（${docxComments().length}）`}
-                        </button>
-                      </Show>
-                      <Show when={externalEditable()}>
-                        <button type="button" class="file-workbench__action" onClick={() => void openExternal()}>
-                          用 WPS/Office 编辑
-                        </button>
-                      </Show>
-                      <Show when={editable()}>
-                        <button type="button" class="file-workbench__action" onClick={toggleMode}>
-                          {mode() === "edit" ? "预览" : "编辑"}
-                        </button>
-                      </Show>
-                      <Show when={editable() && mode() === "edit"}>
-                        <button
-                          type="button"
-                          class="file-workbench__action file-workbench__action--primary"
-                          disabled={saving()}
-                          onClick={() => void save()}
-                        >
-                          {saving() ? "保存中…" : "保存"}
-                        </button>
-                        <button
-                          type="button"
-                          class="file-workbench__action"
-                          onClick={() => {
-                            setDraft(preview())
-                            setMode("read")
-                          }}
-                        >
-                          取消
-                        </button>
-                      </Show>
-                    </div>
-                  </header>
+                        <Show when={kind() === "docx"}>
+                          <button type="button" class="file-workbench__action" title="缩小" aria-label="缩小" onClick={() => zoomDocx(-DOCX_SCALE_STEP)}>
+                            −
+                          </button>
+                          <button type="button" class="file-workbench__action" title="重置为 100%" onClick={resetDocxZoom}>
+                            {Math.round(docxScale() * 100)}%
+                          </button>
+                          <button type="button" class="file-workbench__action" title="放大" aria-label="放大" onClick={() => zoomDocx(DOCX_SCALE_STEP)}>
+                            +
+                          </button>
+                        </Show>
+                        <Show when={kind() === "docx" && docxComments().length > 0}>
+                          <button
+                            type="button"
+                            class="file-workbench__action"
+                            onClick={() => setShowDocxComments((value) => !value)}
+                          >
+                            {showDocxComments() ? `隐藏批注（${docxComments().length}）` : `显示批注（${docxComments().length}）`}
+                          </button>
+                        </Show>
+                        <Show when={externalEditable()}>
+                          <button type="button" class="file-workbench__action" onClick={() => void openExternal()}>
+                            用 WPS/Office 编辑
+                          </button>
+                        </Show>
+                        <Show when={editable()}>
+                          <button type="button" class="file-workbench__action" onClick={toggleMode}>
+                            {mode() === "edit" ? "预览" : "编辑"}
+                          </button>
+                        </Show>
+                        <Show when={editable() && mode() === "edit"}>
+                          <button
+                            type="button"
+                            class="file-workbench__action file-workbench__action--primary"
+                            disabled={saving()}
+                            onClick={() => void save()}
+                          >
+                            {saving() ? "保存中…" : "保存"}
+                          </button>
+                          <button
+                            type="button"
+                            class="file-workbench__action"
+                            onClick={() => {
+                              setDraft(preview())
+                              setMode("read")
+                            }}
+                          >
+                            取消
+                          </button>
+                        </Show>
+                      </div>
+                    </header>
 
-                  <Show when={previewError().length > 0}>
-                    <div class="file-workbench__preview-empty">{previewError()}</div>
-                  </Show>
-
-                  <Show when={truncated() && previewError().length === 0}>
-                    <div class="file-workbench__more-bar">
-                      <span>
-                        已显示 {renderLimit().toLocaleString()} / {preview().length.toLocaleString()} 字符，全部显示后可编辑
-                      </span>
-                      <button type="button" class="file-workbench__more-btn" onClick={loadMoreText}>
-                        显示更多
-                      </button>
-                    </div>
-                  </Show>
-
-                  <Show when={previewError().length === 0}>
-                    <Show when={mode() === "edit" && editable()}>
-                      <Show
-                        when={kind() === "xlsx"}
-                        fallback={
-                          <div class="file-workbench__editor-wrap">
-                            <div class="file-workbench__gutter" aria-hidden="true">
-                              <For each={draft().split("\n")}>
-                                {(_line, index) => <div>{index() + 1}</div>}
-                              </For>
-                            </div>
-                            <textarea
-                              class="file-workbench__editor"
-                              spellcheck={false}
-                              wrap="off"
-                              value={draft()}
-                              onScroll={(event) => {
-                                const gutter = event.currentTarget
-                                  .closest(".file-workbench__editor-wrap")
-                                  ?.querySelector<HTMLElement>(".file-workbench__gutter")
-                                if (gutter) gutter.scrollTop = event.currentTarget.scrollTop
-                              }}
-                              onInput={(event) => setDraft(event.currentTarget.value)}
-                            />
-                          </div>
-                        }
-                      >
-                        <div
-                          class="file-workbench__sheet-host"
-                          ref={(element) => {
-                            sheetHost = element
-                          }}
-                        />
-                      </Show>
+                    <Show when={previewError().length > 0}>
+                      <div class="file-workbench__preview-empty">{previewError()}</div>
                     </Show>
 
-                    <Show when={mode() === "read" || !editable()}>
-                      <Show when={kind() === "image" && mediaURL().length > 0}>
-                        <button
-                          type="button"
-                          class="file-workbench__image"
-                          title="点击预览大图"
-                          onClick={() =>
-                            openPreview({
-                              kind: "image",
-                              src: mediaURL(),
-                              name: baseName(file().path),
-                            })
+                    <Show when={truncated() && previewError().length === 0}>
+                      <div class="file-workbench__more-bar">
+                        <span>
+                          已显示 {renderLimit().toLocaleString()} / {preview().length.toLocaleString()} 字符，全部显示后可编辑
+                        </span>
+                        <button type="button" class="file-workbench__more-btn" onClick={loadMoreText}>
+                          显示更多
+                        </button>
+                      </div>
+                    </Show>
+
+                    <Show when={previewError().length === 0}>
+                      <Show when={mode() === "edit" && editable()}>
+                        <Show
+                          when={kind() === "xlsx"}
+                          fallback={
+                            <div class="file-workbench__editor-wrap">
+                              <div class="file-workbench__gutter" aria-hidden="true">
+                                <For each={draft().split("\n")}>
+                                  {(_line, index) => <div>{index() + 1}</div>}
+                                </For>
+                              </div>
+                              <textarea
+                                class="file-workbench__editor"
+                                spellcheck={false}
+                                wrap="off"
+                                value={draft()}
+                                onScroll={(event) => {
+                                  const gutter = event.currentTarget
+                                    .closest(".file-workbench__editor-wrap")
+                                    ?.querySelector<HTMLElement>(".file-workbench__gutter")
+                                  if (gutter) gutter.scrollTop = event.currentTarget.scrollTop
+                                }}
+                                onInput={(event) => setDraft(event.currentTarget.value)}
+                              />
+                            </div>
                           }
                         >
-                          <img src={mediaURL()} alt={baseName(file().path)} />
-                        </button>
-                      </Show>
-                      <Show when={kind() === "pdf" && mediaURL().length > 0}>
-                        <iframe
-                          class="file-workbench__pdf"
-                          src={mediaURL()}
-                          title={baseName(file().path)}
-                        />
-                      </Show>
-                      <Show when={kind() === "video" && mediaURL().length > 0}>
-                        <div class="file-workbench__media">
-                          <video src={mediaURL()} controls preload="metadata" />
-                        </div>
-                      </Show>
-                      <Show when={kind() === "audio" && mediaURL().length > 0}>
-                        <div class="file-workbench__media">
-                          <audio src={mediaURL()} controls preload="metadata" />
-                        </div>
-                      </Show>
-                      <Show when={kind() === "docx"}>
-                        <div class="file-workbench__docx-body">
                           <div
-                            class="file-workbench__docx-host"
-                            classList={{ "comments-hidden": !showDocxComments() }}
+                            class="file-workbench__sheet-host"
                             ref={(element) => {
-                              docxHost = element
-                              if (element.dataset.commentsBound === "1") return
-                              element.dataset.commentsBound = "1"
-                              // 批注引用点击固定/收起弹层：docx-preview 只内置了 hover 显示。
-                              element.addEventListener("click", (event) => {
-                                const target = event.target as HTMLElement
-                                const closeAll = (): void => {
-                                  element
-                                    .querySelectorAll(".docx-comment-popover.is-open")
-                                    .forEach((node) => node.classList.remove("is-open"))
-                                }
-                                const ref = target.closest(".docx-comment-ref")
-                                if (!ref) {
-                                  closeAll()
-                                  return
-                                }
-                                const popover = ref.nextElementSibling as HTMLElement | null
-                                const wasOpen = popover?.classList.contains("is-open") === true
-                                closeAll()
-                                if (popover && !wasOpen) popover.classList.add("is-open")
-                              })
+                              sheetHost = element
                             }}
                           />
-                          <Show when={showDocxComments() && docxComments().length > 0}>
-                            <aside class="file-workbench__comments" aria-label="批注列表">
-                              <table>
-                                <thead>
-                                  <tr>
-                                    <th>#</th>
-                                    <th>批注（{docxComments().length}）</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  <For each={docxComments()}>
-                                    {(entry) => (
-                                      <tr title="定位到批注位置" onClick={() => focusDocxComment(entry)}>
-                                        <td class="file-workbench__comments-index">{entry.index}</td>
-                                        <td>
-                                          <div class="file-workbench__comments-meta">
-                                            {entry.author}
-                                            {entry.date.length > 0 ? ` · ${entry.date}` : ""}
-                                          </div>
-                                          <div class="file-workbench__comments-text">{entry.text}</div>
-                                        </td>
-                                      </tr>
-                                    )}
-                                  </For>
-                                </tbody>
-                              </table>
-                            </aside>
-                          </Show>
-                        </div>
+                        </Show>
                       </Show>
-                      <Show when={kind() === "pptx"}>
-                        <div
-                          class="file-workbench__pptx-host"
-                          ref={(element) => {
-                            pptxHost = element
-                          }}
-                        />
-                      </Show>
-                      <Show when={kind() === "xlsx" || kind() === "csv"}>
-                        <div
-                          class="file-workbench__sheet-host"
-                          ref={(element) => {
-                            sheetHost = element
-                          }}
-                        />
-                      </Show>
-                      <Show when={kind() === "archive"}>
-                        <div class="file-workbench__archive">
-                          <For each={archiveRows()}>
-                            {(row) => (
-                              <div class="file-workbench__archive-row">
-                                <span title={row.name}>{row.directory ? `${row.name}/` : row.name}</span>
-                                <small>{row.directory ? "目录" : `${row.size} B`}</small>
-                              </div>
-                            )}
-                          </For>
-                        </div>
-                      </Show>
-                      <Show when={kind() === "hex"}>
-                        <pre class="file-workbench__code file-workbench__hex">{hexPreview()}</pre>
-                      </Show>
-                      <Show when={kind() === "markdown"}>
-                        <div class="file-workbench__markdown">
-                          <Markdown
-                            text={renderedText()}
-                            renderers={markdownRenderers}
-                            instant
-                            softBreaks={true}
-                            baseDirectory={markdownBase()}
-                            onOpenFile={openMarkdownLink}
-                            onOpenImage={(src, name) => openPreview({ kind: "image", src, name })}
+
+                      <Show when={mode() === "read" || !editable()}>
+                        <Show when={kind() === "image" && mediaURL().length > 0}>
+                          <button
+                            type="button"
+                            class="file-workbench__image"
+                            title="点击预览大图"
+                            onClick={() =>
+                              openPreview({
+                                kind: "image",
+                                src: mediaURL(),
+                                name: baseName(file().path),
+                              })
+                            }
+                          >
+                            <img src={mediaURL()} alt={baseName(file().path)} />
+                          </button>
+                        </Show>
+                        <Show when={kind() === "pdf" && mediaURL().length > 0}>
+                          <iframe
+                            class="file-workbench__pdf"
+                            src={mediaURL()}
+                            title={baseName(file().path)}
                           />
-                        </div>
-                      </Show>
-                      <Show when={kind() === "html"}>
-                        <Show
-                          when={htmlDoc().length > 0}
-                          fallback={<div class="file-workbench__preview-empty">正在渲染 HTML…</div>}
-                        >
-                          <div class="file-workbench__html-wrap">
-                            <iframe
-                              ref={(element) => (htmlFrame = element)}
-                              class="file-workbench__html"
-                              sandbox="allow-scripts"
-                              srcdoc={htmlDoc()}
-                              title={baseName(file().path)}
-                              onLoad={attachFrame}
-                            />
-                            <button
-                              type="button"
-                              class="file-workbench__pick"
-                              classList={{ "is-active": pickerOn() }}
-                              aria-pressed={pickerOn()}
-                              title="选中页面元素，让 AI 按元素修改"
-                              onClick={() => {
-                                closeAsk()
-                                setPickerOn(!pickerOn())
+                        </Show>
+                        <Show when={kind() === "video" && mediaURL().length > 0}>
+                          <div class="file-workbench__media">
+                            <video src={mediaURL()} controls preload="metadata" />
+                          </div>
+                        </Show>
+                        <Show when={kind() === "audio" && mediaURL().length > 0}>
+                          <div class="file-workbench__media">
+                            <audio src={mediaURL()} controls preload="metadata" />
+                          </div>
+                        </Show>
+                        <Show when={kind() === "docx"}>
+                          <div class="file-workbench__docx-body">
+                            <div
+                              class="file-workbench__docx-host"
+                              classList={{ "comments-hidden": !showDocxComments() }}
+                              ref={(element) => {
+                                docxHost = element
+                                if (element.dataset.commentsBound === "1") return
+                                element.dataset.commentsBound = "1"
+                                // 批注引用点击固定/收起弹层：docx-preview 只内置了 hover 显示。
+                                element.addEventListener("click", (event) => {
+                                  const target = event.target as HTMLElement
+                                  const closeAll = (): void => {
+                                    element
+                                      .querySelectorAll(".docx-comment-popover.is-open")
+                                      .forEach((node) => node.classList.remove("is-open"))
+                                  }
+                                  const ref = target.closest(".docx-comment-ref")
+                                  if (!ref) {
+                                    closeAll()
+                                    return
+                                  }
+                                  const popover = ref.nextElementSibling as HTMLElement | null
+                                  const wasOpen = popover?.classList.contains("is-open") === true
+                                  closeAll()
+                                  if (popover && !wasOpen) popover.classList.add("is-open")
+                                })
                               }}
-                            >
-                              <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M5 3l14 9-6.5 1.5L9 20 5 3Z" />
-                              </svg>
-                              {pickerOn() ? "点击页面元素…" : "选中元素"}
-                            </button>
+                            />
+                            <Show when={showDocxComments() && docxComments().length > 0}>
+                              <aside class="file-workbench__comments" aria-label="批注列表">
+                                <table>
+                                  <thead>
+                                    <tr>
+                                      <th>#</th>
+                                      <th>批注（{docxComments().length}）</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    <For each={docxComments()}>
+                                      {(entry) => (
+                                        <tr title="定位到批注位置" onClick={() => focusDocxComment(entry)}>
+                                          <td class="file-workbench__comments-index">{entry.index}</td>
+                                          <td>
+                                            <div class="file-workbench__comments-meta">
+                                              {entry.author}
+                                              {entry.date.length > 0 ? ` · ${entry.date}` : ""}
+                                            </div>
+                                            <div class="file-workbench__comments-text">{entry.text}</div>
+                                          </td>
+                                        </tr>
+                                      )}
+                                    </For>
+                                  </tbody>
+                                </table>
+                              </aside>
+                            </Show>
+                          </div>
+                        </Show>
+                        <Show when={kind() === "pptx"}>
+                          <div
+                            class="file-workbench__pptx-host"
+                            ref={(element) => {
+                              pptxHost = element
+                            }}
+                          />
+                        </Show>
+                        <Show when={kind() === "xlsx" || kind() === "csv"}>
+                          <div
+                            class="file-workbench__sheet-host"
+                            ref={(element) => {
+                              sheetHost = element
+                            }}
+                          />
+                        </Show>
+                        <Show when={kind() === "archive"}>
+                          <div class="file-workbench__archive">
+                            <For each={archiveRows()}>
+                              {(row) => (
+                                <div class="file-workbench__archive-row">
+                                  <span title={row.name}>{row.directory ? `${row.name}/` : row.name}</span>
+                                  <small>{row.directory ? "目录" : `${row.size} B`}</small>
+                                </div>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
+                        <Show when={kind() === "hex"}>
+                          <pre class="file-workbench__code file-workbench__hex">{hexPreview()}</pre>
+                        </Show>
+                        <Show when={kind() === "markdown"}>
+                          <div class="file-workbench__markdown">
+                            <Markdown
+                              text={renderedText()}
+                              renderers={markdownRenderers}
+                              instant
+                              softBreaks={true}
+                              baseDirectory={markdownBase()}
+                              onOpenFile={openMarkdownLink}
+                              onOpenImage={(src, name) => openPreview({ kind: "image", src, name })}
+                            />
+                          </div>
+                        </Show>
+                        <Show when={kind() === "html"}>
+                          <Show
+                            when={htmlDoc().length > 0}
+                            fallback={<div class="file-workbench__preview-empty">正在渲染 HTML…</div>}
+                          >
+                            <div class="file-workbench__html-wrap">
+                              <iframe
+                                ref={(element) => (htmlFrame = element)}
+                                class="file-workbench__html"
+                                sandbox="allow-scripts"
+                                srcdoc={htmlDoc()}
+                                title={baseName(file().path)}
+                                onLoad={attachFrame}
+                              />
+                              <button
+                                type="button"
+                                class="file-workbench__pick"
+                                classList={{ "is-active": pickerOn() }}
+                                aria-pressed={pickerOn()}
+                                title="选中页面元素，让 AI 按元素修改"
+                                onClick={() => {
+                                  closeAsk()
+                                  setPickerOn(!pickerOn())
+                                }}
+                              >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                  <path d="M5 3l14 9-6.5 1.5L9 20 5 3Z" />
+                                </svg>
+                                {pickerOn() ? "点击页面元素…" : "选中元素"}
+                              </button>
+                            </div>
+                          </Show>
+                        </Show>
+                        <Show when={kind() === "text"}>
+                          <div class="file-workbench__code">
+                            <For each={splitHtmlLines(highlighted() || escapeHtml(renderedText()))}>
+                              {(line, index) => (
+                                <div class="file-workbench__code-line">
+                                  <span class="file-workbench__code-no" aria-hidden="true">{index() + 1}</span>
+                                  <code class="file-workbench__code-text" innerHTML={line} />
+                                </div>
+                              )}
+                            </For>
                           </div>
                         </Show>
                       </Show>
-                      <Show when={kind() === "text"}>
-                        <div class="file-workbench__code">
-                          <For each={splitHtmlLines(highlighted() || escapeHtml(renderedText()))}>
-                            {(line, index) => (
-                              <div class="file-workbench__code-line">
-                                <span class="file-workbench__code-no" aria-hidden="true">{index() + 1}</span>
-                                <code class="file-workbench__code-text" innerHTML={line} />
-                              </div>
-                            )}
-                          </For>
-                        </div>
-                      </Show>
                     </Show>
-                  </Show>
-                </>
-              )}
+                  </>
+                )}
+              </Show>
             </Show>
           </section>
         </div>
@@ -3913,6 +4005,20 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                   <DownloadIcon />
                   <span>{entry().type === "directory" ? "下载为 zip" : "下载"}</span>
                 </button>
+                <Show when={entry().type !== "directory"}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const target = entry()
+                      close()
+                      void showDiff(target)
+                    }}
+                  >
+                    <DiffIcon />
+                    <span>查看 Diff</span>
+                  </button>
+                </Show>
                 <button
                   type="button"
                   role="menuitem"

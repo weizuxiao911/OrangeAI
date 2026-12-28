@@ -31,7 +31,7 @@ window.addEventListener("message", async (event) => {
       log()
       return
     }
-    results.messages.push({ type: data.type, title: data.title, text: data.text, rich: typeof data.rich === "string", list: data.list || null })
+    results.messages.push({ type: data.type, title: data.title, text: data.text, rich: typeof data.rich === "string", list: data.list || null, path: data.path })
     if (data.type === "ready" && frame) frame.contentWindow.postMessage({ source: "orangeai-preview", type: "picker", enabled: true }, "*")
     log()
     return
@@ -45,6 +45,9 @@ window.addEventListener("message", async (event) => {
 const source = `<!doctype html><html><body>
 <h1 id="title">Hello preview</h1>
 <img id="pic" src="./pixel.png" width="10" height="10">
+<a id="next" href="./detail.html?tab=1#top">下一页</a>
+<a id="escape" href="../../secret.html">越界</a>
+<a id="anchor" href="#title">锚点</a>
 <script>(function(){
   var out = {};
   try { void window.parent.document.title; out.parentAccess = "allowed"; } catch (e) { out.parentAccess = "blocked"; }
@@ -64,11 +67,14 @@ const source = `<!doctype html><html><body>
       var range = document.createRange(); range.selectNodeContents(document.getElementById("title"));
       var sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
       document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      document.getElementById("next").click();
+      document.getElementById("escape").click();
+      document.getElementById("anchor").click();
       window.parent.postMessage({ source: "orangeai-test", type: "test", value: out }, "*");
     }, 50);
   });
 })();<\/script></body></html>`
-const html = await buildHtmlPreview(source, "index.html", "/workspace", location.origin)
+const html = await buildHtmlPreview(source, "prototype/index.html", "/workspace", location.origin)
 results.htmlHasSameOrigin = html.includes("allow-same-origin")
 results.htmlHasBridge = html.includes("orangeai-preview")
 results.htmlImageInlined = html.includes("data:image/png;base64")

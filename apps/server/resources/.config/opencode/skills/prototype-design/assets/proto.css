@@ -1,0 +1,237 @@
+/* 橙子AI 原型设计 · 轻量共享样式（可选）
+ *
+ * 只做“页面外壳”这一件事：给独立页面套一个轻量的设备视口（手机 / H5 / 平板 / 桌面），
+ * 提供安全区变量与状态栏、胶囊、Home 条、H5 浏览器栏。
+ * 不含任何 JS 运行时、导航、搜索或文档面板——这些由橙子AI工作区承担。
+ *
+ * 用法：
+ *   <link rel="stylesheet" href="assets/proto.css">   （版本子目录里用 ../assets/proto.css）
+ *   <div class="proto-stage">
+ *     <div class="proto-frame proto-frame--phone">
+ *       <div class="proto-statusbar"><span>9:41</span><span>5G 100%</span></div>
+ *       <main class="proto-page"> ...页面内容... </main>
+ *       <div class="proto-homebar"></div>
+ *     </div>
+ *   </div>
+ *
+ * 可用修饰类：
+ *   proto-frame--phone  393 × 852，小程序（顶部安全区 54px，底部 34px，胶囊占位 100px）
+ *   proto-frame--h5     393 × 852，微信内 H5（顶部 98px 浏览器栏，底部 34px）
+ *   proto-frame--pad    820 × 1180，平板
+ *   proto-frame--web    占满宽度（最大 1512px），桌面端
+ *   proto-frame--dark   深色页面：状态栏文字变白
+ *   proto-viewport--bleed  取消页面顶部/底部安全区留白（内容要画到状态栏底下时用）
+ */
+
+:root {
+  --proto-phone-w: 393px;
+  --proto-phone-h: 852px;
+  --proto-pad-w: 820px;
+  --proto-pad-h: 1180px;
+  --proto-web-w: 1512px;
+  --proto-stage-bg: #f1f2f4;
+}
+
+.proto-stage {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 24px 12px;
+  background: var(--proto-stage-bg);
+  box-sizing: border-box;
+}
+
+.proto-frame {
+  --sat: 0px;
+  --sab: 0px;
+  --cap: 0px;
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  background: #fff;
+  color: #0b0b0c;
+  /* transform 让内部 fixed 元素以设备视口为定位基准，而不是整个浏览器窗口 */
+  transform: translateZ(0);
+  isolation: isolate;
+}
+
+.proto-page {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.proto-frame--phone {
+  width: var(--proto-phone-w);
+  min-height: var(--proto-phone-h);
+  border-radius: 44px;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, .22), 0 0 0 1px rgba(15, 23, 42, .08);
+  --sat: 54px;
+  --sab: 34px;
+  --cap: 100px;
+}
+.proto-frame--phone .proto-page {
+  min-height: var(--proto-phone-h);
+  padding-top: var(--sat);
+  padding-bottom: var(--sab);
+}
+.proto-frame--phone.proto-viewport--bleed .proto-page {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.proto-frame--h5 {
+  width: var(--proto-phone-w);
+  min-height: var(--proto-phone-h);
+  border-radius: 44px;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, .22), 0 0 0 1px rgba(15, 23, 42, .08);
+  --sat: 0px;
+  --sab: 34px;
+  --cap: 0px;
+}
+.proto-frame--h5 .proto-page {
+  min-height: var(--proto-phone-h);
+  padding-top: 98px;
+  padding-bottom: var(--sab);
+}
+.proto-frame--h5.proto-viewport--bleed .proto-page {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.proto-frame--pad {
+  width: var(--proto-pad-w);
+  min-height: var(--proto-pad-h);
+  border-radius: 28px;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, .22), 0 0 0 1px rgba(15, 23, 42, .08);
+  --sat: 24px;
+  --sab: 20px;
+  --cap: 0px;
+}
+.proto-frame--pad .proto-page {
+  min-height: var(--proto-pad-h);
+  padding-top: var(--sat);
+  padding-bottom: var(--sab);
+}
+.proto-frame--pad.proto-viewport--bleed .proto-page {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.proto-frame--web {
+  width: 100%;
+  max-width: var(--proto-web-w);
+  min-height: 100vh;
+  border-radius: 0;
+}
+.proto-frame--web .proto-page {
+  min-height: 100vh;
+}
+
+.proto-frame--dark {
+  color: #fff;
+}
+.proto-frame--dark .proto-statusbar {
+  color: #fff;
+}
+
+/* 可选：手机状态栏（绝对定位在设备视口顶部，不拦截点击） */
+.proto-statusbar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 54px;
+  padding: 14px 22px 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+  z-index: 30;
+}
+
+/* 可选：小程序胶囊占位 */
+.proto-capsule {
+  position: absolute;
+  top: 60px;
+  right: 7px;
+  width: 87px;
+  height: 32px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, .72);
+  border: .5px solid rgba(0, 0, 0, .1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 14px;
+  pointer-events: none;
+  z-index: 30;
+}
+
+/* 可选：底部 Home 条 */
+.proto-homebar {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  width: 134px;
+  height: 5px;
+  border-radius: 999px;
+  background: #111;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 30;
+}
+
+/* 可选：H5 微信浏览器栏 */
+.proto-browserbar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 98px;
+  padding: 54px 16px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f7f7f8;
+  border-bottom: .5px solid rgba(0, 0, 0, .12);
+  font-size: 17px;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 30;
+}
+.proto-browserbar b {
+  max-width: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 可选：轻提示（自己控制显隐） */
+.proto-toast {
+  position: fixed;
+  left: 50%;
+  top: 45%;
+  transform: translate(-50%, -50%);
+  max-width: 72%;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, .78);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+  z-index: 9999;
+}
+
+@media (max-width: 440px) {
+  .proto-stage {
+    padding: 0;
+  }
+  .proto-frame--phone,
+  .proto-frame--h5 {
+    width: 100%;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}

@@ -47,7 +47,11 @@ const foldLines = (lines: readonly PatchLine[]): Item[] => {
   return items
 }
 
-export const FileDiffView = (props: { readonly file: VcsDiffFile }) => {
+export const FileDiffView = (props: {
+  readonly file: VcsDiffFile
+  /** 提供时在头部右侧显示「返回文件」按钮（文件树右键查看 Diff 时用）。 */
+  readonly onBack?: (() => void) | undefined
+}) => {
   const lines = createMemo(() => parsePatch(props.file.patch ?? ""))
   const items = createMemo(() => foldLines(lines()))
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set())
@@ -90,6 +94,16 @@ export const FileDiffView = (props: { readonly file: VcsDiffFile }) => {
           <b class="is-add">+{props.file.additions}</b>
           <b class="is-del">-{props.file.deletions}</b>
         </span>
+        <Show when={props.onBack}>
+          <button
+            type="button"
+            class="file-diff__back"
+            title="关闭 Diff，返回文件预览"
+            onClick={() => props.onBack?.()}
+          >
+            返回文件
+          </button>
+        </Show>
       </header>
       <Show
         when={!isBinaryPatch(props.file.patch)}

@@ -60,6 +60,24 @@
   color: var(--tone-danger);
 }
 
+.file-diff__back {
+  flex: none;
+  margin-left: auto;
+  align-self: center;
+  height: 1.625rem;
+  padding: 0 0.625rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.file-diff__back:hover {
+  background: color-mix(in srgb, var(--tone-accent) 14%, transparent);
+  color: var(--accent-active);
+}
+
 .file-diff__body {
   flex: 1;
   min-height: 0;

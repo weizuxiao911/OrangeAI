@@ -3,6 +3,22 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.11（2026-12-28）
+
+- 版本号由 `0.4.10` 递增至 `0.4.11`（`000.004.011`）；`scripts/versions/windows.json` 同步到 `000.004.011`（Windows 下次打包起生效）。`0.4.10` 已发布 tag `macos-arm64-v0.4.10`，不再复用。
+- 原型设计改为「目录式原型」：`prototype-design` 技能不再产出「运行时外壳 + PROTO-DATA 数据块」的单文件 HTML，改为目录：`00-总览.md`（入口）+ 每页一个独立 HTML（`01-首页.html`；状态快照 `02-批量续费--校验失败.html`）+ 同名 Markdown 页面需求文档 + `设计规范/` + 可选 `assets/proto.css`；多 UI 版本用版本子目录。原技能先备份到 `.backup/prototype-design-2026-12-28/`（出厂模板与运行配置各一份）。
+  - 橙子AI工作区承担外壳职责：文件树 = 页面导航（`01-` 编号顺序），HTML 沙箱预览 = 页面，Markdown 预览（含 Mermaid、相对链接打开文件）= 总览 / 设计规范 / 页面文档。
+  - 工作区 HTML 预览新增本地相对链接桥：`apps/web/src/services/htmlPreview.ts` 的 `previewBridgeScript` 拦截 `<a href>` 相对链接，按预览文件所在目录解析后 `postMessage({ type: "open-file", path })`；`apps/web/src/components/Workbench/FileWorkbench.tsx` 校验路径后调用 `revealPath` 打开工作区内的目标文件（含 `.md` 文档）。外链、锚点、绝对路径、越出工作目录的路径不发送。
+  - `apps/server/resources/.config/opencode/skills/prototype-design/scripts/proto.py`：`check <原型目录>` 校验入口文档、页面完整 HTML、同名需求文档、设计规范、HTML/Markdown 相对链接与资源存在；`split <旧原型.html> <输出目录>` 把旧版单文件原型拆成目录式原型（按版本建目录、旧 `data-goto` / `data-state` / `data-back` 改写成普通相对链接、`data-toast` 保留轻提示、生成总览 / 页面文档 / 设计规范并复制 `proto.css`，结束后自动 check）；兼容 `check <旧原型.html>`。
+  - 新增 `assets/proto.css`（轻量设备视口：`proto-frame--phone` / `--h5` / `--pad` / `--web`、状态栏、胶囊、Home 条、H5 浏览器栏、安全区变量）；删除 `assets/template.html`（43 KB 运行时外壳）。
+  - `evals/evals.json` 的 `expected_output` 同步为目录式原型。
+  - 同步更新运行配置 `~/.OrangeAI/.config/opencode/skills/prototype-design/` 与运行中应用 `~/.OrangeAI/runtime/app/webapp/dist/`（`127.0.0.1:34096` 立即生效）。
+  - 验证：`python3 proto.py check docs/内置浏览器-原型.html` → `OK 3 页面 · 4 状态 · 2 版本 · 端 ['web']`；`split` 该文件 → `OK 6 页面 · 2 状态 · 9 文档 · 2 版本`；`check .tmp/proto-demo` → `OK 2 页面 · 1 状态 · 4 文档 · 1 版本`；`cd apps && bun run typecheck` 通过；`bun run test`（server 66 pass / web 8 pass）通过；`bun run contract:check`（215 operations）通过；`bun run webapp:build` 通过；在 34100 临时 server 上用浏览器自动化实测：工作区打开 `.tmp/proto-demo/01-首页.html`，点击页面内「兑换」链接 → 预览切到 `02-兑换确认.html`，点返回链接 → 回到 `01-首页.html`，滚动到底部点「确认兑换」→ 切到 `02-兑换确认--兑换成功.html`；`00-总览.md` 的 Markdown 页面链接可打开对应页面；`split` 产出的 `v1-顶栏切换/03-聊天外链.html` 点击原 `data-goto` 元素 → 切到 `01-工作区--浏览器.html`。
+- 资源管理文件右键菜单新增「查看 Diff」：在文件树里右键文件（仅文件，不含目录），内容区直接显示该文件的未提交 Git 差异，不离开文件树；复用变更面板的 `FileDiffView`（新增 / 删除 / 修改标签、+/- 统计、长段上下文折叠、二进制提示），头部右侧「返回文件」或点击其它文件回到文件预览；没有未提交变更时提示「该文件没有未提交的变更」，不在 Git 仓库时提示「当前目录不在 Git 仓库中」。
+  - `apps/web/src/components/Workbench/FileWorkbench.tsx`：`vcsFilesByAbsolute` 把仓库根的 `vcs.diff` 结果按绝对路径索引，`diffTarget` 控制预览区显示 Diff（文件树行高亮；进入变更面板 / 切换目录 / 打开文件时清除；变更列表刷新后文件已无差异则显示无变更提示）。
+  - `apps/web/src/components/Workbench/FileDiffView.tsx` / `FileDiffView.css`：新增可选 `onBack`，在头部右侧显示「返回文件」按钮。
+  - 验证：34100 临时 server 用浏览器自动化实测：右键 `CHANGELOG.md` → 菜单出现「查看 Diff」→ 点击后内容区显示 `CHANGELOG.md` 的 diff（+12 -0，23 行）；点「返回文件」回到 Markdown 预览；右键未修改的 `README.md` → 提示「该文件没有未提交的变更」且不切换视图；右键目录 `apps` 菜单不含「查看 Diff」；Diff 打开时点击其它文件，Diff 关闭并打开该文件。`bun run typecheck` 通过；`bun run test`（server 66 pass / web 8 pass，含 `tests/preview.test.ts` 链接桥用例）通过。
+
 ## 0.4.10（2026-12-25）
 
 - 版本号由 `0.4.9` 递增至 `0.4.10`（`000.004.010`）；`scripts/versions/windows.json` 同步到 `000.004.010`（Windows 下次打包起生效）。`0.4.9` 已发布，不复用。

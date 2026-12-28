@@ -439,12 +439,14 @@ export const runtimeUrlShim = (directory: string, base: string, parentOrigin = "
 })();</script>`
 
 /**
- * 预览交互桥：把元素选择/文本选区/退出键通过 `postMessage` 白名单协议交给父页面。
- * 父页面不再直接访问 iframe 的 contentDocument。
+ * 预览交互桥：把元素选择/文本选区/退出键、以及相对链接点击通过 `postMessage`
+ * 白名单协议交给父页面。父页面不再直接访问 iframe 的 contentDocument。
+ * `base` 是当前预览文件相对工作目录的所在目录，用来解析页面里的相对链接。
  */
-export const previewBridgeScript = (parentOrigin = ""): string => String.raw`<script>(function(){
+export const previewBridgeScript = (parentOrigin = "", base = ""): string => String.raw`<script>(function(){
   var MARK = "orangeai-preview";
   var PARENT_ORIGIN = ${embed(parentOrigin)};
+  var BASE = ${embed(base)};
   function post(type, payload){
     if (!window.parent || window.parent === window) return;
     var message = payload || {};
@@ -570,6 +572,39 @@ export const previewBridgeScript = (parentOrigin = ""): string => String.raw`<sc
       rect: rectOf(target)
     });
   }, true);
+  /**
+   * 相对链接点击：解析成工作目录内的相对路径交给父页面在工作区打开
+   * （目录式原型靠它从一页跳到下一页）。外链、锚点、查询串、绝对路径不拦。
+   */
+  function resolveLocalHref(raw){
+    if (typeof raw !== "string") return null;
+    var value = raw.trim();
+    if (value.length === 0) return null;
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?)/i.test(value)) return null;
+    var cut = value.search(/[?#]/);
+    var pathPart = cut < 0 ? value : value.slice(0, cut);
+    if (pathPart.length === 0 || pathPart.charAt(0) === "/") return null;
+    try { pathPart = decodeURIComponent(pathPart); } catch (e) {}
+    var rawPath = BASE ? BASE + "/" + pathPart : pathPart;
+    var parts = rawPath.split("/"), out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var part = parts[i];
+      if (!part || part === ".") continue;
+      if (part === "..") { if (out.length === 0) return null; out.pop(); continue; }
+      out.push(part);
+    }
+    return out.length > 0 ? out.join("/") : null;
+  }
+  document.addEventListener("click", function(event){
+    if (pickerEnabled) return;
+    var target = elementOf(event);
+    var link = target && target.closest ? target.closest("a[href]") : null;
+    if (!link) return;
+    var path = resolveLocalHref(link.getAttribute("href"));
+    if (!path) return;
+    event.preventDefault();
+    post("open-file", { path: path });
+  }, true);
   document.addEventListener("keydown", function(event){
     if (event.key === "Escape") post("escape", {});
   }, true);
@@ -649,7 +684,7 @@ export const buildHtmlPreview = async (
   meta.insertAdjacentHTML(
     "afterend",
     runtimeUrlShim(directory, base, safeOrigin) +
-      previewBridgeScript(safeOrigin) +
+      previewBridgeScript(safeOrigin, base) +
       STORAGE_SHIM,
   )
 
