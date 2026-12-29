@@ -23,6 +23,11 @@
 - 内置浏览器改为受管 Chromium（不再使用 iframe / sandbox / 任何嵌入或重定向拦截）：
   - `BrowserPanel.tsx` 改用 `BrowserSurface` + `/api/browser/user/*`（独立 profile）：无 `sandbox` 属性、无 `X-Frame-Options` / `CSP frame-ancestors` 限制，支持 302 / JS 重定向、Cookie 登录与任意站点；地址栏、前进/后退/刷新、最近访问、在系统浏览器打开保留，地址栏随页面重定向自动同步（500ms 轮询 `/api/browser/user/state`，窗口不可见时暂停；面板卸载关闭该用户浏览器实例释放资源）。
   - `ui.read_page` 改为通过 `/api/browser/user/state` + `/snapshot` + `/evaluate` 读取当前页标题/正文/HTML，不再依赖 iframe 同源访问；同步 `docs/Web自动化浏览器设计.md` 与工作区顶栏提示文案。
+- 视觉细化：
+  - 工作区顶栏左侧的项目路径改为**一个整体按钮**（`.workbench-panel__path-button`，文件夹图标 + 路径文字合并为一个可点击控件，点击打开项目目录选择器），不再拆成独立的图标按钮与文字按钮。
+  - 工作区打开（`.app--workbench`）时对话列宽度从 100% 改为 **88%**（`--composer-column: 88%`），输入框与消息列按 88% 居中，左右留白更清晰。
+  - `composer-wrap` 底部留白整体减少 0.75rem（桌面 1.5→0.75rem、工作区 2.25→1.5rem、≤900 2.375→1.625rem、≤720 2.25→1.5rem、≤480 2.125→1.375rem），吉祥物 + 提示气泡 + 输入框整体下移，保留少量底部呼吸空间。
+  - 修复打开右侧工作区时 URL 未立即带 `/work`：`toggleWorkbench` 与 `showWorkbench` 在展开工作区时立即调用 `writeWorkbenchHash(true)`，不再等到选中文件/目录调用 `syncURL` 才写入 `?path=` 并带出 `/work`。
 - 资源管理右键菜单新增「在系统文件夹中打开」：新增 server `POST /api/fs/reveal?path=...`（`revealPath`，沿用 workspace roots 越权校验）：目录直接打开对应系统文件夹（macOS `open <dir>` / Windows `explorer.exe <dir>` / Linux `xdg-open <dir>`），文档打开其所在文件夹（macOS `open -R <file>` 并定位文件 / Windows `explorer.exe /select,<file>` / Linux `xdg-open <parent>`）；`tests/openPath.test.ts` 新增目录/文件三平台参数用例，`security.test.ts` 新增越权 403 用例。
 - AI 执行期间 webapp 数据自动刷新（无浏览器级 reload）：
   - 上下文用量：`onEvent` 收到当前会话的 `session.*` 事件即调用节流 `scheduleContextUsageRefresh()`（最多每 800ms 拉取一次 `/context-usage`），执行结束 `finishRun` 仍立即刷新；顶部圆环/浮层随执行进度自动更新。
@@ -30,7 +35,7 @@
   - 工作区：`project.*` 与 `session.execution.{succeeded,failed,interrupted}` 触发节流 `scheduleWorkspaceAutoRefresh()`（600ms）递增 `workspaceRefreshNonce`；`Workbench` 将 `refreshNonce + externalRefresh` 统一传给 `FileWorkbench` / `TaskCenter` / `ConfigPanel`，工作区文件树与预览仍由 `/api/fs/changes` 轮询 + `session.tool.success` 文件变更事件实时软刷新。
   - 验证：`bun run typecheck`、`bun run test`（server 69 pass / web 9 pass）通过。
 
-- 本地打包产物（2026-12-29 17:29 重建，含顶栏收敛、内置浏览器受管 Chromium、系统文件夹打开与自动刷新改动）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.15_aarch64.dmg`（344M，两者 SHA-256 一致 `c8a63c9fec19040acfcddda7e761643f320c89e467f3bbae4af557cb0a9969a7`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 与 `package.json` 版本均为 `0.4.15`。未创建 tag / Release，等待安装验收（dmg 未签名 / 未公证）。0.4.15 尚未发布，按「未发布版本可原地重建」沿用同一版本号。
+- 本地打包产物（2026-12-29 17:40 重建，含工作区顶栏路径合并、工作区 88% 列宽、输入区底部留白收敛与 `/work` URL 修复）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.15_aarch64.dmg`（344M，两者 SHA-256 一致 `fcf0872b89191f792744f31bb8d5a355c020e9affbfe8af1a3448ac80ca1ded2`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 与 `package.json` 版本均为 `0.4.15`。未创建 tag / Release，等待安装验收（dmg 未签名 / 未公证）。0.4.15 尚未发布，按「未发布版本可原地重建」沿用同一版本号。
 
 ## 0.4.14（2026-12-29）
 

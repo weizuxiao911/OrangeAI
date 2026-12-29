@@ -1111,6 +1111,7 @@ export const Chatbot = (props: ChatbotProps) => {
     sidebarBeforeWorkbench = sidebarOpen()
     setSidebarOpen(false)
     setWorkbenchOpen(true)
+    writeWorkbenchHash(true)
     restoreWorkbenchFor(currentWorkbenchKey())
   }
   const VIDEO_AGENT: AgentChoice = { id: "视频创作", name: "视频创作", mode: "primary" }
@@ -1170,6 +1171,7 @@ export const Chatbot = (props: ChatbotProps) => {
     sidebarBeforeWorkbench = sidebarOpen()
     setSidebarOpen(false)
     setWorkbenchOpen(true)
+    writeWorkbenchHash(true)
     restoreWorkbenchFor(currentWorkbenchKey())
   }
 

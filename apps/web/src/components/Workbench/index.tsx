@@ -250,30 +250,16 @@ export const Workbench = (props: WorkbenchProps) => {
               </strong>
             }
           >
-            <nav
-              class="workbench-panel__breadcrumbs"
-              aria-label="当前项目路径"
-              title={displayProjectPath()}
+            <button
+              type="button"
+              class="workbench-panel__path-button"
+              title={`${displayProjectPath()}\n点击选择项目目录`}
+              aria-label="选择项目目录"
+              onClick={() => props.onSelectProject()}
             >
-              <button
-                type="button"
-                class="workbench-panel__location"
-                title="选择项目目录"
-                aria-label="选择项目目录"
-                onClick={() => props.onSelectProject()}
-              >
-                <LocationIcon />
-              </button>
-              <button
-                type="button"
-                class="workbench-panel__path"
-                title={`${displayProjectPath()}（点击回到项目根目录）`}
-                aria-label="回到项目根目录"
-                onClick={resetToProjectRoot}
-              >
-                {displayProjectPath()}
-              </button>
-            </nav>
+              <LocationIcon />
+              <span class="workbench-panel__path-text">{displayProjectPath()}</span>
+            </button>
           </Show>
         </div>
         <Show when={searchOpen() && !changesMode()}>

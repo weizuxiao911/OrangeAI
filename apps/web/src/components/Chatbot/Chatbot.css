@@ -26,7 +26,7 @@
   width: 100%;
   max-width: var(--composer-column);
   margin: 0 auto;
-  padding: var(--composer-pad-top) var(--composer-pad-x) 1.5rem;
+  padding: var(--composer-pad-top) var(--composer-pad-x) 0.75rem;
   pointer-events: none;
 }
 /* 吉祥物与提示气泡锚定在输入框卡片上（而不是 wrap 顶部），
@@ -859,7 +859,7 @@
 .app--workbench .workspace {
   --composer-pad-top: 1.25rem;
   --composer-pad-x: 0.75rem;
-  --composer-column: 100%;
+  --composer-column: 88%;
 }
 .app--workbench .workspace > .chat-scroll {
   padding: 1.25rem 0.875rem 3rem;
@@ -871,7 +871,7 @@
   padding: 1.25rem 0 3rem;
 }
 .app--workbench .composer-wrap {
-  padding: var(--composer-pad-top) var(--composer-pad-x) 2.25rem;
+  padding: var(--composer-pad-top) var(--composer-pad-x) 1.5rem;
 }
 .app--workbench .composer {
   padding: 0.75rem 0.75rem 0.5625rem;
@@ -894,7 +894,7 @@
     --composer-pad-x: 1.125rem;
   }
   .composer-wrap {
-    padding: var(--composer-pad-top) var(--composer-pad-x) 2.375rem;
+    padding: var(--composer-pad-top) var(--composer-pad-x) 1.625rem;
   }
 }
 @media (max-width: 720px) {
@@ -903,7 +903,7 @@
     --composer-pad-x: 0.75rem;
   }
   .composer-wrap {
-    padding: var(--composer-pad-top) var(--composer-pad-x) 2.25rem;
+    padding: var(--composer-pad-top) var(--composer-pad-x) 1.5rem;
   }
   .composer {
     min-height: 8.25rem;
@@ -934,7 +934,7 @@
     --composer-pad-x: 0.5rem;
   }
   .composer-wrap {
-    padding: var(--composer-pad-top) var(--composer-pad-x) 2.125rem;
+    padding: var(--composer-pad-top) var(--composer-pad-x) 1.375rem;
   }
 }
 
