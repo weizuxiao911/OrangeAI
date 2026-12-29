@@ -16,8 +16,17 @@
   - 橙子 AI 去掉「工作过程」外层包裹：连续思考与执行不再嵌套在同一容器里，每个思考过程（`ReasoningDetails`，默认展开、可收起，支持 `**标题**\n\n正文` 摘要）与每次工具执行（`AssistantTool` / `QuestionCard`）各自作为独立卡片占用一个消息空间；`.reasoning` / `.tool-card` / `.question-card` 统一卡片底色、圆角、阴影与头部/正文分隔，`.assistant-flow` 间距 0.625rem。
   - 所有卡片统一默认展开：工具执行卡 `open={body()}`（有命令 / 路径 / 输出 / Diff / 待办等内容即默认显示正文），`QuestionCard` 默认 `open`；卡片头部箭头统一为 `.card-chevron`（同一尺寸、右对齐、开合旋转 0.15s 过渡），不再出现思考卡箭头在右、执行卡箭头紧跟状态文字且位置/效果不一致的问题。
   - 同步 `docs/TUI能力对标与交互设计.md`；`bun run typecheck`、`bun run test`（server 68 pass / web 9 pass）、`bun run webapp:build` 通过。
+- 顶栏项目选择与会话标题编辑优化：
+  - `.topbar-project` 提升为 2rem 高、带边框/高光/阴影与 focus-visible 焦点环的按钮，hover 有明确反馈，chevron 轻微位移动效；tooltip 展示「项目名 + 完整目录 + 点击切换项目」，保留 `aria-expanded`。
+  - 会话标题改为语义化按钮（可键盘聚焦 Enter 触发），新增常驻但弱化的铅笔「重命名会话」按钮；点击标题或铅笔进入编辑，聚焦自动全选；输入框按标题内容自动伸缩（隐藏镜像文本 + 绝对定位 input），带明确焦点环；编辑时显示「Enter 保存 · Esc 取消」提示（窄容器隐藏），Esc 还原草稿。
+- 资源管理右键菜单新增「在系统文件夹中打开」：新增 server `POST /api/fs/reveal?path=...`（`revealPath`，沿用 workspace roots 越权校验）：目录直接打开对应系统文件夹（macOS `open <dir>` / Windows `explorer.exe <dir>` / Linux `xdg-open <dir>`），文档打开其所在文件夹（macOS `open -R <file>` 并定位文件 / Windows `explorer.exe /select,<file>` / Linux `xdg-open <parent>`）；`tests/openPath.test.ts` 新增目录/文件三平台参数用例，`security.test.ts` 新增越权 403 用例。
+- AI 执行期间 webapp 数据自动刷新（无浏览器级 reload）：
+  - 上下文用量：`onEvent` 收到当前会话的 `session.*` 事件即调用节流 `scheduleContextUsageRefresh()`（最多每 800ms 拉取一次 `/context-usage`），执行结束 `finishRun` 仍立即刷新；顶部圆环/浮层随执行进度自动更新。
+  - 项目 / 最近会话：`project.*` 事件触发 `refreshProjects()` + `scheduleSessionsRefresh()`；`session.updated/renamed/created/idle/execution.*` 触发会话列表刷新；`scheduleSessionsRefresh` 由防抖改为节流（运行中最多每 1.5s、空闲 400ms 刷新一次），修复流式 `session.updated` 持续到来时防抖一直顺延、最近项目名称/会话标题要等整轮结束才更新的问题。
+  - 工作区：`project.*` 与 `session.execution.{succeeded,failed,interrupted}` 触发节流 `scheduleWorkspaceAutoRefresh()`（600ms）递增 `workspaceRefreshNonce`；`Workbench` 将 `refreshNonce + externalRefresh` 统一传给 `FileWorkbench` / `TaskCenter` / `ConfigPanel`，工作区文件树与预览仍由 `/api/fs/changes` 轮询 + `session.tool.success` 文件变更事件实时软刷新。
+  - 验证：`bun run typecheck`、`bun run test`（server 69 pass / web 9 pass）通过。
 
-- 本地打包产物（2026-12-29 16:41）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.15_aarch64.dmg`（344M，两者 SHA-256 一致 `0820fa8f3e708184641904ec69891619f477e4b7ffd3230989a13838357a24c3`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 与 `package.json` 版本均为 `0.4.15`。未创建 tag / Release，等待安装验收（dmg 未签名 / 未公证）。
+- 本地打包产物（2026-12-29 17:06 重建，含上方顶栏、系统文件夹打开与自动刷新改动）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.15_aarch64.dmg`（344M，两者 SHA-256 一致 `dfd9a52af089b5700f0aa7d89bc515ac8a656542b7b70230aec26edce166090f`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 与 `package.json` 版本均为 `0.4.15`。未创建 tag / Release，等待安装验收（dmg 未签名 / 未公证）。0.4.15 尚未发布，按「未发布版本可原地重建」沿用同一版本号。
 
 ## 0.4.14（2026-12-29）
 

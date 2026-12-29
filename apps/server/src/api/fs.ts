@@ -100,6 +100,37 @@ export const statPath = async (
   }
 }
 
+const launchDetached = async (
+  command: string,
+  args: readonly string[],
+  logger: Logger | undefined,
+  launch: typeof spawn,
+  failureMessage: string,
+): Promise<void> => {
+  const child = launch(command, args, { detached: true, stdio: "ignore" })
+  // Keep a permanent listener after startup so late process errors never
+  // surface as uncaught exceptions.
+  child.on("error", () => undefined)
+  await new Promise<void>((resolvePromise, rejectPromise) => {
+    const onError = (error: Error): void => {
+      cleanup()
+      logger?.warn("open path failed", { error })
+      rejectPromise(new HttpError(500, { _tag: "UnknownError", message: failureMessage }))
+    }
+    const onSpawn = (): void => {
+      cleanup()
+      child.unref()
+      resolvePromise()
+    }
+    const cleanup = (): void => {
+      child.off("error", onError)
+      child.off("spawn", onSpawn)
+    }
+    child.once("error", onError)
+    child.once("spawn", onSpawn)
+  })
+}
+
 export const openPath = async (
   request: FastifyRequest,
   reply: FastifyReply,
@@ -118,32 +149,47 @@ export const openPath = async (
   }
   const command =
     process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer.exe" : "xdg-open"
-  const args = [path]
-  const child = launch(command, args, { detached: true, stdio: "ignore" })
-  // Keep a permanent listener after startup so late process errors never
-  // surface as uncaught exceptions.
-  child.on("error", () => undefined)
-  await new Promise<void>((resolvePromise, rejectPromise) => {
-    const onError = (error: Error): void => {
-      cleanup()
-      logger?.warn("open file failed", { error })
-      rejectPromise(
-        new HttpError(500, { _tag: "UnknownError", message: "Failed to open file" }),
-      )
-    }
-    const onSpawn = (): void => {
-      cleanup()
-      child.unref()
-      resolvePromise()
-    }
-    const cleanup = (): void => {
-      child.off("error", onError)
-      child.off("spawn", onSpawn)
-    }
-    child.once("error", onError)
-    child.once("spawn", onSpawn)
-  })
+  await launchDetached(command, [path], logger, launch, "Failed to open file")
   reply.send({ path })
+}
+
+/**
+ * 在系统文件管理器中打开：
+ * - 目录：打开该目录（macOS Finder / Windows 资源管理器 / Linux 文件管理器）；
+ * - 文件：打开其所在文件夹（macOS 用 `open -R` 定位文件，Windows `/select,`，Linux 打开父目录）。
+ */
+export const revealPath = async (
+  request: FastifyRequest,
+  reply: FastifyReply,
+  roots: readonly string[],
+  logger?: Logger,
+  launch: typeof spawn = spawn,
+  platform: NodeJS.Platform = process.platform,
+): Promise<void> => {
+  const query = request.query as { path?: string }
+  const path = await targetPath(request, roots, query.path)
+  let info: Awaited<ReturnType<typeof stat>>
+  try {
+    info = await stat(path)
+  } catch (error) {
+    if (error instanceof HttpError) throw error
+    throw mapFsError(error)
+  }
+  const directory = info.isDirectory() ? path : dirname(path)
+  let command: string
+  let args: readonly string[]
+  if (platform === "darwin") {
+    command = "open"
+    args = info.isDirectory() ? [path] : ["-R", path]
+  } else if (platform === "win32") {
+    command = "explorer.exe"
+    args = info.isDirectory() ? [path] : [`/select,${path}`]
+  } else {
+    command = "xdg-open"
+    args = [directory]
+  }
+  await launchDetached(command, args, logger, launch, "Failed to open folder")
+  reply.send({ path, directory })
 }
 
 export const browseDirectory = async (

@@ -591,6 +591,13 @@ const TerminalIcon = () => (
   </svg>
 )
 
+const SystemFolderIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 17.5V8.8c0-.7.6-1.3 1.3-1.3h4.1l1.7 1.7h7.6c.7 0 1.3.6 1.3 1.3v7c0 .7-.6 1.3-1.3 1.3H5.3c-.7 0-1.3-.6-1.3-1.3Z" />
+    <path d="M12.5 15.5v-4M10.5 13.5l2-2 2 2" />
+  </svg>
+)
+
 const TrashIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M4 7h16" />
@@ -3168,6 +3175,29 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     }
   }
 
+  /** 在系统文件管理器中打开：目录打开自身，文件打开所在文件夹。 */
+  const revealInSystemFolder = async (entry: FileEntry): Promise<void> => {
+    const directory = props.directory
+    if (!directory) {
+      props.onToast("尚未选择工作目录")
+      return
+    }
+    const absolute = absoluteFromRelative(fullPathOf(entry))
+    if (!absolute) {
+      props.onToast("尚未选择工作目录")
+      return
+    }
+    try {
+      const response = await fetch(`/api/fs/reveal?path=${encodeURIComponent(absolute)}`, {
+        method: "POST",
+        headers: { "x-opencode-directory": encodeURIComponent(directory) },
+      })
+      if (!response.ok) throw new Error(`打开失败：${response.status}`)
+    } catch (cause) {
+      props.onToast(cause instanceof Error ? cause.message : "打开失败")
+    }
+  }
+
   const toggleMode = (): void => {
     if (kind() === "xlsx") {
       if (mode() === "edit" && spreadsheet) {
@@ -4108,7 +4138,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           }
           const menuStyle = (): string => {
             const width = 184
-            const height = 280
+            const height = 318
             const maxX = Math.max(0, window.innerWidth - width - 8)
             const maxY = Math.max(0, window.innerHeight - height - 8)
             return `left:${Math.min(state().x, maxX)}px;top:${Math.min(state().y, maxY)}px`
@@ -4182,6 +4212,18 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                 >
                   <RenameIcon />
                   <span>重命名</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = entry()
+                    close()
+                    void revealInSystemFolder(target)
+                  }}
+                >
+                  <SystemFolderIcon />
+                  <span>在系统文件夹中打开</span>
                 </button>
                 <button
                   type="button"

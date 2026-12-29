@@ -260,6 +260,7 @@ OpenCode 缺少的通用文件原子能力由 server 补齐，不带 UI/业务�
 | `POST /api/fs/move` | JSON `{from,to}`，移动/重命名 |
 | `DELETE /api/fs/remove?path=...&recursive=true` | 删除文件或目录 |
 | `POST /api/fs/open?path=...` | 用系统默认应用打开文件 |
+| `POST /api/fs/reveal?path=...` | 在系统文件管理器中打开：目录打开自身，文件定位到所在文件夹 |
 
 相对路径按 `x-opencode-directory` 解析，绝对路径原样使用；错误映射到 400/403/404/409。
 

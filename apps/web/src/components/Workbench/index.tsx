@@ -100,6 +100,7 @@ const SearchIcon = () => (
 
 export const Workbench = (props: WorkbenchProps) => {
   const [refreshNonce, setRefreshNonce] = createSignal(0)
+  const totalRefreshNonce = (): number => refreshNonce() + (props.externalRefresh ?? 0)
   const [changedPaths, setChangedPaths] = createSignal<readonly string[]>([])
   const [changedOpen, setChangedOpen] = createSignal<string | undefined>(undefined)
   const [changedNonce, setChangedNonce] = createSignal(0)
@@ -429,7 +430,7 @@ export const Workbench = (props: WorkbenchProps) => {
             <TaskCenter
               onToast={props.onToast}
               searchQuery={searchQuery()}
-              refreshNonce={refreshNonce()}
+              refreshNonce={totalRefreshNonce()}
             />
           </Match>
           <Match when={props.mode === "app"}>
@@ -442,7 +443,7 @@ export const Workbench = (props: WorkbenchProps) => {
               onOpenFile={(path) => props.onOpenConfigFile?.(path)}
               onOpenPlugin={(id) => props.onOpenConfigPlugin?.(id)}
               searchQuery={searchQuery()}
-              refreshNonce={refreshNonce()}
+              refreshNonce={totalRefreshNonce()}
             />
           </Match>
           <Match when={props.mode === "default"}>
@@ -454,7 +455,7 @@ export const Workbench = (props: WorkbenchProps) => {
                   onSelectChange={handleSelectChange}
                   onResetToRoot={resetToProjectRoot}
                   navigateRequest={navigateRequest()}
-                  refreshNonce={refreshNonce() + (props.externalRefresh ?? 0)}
+                  refreshNonce={totalRefreshNonce()}
                   changedPaths={changedPaths()}
                   changedOpen={changedOpen()}
                   changedNonce={changedNonce()}

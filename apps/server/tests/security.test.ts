@@ -121,6 +121,7 @@ describe("HTTP edge security boundaries", () => {
       ["GET", `/api/fs/browse?path=${encodeURIComponent("../outside")}`],
       ["GET", `/api/fs/changes?directory=${encodeURIComponent(outside)}`],
       ["DELETE", `/api/fs/remove?path=${encodeURIComponent(join(outside, "secret.txt"))}&recursive=true`],
+      ["POST", `/api/fs/reveal?path=${encodeURIComponent(join(outside, "secret.txt"))}`],
     ]
     for (const [method, path] of cases) {
       const response = await fetch(`${address}${path}`, { method })

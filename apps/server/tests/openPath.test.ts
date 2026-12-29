@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ChildProcess } from "node:child_process"
 import type { FastifyReply, FastifyRequest } from "fastify"
-import { openPath } from "../src/api/fs.ts"
+import { openPath, revealPath } from "../src/api/fs.ts"
 import { createLogger } from "../src/logging.ts"
 
 const fakeRequest = (path: string): FastifyRequest =>
@@ -44,6 +44,69 @@ describe("openPath launcher safety", () => {
       expect(captured?.args).toEqual([join(root, filename)])
       expect(captured?.options).toMatchObject({ detached: true, stdio: "ignore" })
       expect(sent).toHaveLength(1)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("reveals directories and files in the system file manager", async () => {
+    const root = await mkdtemp(join(tmpdir(), "OrangeAI-reveal-"))
+    try {
+      const folder = join(root, "folder")
+      const filename = join(root, "file.txt")
+      await mkdir(folder)
+      await writeFile(filename, "content")
+      const calls: Array<{ command: string; args: readonly string[] }> = []
+      const launcher = ((command: string, args: readonly string[]) => {
+        calls.push({ command, args: [...args] })
+        const child = new EventEmitter() as unknown as ChildProcess
+        child.unref = () => undefined
+        setTimeout(() => child.emit("spawn"), 0)
+        return child
+      }) as unknown as Parameters<typeof revealPath>[4]
+
+      const dirRes = fakeReply()
+      await revealPath(
+        fakeRequest(folder),
+        dirRes.reply,
+        [root],
+        createLogger("error"),
+        launcher,
+        "darwin",
+      )
+      expect(calls.at(-1)).toEqual({ command: "open", args: [folder] })
+      expect(dirRes.sent).toHaveLength(1)
+
+      const fileRes = fakeReply()
+      await revealPath(
+        fakeRequest(filename),
+        fileRes.reply,
+        [root],
+        createLogger("error"),
+        launcher,
+        "darwin",
+      )
+      expect(calls.at(-1)).toEqual({ command: "open", args: ["-R", filename] })
+
+      await revealPath(
+        fakeRequest(filename),
+        fakeReply().reply,
+        [root],
+        createLogger("error"),
+        launcher,
+        "win32",
+      )
+      expect(calls.at(-1)).toEqual({ command: "explorer.exe", args: [`/select,${filename}`] })
+
+      await revealPath(
+        fakeRequest(filename),
+        fakeReply().reply,
+        [root],
+        createLogger("error"),
+        launcher,
+        "linux",
+      )
+      expect(calls.at(-1)).toEqual({ command: "xdg-open", args: [root] })
     } finally {
       await rm(root, { recursive: true, force: true })
     }

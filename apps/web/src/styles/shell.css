@@ -91,7 +91,9 @@
 .app--workbench .topbar__title-wrap {
   flex: 1 1 auto;
 }
-.app--workbench .topbar__title {
+.app--workbench .topbar__title,
+.app--workbench .topbar__title-mirror,
+.app--workbench .topbar__title-input {
   font-size: 0.8125rem;
 }
 .topbar__right {
@@ -105,6 +107,11 @@
    新建会话与历史会话；运行状态让位给标题（子会话入口已收敛到输入框工具栏）。 */
 @container (max-width: 40rem) {
   .topbar .topbar__info--status {
+    display: none;
+  }
+}
+@container (max-width: 32rem) {
+  .topbar__title-hint {
     display: none;
   }
 }
@@ -621,74 +628,180 @@
   transform: translateX(0.375rem);
 }
 
-.topbar__title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.875rem;
-  font-weight: 650;
-}
-.topbar__title.is-editable {
-  cursor: text;
-  border-radius: 0.375rem;
-  padding: 1px 0.25rem;
-  margin-left: -0.25rem;
-  transition: background 0.14s ease;
-}
-.topbar__title.is-editable:hover {
-  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
-}
-.topbar__title-input {
-  min-width: 0;
-  width: 11.25rem;
-  max-width: 40vw;
-  height: 1.5rem;
-  padding: 0 0.375rem;
-  border: 0;
-  outline: 0;
-  border-radius: 0.375rem;
-  background: color-mix(in srgb, var(--tone-white) 82%, transparent);
-  box-shadow: inset 0 1px 0.125rem color-mix(in srgb, var(--tone-ink) 8%, transparent);
-  color: var(--fg);
-  font-size: 0.875rem;
-  font-weight: 650;
-}
 .topbar__title-wrap {
   flex: 0 1 auto;
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.5rem;
   min-width: 0;
 }
-/* 项目选择器放在顶栏：输入框工具栏只保留 AI 运行时（专家 / 模型 / 子会话）。 */
-.topbar-project {
-  display: inline-flex;
+.topbar__session {
+  display: flex;
   align-items: center;
-  gap: 0.3125rem;
+  gap: 0.125rem;
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 11rem;
-  height: 1.75rem;
-  padding: 0 0.4375rem;
+}
+.topbar__title {
+  appearance: none;
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(44vw, 26rem);
+  margin: 0;
+  padding: 0.3125rem 0.4375rem;
+  border: 0;
   border-radius: 0.5rem;
-  background: color-mix(in srgb, var(--tone-brown) 5%, transparent);
-  color: var(--fg-muted);
-  font-size: 0.7188rem;
-  font-weight: 600;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 650;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   transition: background 0.14s ease, color 0.14s ease;
 }
-.topbar-project:hover {
-  background: color-mix(in srgb, var(--tone-brown) 9%, transparent);
+.topbar__title.is-editable {
+  cursor: text;
+}
+.topbar__title.is-editable:hover {
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
+}
+.topbar__title:focus-visible,
+.topbar__title-edit:focus-visible,
+.topbar-project:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 0.1875rem color-mix(in srgb, var(--tone-accent) 16%, transparent);
+}
+.topbar__title-edit {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--fg-faint);
+  opacity: 0.55;
+  cursor: pointer;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.topbar__session:hover .topbar__title-edit,
+.topbar__title-edit:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--tone-brown) 7%, transparent);
   color: var(--fg);
 }
-.topbar-project__folder {
-  width: 0.9375rem;
-  height: 0.9375rem;
-  flex: none;
+.topbar__title-edit svg {
+  width: 0.8125rem;
+  height: 0.8125rem;
   fill: none;
   stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.topbar__title-editor {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.topbar__title-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: min(32rem, 44vw);
+}
+.topbar__title-mirror {
+  visibility: hidden;
+  display: block;
+  min-width: 7.5rem;
+  max-width: 100%;
+  padding: 0.3125rem 0.5rem;
+  border: 1px solid transparent;
+  box-sizing: border-box;
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.35;
+  white-space: pre;
+  overflow: hidden;
+}
+.topbar__title-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--tone-accent) 38%, transparent);
+  outline: 0;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--tone-white) 86%, transparent);
+  box-shadow: 0 0 0 0.1875rem color-mix(in srgb, var(--tone-accent) 12%, transparent);
+  color: var(--fg);
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.topbar__title-input::placeholder {
+  color: var(--fg-faint);
+  font-weight: 500;
+}
+.topbar__title-hint {
+  flex: none;
+  color: var(--fg-faint);
+  font-size: 0.6562rem;
+  white-space: nowrap;
+}
+/* 项目选择器放在顶栏：输入框工具栏只保留 AI 运行时（专家 / 模型 / 子会话）。 */
+.topbar-project {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 14rem;
+  height: 2rem;
+  padding: 0 0.5625rem 0 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--tone-brown) 10%, transparent);
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--tone-white) 52%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 82%, transparent),
+    0 1px 0.1875rem color-mix(in srgb, var(--tone-ink) 4%, transparent);
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.topbar-project:hover {
+  border-color: color-mix(in srgb, var(--tone-brown) 16%, transparent);
+  background: color-mix(in srgb, var(--tone-white) 78%, transparent);
+  color: var(--fg);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--tone-white) 90%, transparent),
+    0 0.1875rem 0.5rem color-mix(in srgb, var(--tone-ink) 6%, transparent);
+}
+.topbar-project:active {
+  transform: translateY(1px);
+}
+.topbar-project__folder {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  fill: none;
+  stroke: var(--accent-active);
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -709,6 +822,10 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0.65;
+  transition: transform 0.16s ease;
+}
+.topbar-project:hover .topbar-project__chevron {
+  transform: translateY(1px);
 }
 
 .topbar__dot {

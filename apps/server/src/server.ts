@@ -14,7 +14,7 @@ import {
   notImplemented,
 } from "./api/errors.ts"
 import { buildSdkInput } from "./api/input.ts"
-import { browseDirectory, copyPath, createFsWatchHub, makeDirectory, movePath, openPath, removePath, statPath } from "./api/fs.ts"
+import { browseDirectory, copyPath, createFsWatchHub, makeDirectory, movePath, openPath, removePath, revealPath, statPath } from "./api/fs.ts"
 import { sendSse } from "./api/sse.ts"
 import { registerPtyWebSocket } from "./api/terminal.ts"
 import { registerComputerRoutes } from "./api/computer.ts"
@@ -168,6 +168,7 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
   app.post("/api/fs/move", async (request, reply) => await movePath(request, reply, await fsRoots()))
   app.post("/api/fs/copy", async (request, reply) => await copyPath(request, reply, await fsRoots()))
   app.post("/api/fs/open", async (request, reply) => await openPath(request, reply, await fsRoots(), logger))
+  app.post("/api/fs/reveal", async (request, reply) => await revealPath(request, reply, await fsRoots(), logger))
   app.get("/api/fs/changes", async (request, reply) => await fsWatchHub.poll(request, reply, await fsRoots()))
   registerComputerRoutes(app, { config, logger })
   registerBrowserRoutes(app, { config, logger })

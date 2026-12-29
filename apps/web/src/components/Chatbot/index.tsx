@@ -1010,8 +1010,16 @@ export const Chatbot = (props: ChatbotProps) => {
         if (!cancelled) setUrlWorkRoot(undefined)
       })
   })
-  // agent 通过 ui.refresh_workspace 递增它，驱动 Workbench 重新加载文件树。
+  // agent 通过 ui.refresh_workspace 或后端事件自动递增它，驱动 Workbench 重新加载数据。
   const [workspaceRefreshNonce, setWorkspaceRefreshNonce] = createSignal(0)
+  let workspaceAutoRefreshTimer: number | undefined
+  const scheduleWorkspaceAutoRefresh = (): void => {
+    if (workspaceAutoRefreshTimer !== undefined) return
+    workspaceAutoRefreshTimer = window.setTimeout(() => {
+      workspaceAutoRefreshTimer = undefined
+      setWorkspaceRefreshNonce((value) => value + 1)
+    }, 600)
+  }
   const [splitRatio, setSplitRatio] = createSignal(readSplitRatio())
   const [splitResizing, setSplitResizing] = createSignal(false)
   let splitStartX = 0
@@ -1933,10 +1941,13 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const scheduleSessionsRefresh = () => {
-    window.clearTimeout(sessionsTimer)
-    // Streaming sessions emit `session.updated` continuously; pulling the whole
-    // 100-session list every 500ms is wasted work while the run is active.
-    sessionsTimer = window.setTimeout(() => void refreshSessions(), sending() ? 2000 : 500)
+    // 节流而非防抖：流式期间 `session.updated` 持续到来，防抖会一直顺延，
+    // 导致最近项目名称 / 会话标题直到整轮结束才刷新。这里保证执行中最多每 2s 刷新一次。
+    if (sessionsTimer !== undefined) return
+    sessionsTimer = window.setTimeout(() => {
+      sessionsTimer = undefined
+      void refreshSessions()
+    }, sending() ? 1500 : 400)
   }
 
   const refreshAgents = async (): Promise<void> => {
@@ -2574,9 +2585,20 @@ export const Chatbot = (props: ChatbotProps) => {
       return
     }
     recordSessionEvent(event)
-    if (event.type === "project.updated") void refreshProjects()
+    if (event.type.startsWith("project.")) {
+      void refreshProjects()
+      scheduleSessionsRefresh()
+      scheduleWorkspaceAutoRefresh()
+    }
     if (event.type === "agent.updated") void refreshAgents()
     if (event.type === "skill.updated") void refreshSkills()
+    if (
+      event.type === "session.execution.succeeded" ||
+      event.type === "session.execution.failed" ||
+      event.type === "session.execution.interrupted"
+    ) {
+      scheduleWorkspaceAutoRefresh()
+    }
     if (event.type.startsWith("session.inbox.")) {
       // 官方做法：inbox 投递后从服务端拉真实消息渲染，不前端伪造。
       if (event.type === "session.inbox.delivered") scheduleRefresh()
@@ -2615,6 +2637,10 @@ export const Chatbot = (props: ChatbotProps) => {
     // Ignore session-scoped events when no session is active (for example after
     // clicking 新会话 while the previous run is still streaming).
     if (sessionID !== undefined && sessionID !== session()?.id) return
+    // 执行过程中持续更新上下文用量（节流合并，避免流式事件请求风暴）。
+    if (sessionID !== undefined && event.type.startsWith("session.")) {
+      scheduleContextUsageRefresh()
+    }
 
     // revert 边界由事件流同步（发送 prompt 后服务端自动 commit，本地需随之更新 UI 过滤）。
     if (event.type === "session.revert.staged" || event.type === "session.revert.cleared" || event.type === "session.revert.committed") {
@@ -5067,6 +5093,7 @@ export const Chatbot = (props: ChatbotProps) => {
       )
       .finally(() => setContextLoading(false))
   }
+  let contextUsageTimer: number | undefined
   /** 静默刷新（徽标圆环用）：不触发浮层的加载态。 */
   const refreshContextUsage = (): void => {
     const current = session()
@@ -5076,6 +5103,18 @@ export const Chatbot = (props: ChatbotProps) => {
       .then((info) => setContextUsage(info))
       .catch(() => undefined)
   }
+  /** AI 执行期间的上下文用量自动刷新：最多每 800ms 拉取一次。 */
+  const scheduleContextUsageRefresh = (): void => {
+    if (contextUsageTimer !== undefined) return
+    contextUsageTimer = window.setTimeout(() => {
+      contextUsageTimer = undefined
+      refreshContextUsage()
+    }, 800)
+  }
+  onCleanup(() => {
+    window.clearTimeout(contextUsageTimer)
+    window.clearTimeout(workspaceAutoRefreshTimer)
+  })
   createEffect(() => {
     const current = session()?.id
     setContextUsage(null)
@@ -5347,10 +5386,13 @@ export const Chatbot = (props: ChatbotProps) => {
   /** 顶栏标题就地编辑：Enter 保存、Esc 取消，走官方 renameSession。 */
   const startTitleEdit = () => {
     const current = session()
-    if (!current) return
+    if (!current || activePanel() !== "chat") return
     setTitleDraft(current.title ?? "")
     setTitleEditing(true)
-    queueMicrotask(() => titleInput?.focus())
+    queueMicrotask(() => {
+      titleInput?.focus()
+      titleInput?.select()
+    })
   }
   const commitTitleEdit = async () => {
     const current = session()
@@ -5499,9 +5541,14 @@ export const Chatbot = (props: ChatbotProps) => {
               <button
                 type="button"
                 class="topbar-project"
-                title={`切换项目：${selectedProject()?.label ?? "未选择项目"}`}
-                aria-label="切换项目"
+                title={
+                  selectedProject()
+                    ? `项目：${selectedProject()!.label}\n${selectedProject()!.canonical}\n点击切换项目`
+                    : "选择项目"
+                }
+                aria-label={selectedProject() ? `切换项目：${selectedProject()!.label}` : "选择项目"}
                 aria-haspopup="dialog"
+                aria-expanded={projectOpen()}
                 onClick={() => openProjectPicker()}
               >
                 <svg class="topbar-project__folder" viewBox="0 0 24 24" aria-hidden="true">
@@ -5516,49 +5563,76 @@ export const Chatbot = (props: ChatbotProps) => {
             <Show
               when={titleEditing() && activePanel() === "chat" && session()}
               fallback={
-                <strong
-                  class="topbar__title"
-                  classList={{ "is-editable": activePanel() === "chat" && session() !== null }}
-                  title={activePanel() === "chat" && session() ? "点击重命名会话" : undefined}
-                  onClick={() => {
-                    if (activePanel() === "chat" && session()) startTitleEdit()
-                  }}
-                >
-                  {isConfigSection(activePanel())
-                    ? "应用管理"
-                    : sessionDisplayTitle() ??
-                      (scene() === "video"
-                        ? "视频创作"
-                        : scene() === "coding"
-                          ? "编程开发"
-                          : scene() === "game"
-                            ? "游戏制作"
-                            : scene() === "creative"
-                              ? "创意制造"
-                              : scene() === "testing"
-                                ? "功能测试"
-                              : scene() === "task"
-                                ? "定时任务"
-                                : "开始对话")}
-                </strong>
+                <div class="topbar__session" classList={{ "is-editable": activePanel() === "chat" && session() !== null }}>
+                  <button
+                    type="button"
+                    class="topbar__title"
+                    classList={{ "is-editable": activePanel() === "chat" && session() !== null }}
+                    title={activePanel() === "chat" && session() ? "点击编辑会话标题（Enter 保存 · Esc 取消）" : undefined}
+                    onClick={() => {
+                      if (activePanel() === "chat" && session()) startTitleEdit()
+                    }}
+                  >
+                    {isConfigSection(activePanel())
+                      ? "应用管理"
+                      : sessionDisplayTitle() ??
+                        (scene() === "video"
+                          ? "视频创作"
+                          : scene() === "coding"
+                            ? "编程开发"
+                            : scene() === "game"
+                              ? "游戏制作"
+                              : scene() === "creative"
+                                ? "创意制造"
+                                : scene() === "testing"
+                                  ? "功能测试"
+                                : scene() === "task"
+                                  ? "定时任务"
+                                  : "开始对话")}
+                  </button>
+                  <Show when={activePanel() === "chat" && session()}>
+                    <button
+                      type="button"
+                      class="topbar__title-edit"
+                      title="重命名会话"
+                      aria-label="重命名会话"
+                      onClick={() => startTitleEdit()}
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M4 20h4l10.2-10.2a2 2 0 0 0-2.8-2.8L5.2 17.2 4 20Z" />
+                        <path d="m13.2 8.2 2.6 2.6" />
+                      </svg>
+                    </button>
+                  </Show>
+                </div>
               }
             >
-              <input
-                ref={titleInput}
-                class="topbar__title-input"
-                value={titleDraft()}
-                onInput={(event) => setTitleDraft(event.currentTarget.value)}
-                onBlur={() => void commitTitleEdit()}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.isComposing) {
-                    event.preventDefault()
-                    void commitTitleEdit()
-                  } else if (event.key === "Escape") {
-                    event.preventDefault()
-                    setTitleEditing(false)
-                  }
-                }}
-              />
+              <div class="topbar__title-editor">
+                <span class="topbar__title-field">
+                  <span class="topbar__title-mirror" aria-hidden="true">{titleDraft() || " "}</span>
+                  <input
+                    ref={titleInput}
+                    class="topbar__title-input"
+                    value={titleDraft()}
+                    placeholder="输入会话标题"
+                    aria-label="会话标题"
+                    spellcheck={false}
+                    onInput={(event) => setTitleDraft(event.currentTarget.value)}
+                    onBlur={() => void commitTitleEdit()}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.isComposing) {
+                        event.preventDefault()
+                        void commitTitleEdit()
+                      } else if (event.key === "Escape") {
+                        event.preventDefault()
+                        setTitleDraft(session()?.title ?? "")
+                        setTitleEditing(false)
+                      }
+                    }}
+                  />
+                </span>
+                <span class="topbar__title-hint" aria-hidden="true">Enter 保存 · Esc 取消</span>
+              </div>
             </Show>
           </div>
           <div class="topbar__right">
