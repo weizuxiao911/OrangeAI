@@ -47,7 +47,7 @@
   - `SessionViewSwitcher` 移到输入框 `.composer__tools`；父会话有子会话时常驻（不再只在活跃时出现，已完成的收进「历史」可回看），显示 `⌘/Ctrl+↓` 快捷键徽标；子会话内显示「← 主会话」与 `⌘/Ctrl+↑`。新增 `/children`（别名 `subagents` / `child`）打开子会话菜单、`/parent`（别名 `back`）返回主会话；键盘 `⌘/Ctrl+↓` 切换子会话菜单、`⌘/Ctrl+↑` 返回主会话；菜单改为向上弹出。
   - `Chatbot` 草稿缓存统一走 `updateDraft` / `saveDraftForKey`：打字、指令与 @ 提及补全、提示词历史、Shift+Enter、引用插入、技能选择、回退还原、附件 token 等所有改动都会写入按会话隔离的草稿缓存；切会话前 `flushDraft`，切回 `loadDraft`；发送失败或 Shell 排队被拒时按原会话还原草稿 / 引用 / 附件，发送准备期间继续输入不会被清空；空草稿移除键并按最近编辑顺序保留 100 条。
   - 验证：`bun run typecheck`、`bun run test`（server 68 pass / web 9 pass）、`bun run contract:check`（214 operations）全部通过；临时 server（34129 / 34130）+ Playwright 实测：顶栏显示项目选择器 `demo` 并可打开目录选择弹窗，输入框工具栏顺序为「橙子AI → 模型 → 子会话」，父会话（有子会话）与无子会话会话的专家 x=482 / 模型 x=583 位置完全一致；顶栏无子会话入口，输入框工具栏显示子会话按钮与 `⌘↓`，菜单向上展开、点击进入子会话后显示「← 主会话 ⌘↑」，`Meta+↑` 返回主会话、`Meta+↓` 打开菜单；两个会话分别输入草稿后切换可正确恢复各自内容；拦截 prompt 返回 500 时输入框保留「发送失败也要保留这段输入」并给出错误提示；`/children` 打开菜单、`/parent` 在主会话提示「当前已是主会话」；mock 消息截图确认复制 / 引用按钮可见、耗时前无空白占位、「工作过程」箭头紧跟摘要（间距 8.1px）。
-- 本地打包产物（2026-12-29 14:52）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.14_aarch64.dmg`（344M，两者 SHA-256 一致 `43e5f12f0732ee8658ad7935160682e914d90a55491bdc0f206872389b05fa7b`）及 `.sha256`；已确认 `runtime.tar` 内 `server/package.json` 的 `@opencode/{client,core,sdk}` 均为 `2.6.7`。未创建 tag / Release，等待用户安装验收。
+- 本地打包产物（2026-12-29 14:52）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.14_aarch64.dmg`（344M，两者 SHA-256 一致 `43e5f12f0732ee8658ad7935160682e914d90a55491bdc0f206872389b05fa7b`）及 `.sha256`；已确认 `runtime.tar` 内 `server/package.json` 的 `@opencode/{client,core,sdk}` 均为 `2.6.7`。已发布 GitHub Release `macos-arm64-v0.4.14`（tag 指向 `c43f9c8`，附 `OrangeAI_0.4.14_aarch64.dmg` 与 `.sha256`，当前为 Latest；dmg 未签名 / 未公证）。
 
 ## 0.4.13（2026-12-28）
 
