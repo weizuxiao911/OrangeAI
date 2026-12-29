@@ -842,6 +842,12 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  /* 对话列与输入框共用同一组宽度 / 内边距变量，保证消息左右边缘与输入框对齐。 */
+  --composer-pad-top: 1rem;
+  --composer-pad-x: 1.75rem;
+  --composer-column: var(--dialog-width);
+  /* assistant 已无毛玻璃卡片，消息列相对输入框卡片左右各内缩 0.5rem。 */
+  --message-inset: 0.5rem;
 }
 
 .chat-scroll {
@@ -857,6 +863,19 @@
 .chat-scroll > * {
   max-width: var(--dialog-width);
   margin: 0 auto;
+}
+
+/* 对话消息列：宽度与输入框卡片（composer-wrap 内容盒）一致，左右严格对齐。
+   横向 padding 由列宽公式替代，避免 75% 相对不同包含块产生偏差。 */
+.chat-pane > .chat-scroll {
+  padding-left: 0;
+  padding-right: 0;
+}
+.chat-pane > .chat-scroll > * {
+  width: 100%;
+  max-width: calc(var(--composer-column) - 2 * var(--composer-pad-x) - 2 * var(--message-inset));
+  margin-left: auto;
+  margin-right: auto;
 }
 
 /* 消息列表容器：给「回到最新」按钮一个定位参照 */

@@ -3,6 +3,22 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.15（2026-12-29）
+
+- 版本号由 `0.4.14` 递增至 `0.4.15`（`000.004.015`）；同步 `apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/server/src/app-info.ts` 回退值；`scripts/versions/windows.json` 同步到 `000.004.015`（Windows 下次打包起生效）。`0.4.14` 已发布 tag `macos-arm64-v0.4.14`，不再复用；`bun run version:check` → `ok 000.004.015 (0.4.15)`。
+- 修复消息列与输入框左右不对齐（0.4.14 去掉 assistant 毛玻璃卡片后暴露）：
+  - 根因：`.chat-scroll` 的 `max-width: var(--dialog-width)` 基于扣掉横向 padding 后的内容盒计算，而 `.composer-wrap` 的 75% 基于整个对话区宽度计算，导致消息列比输入框卡片每侧宽约 7px；工作区模式两者 padding（0.875rem vs 0.75rem）也不一致；窄屏 `.message--assistant` 还残留横向内边距。
+  - 统一由 `.workspace` 提供 `--composer-pad-top / --composer-pad-x / --composer-column / --message-inset`；`.chat-pane > .chat-scroll` 横向 padding 归零，消息列 `max-width: calc(var(--composer-column) - 2 * var(--composer-pad-x) - 2 * var(--message-inset))`，assistant 无卡片后相对输入框卡片左右各内缩 `0.5rem`（普通 / 工作区 / 窄屏一致）；工作区模式 `--composer-column: 100%`；`Chat.css` 移除窄屏 assistant 横向 padding。
+  - 验证：构建后临时 server（34131 + 新构建 webapp）CDP 实测 `.messages` 相对 `.composer` 左右各内缩 0.5rem（不设窗口尺寸，756px 窗口下 `leftDelta +7 / rightDelta -7`，工作区模式同样左右各内缩 0.5rem）。
+- 修复吉祥物与提示气泡位置：它们原先相对 `.composer-wrap` 顶部定位，运行中新增的 `running-hint` / 错误条把输入框推下后吉祥物仍停在旧位置。新增 `.composer-stage`（与输入框卡片同高同位的定位容器）包裹 `composer-hints`、`OrangeMascot` 与 `.composer`，吉祥物 `top: -3.875rem; right: -0.25rem`、气泡 `top: -3.625rem; right: 5.75rem` 锚定输入框，普通 / 工作区模式/提示行出现时相对输入框偏移不变（实测 `mascotToComposer.topDelta -54.25 / rightDelta 3.5`，插入 `running-hint` 前后完全一致）。
+- 核对并对齐 TUI 的「工作过程」折叠行为（OpenCode TUI 2.6.7 源码 `packages/tui/src/routes/session`）：
+  - 检查本地 TUI 配置 `~/.config/opencode/cli.json`：`session.thinking: "show"`、`session.verbosity: "high"`、`session.grouping: "auto"`、`markdown: "rendered"`。该配置下 TUI 只在 `verbosity=low` 时把所有非正文步骤合成一条 activity 摘要；`high` 不生成 activity 外层汇总，思考在 `show` 下展开正文，工具调用直接可见。
+  - 橙子 AI 去掉「工作过程」外层包裹：连续思考与执行不再嵌套在同一容器里，每个思考过程（`ReasoningDetails`，默认展开、可收起，支持 `**标题**\n\n正文` 摘要）与每次工具执行（`AssistantTool` / `QuestionCard`）各自作为独立卡片占用一个消息空间；`.reasoning` / `.tool-card` / `.question-card` 统一卡片底色、圆角、阴影与头部/正文分隔，`.assistant-flow` 间距 0.625rem。
+  - 所有卡片统一默认展开：工具执行卡 `open={body()}`（有命令 / 路径 / 输出 / Diff / 待办等内容即默认显示正文），`QuestionCard` 默认 `open`；卡片头部箭头统一为 `.card-chevron`（同一尺寸、右对齐、开合旋转 0.15s 过渡），不再出现思考卡箭头在右、执行卡箭头紧跟状态文字且位置/效果不一致的问题。
+  - 同步 `docs/TUI能力对标与交互设计.md`；`bun run typecheck`、`bun run test`（server 68 pass / web 9 pass）、`bun run webapp:build` 通过。
+
+- 本地打包产物（2026-12-29 16:41）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.15_aarch64.dmg`（344M，两者 SHA-256 一致 `0820fa8f3e708184641904ec69891619f477e4b7ffd3230989a13838357a24c3`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 与 `package.json` 版本均为 `0.4.15`。未创建 tag / Release，等待安装验收（dmg 未签名 / 未公证）。
+
 ## 0.4.14（2026-12-29）
 
 - 内核升级到 OpenCode SDK 2.6.7（与 opencode TUI 2.6.7 同版本）：

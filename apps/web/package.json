@@ -1,6 +1,6 @@
 {
   "name": "@OrangeAI/webapp",
-  "version": "0.4.14",
+  "version": "0.4.15",
   "private": true,
   "type": "module",
   "description": "Solid web workbench for the embedded OpenCode host.",

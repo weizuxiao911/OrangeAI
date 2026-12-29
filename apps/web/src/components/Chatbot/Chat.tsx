@@ -211,7 +211,7 @@ const AssistantTool = (props: { readonly tool: SessionMessageAssistantTool }) =>
     <details
       class="tool-card"
       data-status={state().status}
-      open={files().length > 0 && files().length <= 2}
+      open={body()}
     >
       <summary class="tool-chip">
         <span class="tool-chip__status" data-status={state().status} aria-hidden="true" />
@@ -226,9 +226,7 @@ const AssistantTool = (props: { readonly tool: SessionMessageAssistantTool }) =>
           </span>
         </Show>
         <small>{status()}</small>
-        <svg class="tool-card__chevron" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="m9 6 6 6-6 6" />
-        </svg>
+        <i class="card-chevron" aria-hidden="true" />
       </summary>
       <div class="tool-card__body">
         <Show when={files().length > 0}>
@@ -358,16 +356,11 @@ const formatDuration = (ms: number): string => {
 }
 
 type AssistantPart = SessionMessageAssistant["content"][number]
-type PartBlock =
-  | { readonly kind: "part"; readonly part: AssistantPart; readonly index: number }
-  | { readonly kind: "group"; readonly parts: readonly AssistantPart[]; readonly index: number }
 
 interface QuestionInfo {
   readonly question: string
   readonly options?: readonly string[]
 }
-
-const EXPLORATION_TOOLS = new Set(["read", "grep", "glob", "list", "ls"])
 
 const partName = (name: string): string => (name.split(".").pop() ?? name).toLowerCase()
 
@@ -457,14 +450,12 @@ const QuestionCard = (props: { readonly tool: SessionMessageAssistantTool }) => 
         <details
           class="question-card"
           data-status={props.tool.state.status}
-          open={props.tool.state.status === "error"}
+          open
         >
           <summary class="question-card__summary">
             <span class="question-card__title">问题</span>
             <small>{status()}</small>
-            <svg class="question-card__chevron" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m9 6 6 6-6 6" />
-            </svg>
+            <i class="card-chevron" aria-hidden="true" />
           </summary>
           <div class="question-card__body">
             <For each={items()}>
@@ -493,139 +484,29 @@ const QuestionCard = (props: { readonly tool: SessionMessageAssistantTool }) => 
   )
 }
 
-const explorationLabel = (name: string): string => {
-  switch (partName(name)) {
-    case "read":
-      return "读取"
-    case "grep":
-    case "glob":
-      return "搜索"
-    case "list":
-    case "ls":
-      return "目录"
-    default:
-      return "工具"
-  }
+/**
+ * 对齐 OpenCode TUI 的思考摘要：`**标题**\n\n正文` 提取为折叠标题，正文独立展示。
+ * 没有标题时按普通正文处理。
+ */
+const reasoningSummary = (text: string): { readonly title: string; readonly body: string } => {
+  const content = text.trim()
+  const match = content.match(/^\*\*([^*\n]+)\*\*(?:\r?\n\r?\n|$)/)
+  if (!match) return { title: "", body: content }
+  return { title: match[1]?.trim() ?? "", body: content.slice(match[0].length).trimEnd() }
 }
 
-const workLabel = (name: string): string => {
-  switch (partName(name)) {
-    case "shell":
-    case "bash":
-      return "命令"
-    case "execute":
-      return "脚本"
-    case "edit":
-    case "write":
-    case "patch":
-    case "apply_patch":
-    case "applypatch":
-      return "编辑"
-    case "subagent":
-    case "task":
-      return "子任务"
-    case "webfetch":
-    case "websearch":
-      return "联网"
-    default:
-      return "工具"
-  }
-}
-
-const ActivityGroupView = (props: {
-  readonly parts: readonly AssistantPart[]
-}) => {
-  const running = () =>
-    props.parts.some(
-      (part) =>
-        part.type === "tool" &&
-        (part.state.status === "running" || part.state.status === "streaming"),
-    )
-  const failed = () =>
-    props.parts.some((part) => part.type === "tool" && part.state.status === "error")
-  const detail = () => {
-    let thoughts = 0
-    const counts = new Map<string, number>()
-    for (const part of props.parts) {
-      if (part.type === "reasoning") {
-        thoughts += 1
-        continue
-      }
-      if (part.type !== "tool") continue
-      const name = partName(part.name)
-      const label = EXPLORATION_TOOLS.has(name) ? explorationLabel(name) : workLabel(name)
-      counts.set(label, (counts.get(label) ?? 0) + 1)
-    }
-    const pieces: string[] = []
-    if (thoughts > 0) pieces.push(`思考 ${thoughts} 段`)
-    for (const [label, count] of counts) pieces.push(`${label} ${count}`)
-    return pieces.join(" · ")
-  }
-  const label = () => (running() ? "正在工作" : failed() ? "工作过程 · 有失败" : "工作过程")
+/** 思考正文以独立卡片显示；默认展开（thinking=show），可手动收起。 */
+const ReasoningDetails = (props: { readonly text: string }) => {
+  const summary = createMemo(() => reasoningSummary(props.text))
   return (
-    <details class="work-group" open={running()} data-status={running() ? "running" : failed() ? "error" : "done"}>
-      <summary class="work-group__summary">
-        <span class="work-group__icon" aria-hidden="true">
-          <Show when={running()} fallback={<svg viewBox="0 0 24 24"><path d="M4 19h16M6 15l5-5 4 4 4-7" /></svg>}>
-            <i />
-          </Show>
-        </span>
-        <span class="work-group__label">{label()}</span>
-        <small class="work-group__detail">{detail()}</small>
-        <svg class="tool-card__chevron" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="m9 6 6 6-6 6" />
-        </svg>
+    <details class="reasoning" open>
+      <summary>
+        <span>{summary().title ? `思考 · ${summary().title}` : "思考过程"}</span>
+        <i class="card-chevron" aria-hidden="true" />
       </summary>
-      <div class="work-group__body">
-        <For each={props.parts}>
-          {(part) => (
-            <>
-              <Show when={part.type === "reasoning"}>
-                <div class="work-thought">
-                  <span class="work-thought__label">思考</span>
-                  <p>{part.type === "reasoning" ? part.text : ""}</p>
-                </div>
-              </Show>
-              <Show when={part.type === "tool" ? part : undefined}>
-                {(tool) =>
-                  partName(tool().name) === "question" ? (
-                    <QuestionCard tool={tool()} />
-                  ) : (
-                    <AssistantTool tool={tool()} />
-                  )
-                }
-              </Show>
-            </>
-          )}
-        </For>
-      </div>
+      <div>{summary().body}</div>
     </details>
   )
-}
-
-/** 连续的非正文步骤（思考 / 工具调用）合并为一个可折叠的「工作过程」，与 TUI 的工作块一致。 */
-const groupParts = (parts: readonly AssistantPart[]): readonly PartBlock[] => {
-  const blocks: PartBlock[] = []
-  for (let index = 0; index < parts.length; index += 1) {
-    const part = parts[index]
-    if (part === undefined) continue
-    if (part.type === "text") {
-      blocks.push({ kind: "part", part, index })
-      continue
-    }
-    const group: AssistantPart[] = [part]
-    let cursor = index + 1
-    while (cursor < parts.length) {
-      const next = parts[cursor]
-      if (next === undefined || next.type === "text") break
-      group.push(next)
-      cursor += 1
-    }
-    if (group.length > 1) blocks.push({ kind: "group", parts: group, index })
-    else blocks.push({ kind: "part", part, index })
-    index = cursor - 1
-  }
-  return blocks
 }
 
 const PartView = (props: {
@@ -664,12 +545,7 @@ const PartView = (props: {
         />
       </Match>
       <Match when={reasoning() !== undefined}>
-        <details class="reasoning">
-          <summary>
-            <span>思考过程</span>
-          </summary>
-          <div>{reasoning()}</div>
-        </details>
+        <ReasoningDetails text={reasoning() ?? ""} />
       </Match>
       <Match when={tool()}>
         {partName(tool()!.name) === "question"
@@ -689,7 +565,6 @@ const Assistant = (props: {
   readonly onOpenURL?: ((url: string) => void) | undefined
 }) => {
   const parts = createMemo(() => props.messages.flatMap((message) => message.content))
-  const blocks = createMemo(() => groupParts(parts()))
   const streaming = createMemo(() =>
     props.messages.some((message) => message.time.completed === undefined),
   )
@@ -750,45 +625,19 @@ const Assistant = (props: {
         </Show>
       </header>
       <div class="assistant-flow">
-        <Index each={blocks()}>
-          {(block) => {
-            const group = () => {
-              const value = block()
-              return value.kind === "group" ? value : undefined
-            }
-            const part = () => {
-              const value = block()
-              return value.kind === "part" ? value.part : undefined
-            }
-            const cursor = () => {
-              const value = block()
-              return value.kind === "part" && value.index === lastTextIndex()
-            }
-            return (
-              <Show
-                when={group()}
-                fallback={
-                  <Show when={part()}>
-                    {(value) => (
-                      <PartView
-                        part={value}
-                        streaming={streaming}
-                        cursor={cursor}
-                        base={props.base}
-                        onOpenImage={props.onOpenImage}
-                        onOpenFile={props.onOpenFile}
-                        onOpenURL={props.onOpenURL}
-                      />
-                    )}
-                  </Show>
-                }
-              >
-                {(value) => (
-                  <ActivityGroupView parts={value().parts} />
-                )}
-              </Show>
-            )
-          }}
+        {/* 不使用「工作过程」外层包裹：思考过程与每次执行各自作为独立卡片显示。 */}
+        <Index each={parts()}>
+          {(part, index) => (
+            <PartView
+              part={part}
+              streaming={streaming}
+              cursor={() => index === lastTextIndex()}
+              base={props.base}
+              onOpenImage={props.onOpenImage}
+              onOpenFile={props.onOpenFile}
+              onOpenURL={props.onOpenURL}
+            />
+          )}
         </Index>
       </div>
       <Show when={error()}>

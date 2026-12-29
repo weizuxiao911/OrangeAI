@@ -6064,6 +6064,19 @@ export const Chatbot = (props: ChatbotProps) => {
               </button>
             </div>
           </Show>
+          <Show when={session() && isRunningWork()}>
+            <button
+              type="button"
+              class="running-hint"
+              title="Ctrl+B / ⌘B 把运行中的工作移到后台"
+              onClick={() => backgroundCurrent()}
+            >
+              <span>按</span>
+              <kbd>Ctrl+B</kbd>
+              <span>将运行中的工作移到后台</span>
+            </button>
+          </Show>
+          <div class="composer-stage">
           <button
             type="button"
             class="composer-hints"
@@ -6098,18 +6111,6 @@ export const Chatbot = (props: ChatbotProps) => {
             outputSeq={messageCount()}
             onFrame={(index) => setMascotTip(index)}
           />
-          <Show when={session() && isRunningWork()}>
-            <button
-              type="button"
-              class="running-hint"
-              title="Ctrl+B / ⌘B 把运行中的工作移到后台"
-              onClick={() => backgroundCurrent()}
-            >
-              <span>按</span>
-              <kbd>Ctrl+B</kbd>
-              <span>将运行中的工作移到后台</span>
-            </button>
-          </Show>
           <div
             class="composer"
             classList={{ "is-loading": sending() }}
@@ -6402,6 +6403,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 </Show>
               </button>
             </div>
+          </div>
           </div>
         </div>
       </main>

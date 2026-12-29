@@ -24,19 +24,22 @@
   position: relative;
   flex: 0 0 auto;
   width: 100%;
-  max-width: var(--dialog-width);
+  max-width: var(--composer-column);
   margin: 0 auto;
-  /* 吉祥物 / 气泡按这两个变量定位：始终相对输入框，而不是相对外层 padding。 */
-  --composer-pad-top: 1rem;
-  --composer-pad-x: 1.75rem;
   padding: var(--composer-pad-top) var(--composer-pad-x) 1.5rem;
   pointer-events: none;
 }
-.composer-wrap > .composer,
+/* 吉祥物与提示气泡锚定在输入框卡片上（而不是 wrap 顶部），
+   running-hint / 错误条出现时输入框下移，吉祥物与气泡一起跟随。 */
+.composer-stage {
+  position: relative;
+  pointer-events: none;
+}
 .composer-wrap > .command-menu,
 .composer-wrap > .composer-error,
-.composer-wrap > .composer-hints,
-.composer-wrap > .running-hint {
+.composer-wrap > .running-hint,
+.composer-stage > .composer,
+.composer-stage > .composer-hints {
   pointer-events: auto;
 }
 
@@ -73,9 +76,9 @@
 /* 吉祥物对话气泡：像在说话，逐字蹦出操作提示。 */
 .composer-hints {
   position: absolute;
-  /* 相对输入框顶边固定偏移，与 wrap 的 padding 无关。 */
-  top: calc(var(--composer-pad-top) - 3.625rem);
-  right: calc(var(--composer-pad-x) + 5.75rem);
+  /* 相对 .composer-stage（与输入框卡片同高）定位，始终贴在输入框上方。 */
+  top: -3.625rem;
+  right: 5.75rem;
   max-width: 17rem;
   padding: 0.5rem 0.75rem;
   border-radius: 0.625rem;
@@ -853,16 +856,21 @@
   }
 }
 
-.app--workbench .chat-scroll {
-  padding: 1.25rem 0.875rem 3rem;
-}
-.app--workbench .chat-scroll > * {
-  max-width: 100%;
-}
-.app--workbench .composer-wrap {
-  max-width: 100%;
+.app--workbench .workspace {
   --composer-pad-top: 1.25rem;
   --composer-pad-x: 0.75rem;
+  --composer-column: 100%;
+}
+.app--workbench .workspace > .chat-scroll {
+  padding: 1.25rem 0.875rem 3rem;
+}
+.app--workbench .workspace > .chat-scroll > * {
+  max-width: 100%;
+}
+.app--workbench .chat-pane > .chat-scroll {
+  padding: 1.25rem 0 3rem;
+}
+.app--workbench .composer-wrap {
   padding: var(--composer-pad-top) var(--composer-pad-x) 2.25rem;
 }
 .app--workbench .composer {
@@ -881,16 +889,20 @@
 }
 
 @media (max-width: 900px) {
-  .composer-wrap {
+  .workspace {
     --composer-pad-top: 1.5rem;
     --composer-pad-x: 1.125rem;
+  }
+  .composer-wrap {
     padding: var(--composer-pad-top) var(--composer-pad-x) 2.375rem;
   }
 }
 @media (max-width: 720px) {
-  .composer-wrap {
+  .workspace {
     --composer-pad-top: 1.25rem;
     --composer-pad-x: 0.75rem;
+  }
+  .composer-wrap {
     padding: var(--composer-pad-top) var(--composer-pad-x) 2.25rem;
   }
   .composer {
@@ -917,9 +929,11 @@
   .composer__tools .chevron {
     display: none;
   }
-  .composer-wrap {
+  .workspace {
     --composer-pad-top: 1.125rem;
     --composer-pad-x: 0.5rem;
+  }
+  .composer-wrap {
     padding: var(--composer-pad-top) var(--composer-pad-x) 2.125rem;
   }
 }
