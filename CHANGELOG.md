@@ -35,7 +35,7 @@
   - 工作区：`project.*` 与 `session.execution.{succeeded,failed,interrupted}` 触发节流 `scheduleWorkspaceAutoRefresh()`（600ms）递增 `workspaceRefreshNonce`；`Workbench` 将 `refreshNonce + externalRefresh` 统一传给 `FileWorkbench` / `TaskCenter` / `ConfigPanel`，工作区文件树与预览仍由 `/api/fs/changes` 轮询 + `session.tool.success` 文件变更事件实时软刷新。
   - 验证：`bun run typecheck`、`bun run test`（server 69 pass / web 9 pass）通过。
 
-- 本地打包产物（2026-12-29 17:40 重建，含工作区顶栏路径合并、工作区 88% 列宽、输入区底部留白收敛与 `/work` URL 修复）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.15_aarch64.dmg`（344M，两者 SHA-256 一致 `fcf0872b89191f792744f31bb8d5a355c020e9affbfe8af1a3448ac80ca1ded2`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 与 `package.json` 版本均为 `0.4.15`。未创建 tag / Release，等待安装验收（dmg 未签名 / 未公证）。0.4.15 尚未发布，按「未发布版本可原地重建」沿用同一版本号。
+- 本地打包产物（2026-12-29 17:40 重建，含工作区顶栏路径合并、工作区 88% 列宽、输入区底部留白收敛与 `/work` URL 修复）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.15_aarch64.dmg`（344M，两者 SHA-256 一致 `fcf0872b89191f792744f31bb8d5a355c020e9affbfe8af1a3448ac80ca1ded2`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 与 `package.json` 版本均为 `0.4.15`。已发布 GitHub Release `macos-arm64-v0.4.15`（tag 指向 `7ef371e`，附 `OrangeAI_0.4.15_aarch64.dmg` 与 `.sha256`，当前为 Latest；dmg 未签名 / 未公证）。
 
 ## 0.4.14（2026-12-29）
 
