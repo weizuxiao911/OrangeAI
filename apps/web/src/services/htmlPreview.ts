@@ -612,9 +612,18 @@ export const previewBridgeScript = (parentOrigin = "", base = ""): string => Str
     if (event.source !== window.parent) return;
     if (PARENT_ORIGIN && PARENT_ORIGIN !== "*" && event.origin !== PARENT_ORIGIN) return;
     var data = event.data;
-    if (!data || data.source !== MARK || data.type !== "picker") return;
-    pickerEnabled = data.enabled === true;
-    if (!pickerEnabled) clearHighlight();
+    if (!data || data.source !== MARK) return;
+    if (data.type === "picker") {
+      pickerEnabled = data.enabled === true;
+      if (!pickerEnabled) clearHighlight();
+      return;
+    }
+    if (data.type === "copy") {
+      // 工作区「复制」按钮：让 iframe 自己执行原生 copy，结果与手动 Ctrl/Cmd+C 一致。
+      var copied = false;
+      try { copied = document.execCommand("copy"); } catch (e) {}
+      post("copy-result", { id: data.id, ok: copied });
+    }
   });
   function ready(){ post("ready", {}); }
   ready();

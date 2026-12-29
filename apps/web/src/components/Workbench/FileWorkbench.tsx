@@ -9,6 +9,7 @@ import { ChangesList } from "./ChangesList"
 import { FileDiffView } from "./FileDiffView"
 import { buildHtmlPreview } from "../../services/htmlPreview"
 import { listContextOf, markdownFromHtml } from "../../services/markdownFromHtml"
+import { watchWorkspace } from "../../services/fsWatch"
 import type Spreadsheet from "x-data-spreadsheet"
 import type { SheetData, SpreadsheetData } from "x-data-spreadsheet"
 import { zip } from "fflate"
@@ -41,6 +42,8 @@ interface AskContext {
   readonly rich?: string
   /** 选区的 Markdown 形式（保留标题、列表、加粗），填入对话输入框用。 */
   readonly markdown?: string
+  /** 选区来源：document = 主文档（Markdown / 代码 / 文本预览）；preview = HTML 沙箱 iframe。 */
+  readonly source?: "document" | "preview"
   /** 选区在页面坐标系里的矩形，用于定位浮层。 */
   readonly rect?: AskRect
 }
@@ -1130,7 +1133,12 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     title: string,
     rect?: PreviewBox,
     meta?: string,
-    extras?: { readonly range?: Range; readonly rich?: string; readonly markdown?: string },
+    extras?: {
+      readonly range?: Range
+      readonly rich?: string
+      readonly markdown?: string
+      readonly source?: "document" | "preview"
+    },
   ): void => {
     if (text.trim().length === 0) return
     const rich = extras?.rich ?? (extras?.range ? richFragment(extras.range) : undefined)
@@ -1146,16 +1154,61 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       ...(rect ? { rect: frameRect(rect) } : {}),
       ...(rich === undefined ? {} : { rich }),
       ...(markdown === undefined ? {} : { markdown }),
+      ...(extras?.source === undefined ? {} : { source: extras.source }),
       text: clipText(text, 2000),
     })
   }
 
-  // 复制选中内容：有富文本片段时同时写 text/html（保留加粗、列表等），否则纯文本。
+  // 复制选中内容：与 Ctrl/Cmd+C 一致——优先让浏览器复制当前原生选区。
   const [copied, setCopied] = createSignal(false)
   let copiedTimer: number | undefined
+  const markCopied = (): void => {
+    setCopied(true)
+    window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => setCopied(false), 1400)
+  }
+  let previewCopySeq = 0
+  const previewCopyWaiters = new Map<number, (ok: boolean) => void>()
+  /** HTML 沙箱预览里的选区：让 iframe 自己执行原生 copy（沙箱内选区属于 iframe 文档）。 */
+  const copyPreviewSelection = (): Promise<boolean> => {
+    const target = htmlFrame?.contentWindow
+    if (!target) return Promise.resolve(false)
+    const id = ++previewCopySeq
+    return new Promise((resolve) => {
+      previewCopyWaiters.set(id, resolve)
+      try {
+        target.postMessage({ source: PREVIEW_SOURCE, type: "copy", id }, "*")
+      } catch {
+        previewCopyWaiters.delete(id)
+        resolve(false)
+        return
+      }
+      window.setTimeout(() => {
+        if (!previewCopyWaiters.delete(id)) return
+        resolve(false)
+      }, 500)
+    })
+  }
+  /** 选中文本后点「复制」：直接执行原生 copy（结果与 Ctrl/Cmd+C 完全一致，不截断也不重建富文本）。 */
   const copyAskContent = async (): Promise<void> => {
     const context = ask()
     if (!context) return
+    if (context.kind === "text" && context.source !== "preview") {
+      try {
+        if (document.execCommand("copy")) {
+          markCopied()
+          return
+        }
+      } catch {
+        // 浏览器拒绝时走下面的剪贴板兜底。
+      }
+    }
+    if (context.kind === "text" && context.source === "preview") {
+      if (await copyPreviewSelection()) {
+        markCopied()
+        return
+      }
+    }
     const value = context.kind === "element" ? (context.html ?? "") : (context.text ?? "")
     if (value.length === 0) return
     try {
@@ -1179,9 +1232,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       document.execCommand("copy")
       area.remove()
     }
-    setCopied(true)
-    window.clearTimeout(copiedTimer)
-    copiedTimer = window.setTimeout(() => setCopied(false), 1400)
+    markCopied()
   }
   onCleanup(() => window.clearTimeout(copiedTimer))
 
@@ -1365,6 +1416,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
             {
               ...(rich === undefined ? {} : { rich }),
               ...(markdown === undefined ? {} : { markdown }),
+              source: "preview",
             },
           )
           return
@@ -1373,6 +1425,15 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           const id = message.id
           if (typeof id !== "number" || !Number.isInteger(id)) return
           void respondPreviewAsset(target, id, message.url)
+          return
+        }
+        case "copy-result": {
+          const id = message.id
+          if (typeof id !== "number") return
+          const resolve = previewCopyWaiters.get(id)
+          if (!resolve) return
+          previewCopyWaiters.delete(id)
+          resolve(message.ok === true)
           return
         }
         case "open-file": {
@@ -1465,8 +1526,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       range.getBoundingClientRect(),
       meta,
       lineElements.length > 0
-        ? { range }
-        : { range, markdown: markdownFromHtml(range.cloneContents(), listContextOf(range)) },
+        ? { range, source: "document" }
+        : { range, markdown: markdownFromHtml(range.cloneContents(), listContextOf(range)), source: "document" },
     )
   }
 
@@ -2343,6 +2404,79 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     })()
   })
 
+  /**
+   * 目录内容变化（文件监听推送）：按需刷新已加载的目录树、当前文件预览与 Git 变更。
+   * 改动来自 AI 工具、终端命令、其他程序或外部编辑器都走这条路径；编辑中的草稿不覆盖。
+   */
+  const applyExternalChanges = async (relativePaths: readonly string[]): Promise<void> => {
+    if (!props.directory) return
+    const epoch = treeEpoch
+    const changed = new Set(relativePaths.map((value) => normalizeRelative(value)))
+    const dirs = Array.from(new Set(["", ...childrenByDir().keys()]))
+    await Promise.all(dirs.map((dir) => loadDirectory(dir, { force: true })))
+    if (epoch !== treeEpoch) return
+    if (props.repoRoot) void loadChanges()
+    if (mode() === "edit") return
+    const active = selected()
+    if (active?.type === "file" && changed.has(active.path)) {
+      await openFileByPath(active.path, true)
+    }
+  }
+
+  // 工作目录监听：服务端递归监听 + SSE 推送；收到变化批次后合并刷新（见 applyExternalChanges）。
+  let watchTimer: number | undefined
+  let watchPending = new Set<string>()
+  let watchRunning = false
+  let watchQueued = false
+  const flushExternalChanges = async (): Promise<void> => {
+    watchTimer = undefined
+    if (watchRunning) {
+      watchQueued = true
+      return
+    }
+    if (watchPending.size === 0) return
+    const relativePaths = [...watchPending]
+    watchPending = new Set()
+    watchRunning = true
+    try {
+      await applyExternalChanges(relativePaths)
+    } finally {
+      watchRunning = false
+      if (watchQueued) {
+        watchQueued = false
+        if (watchTimer === undefined) {
+          watchTimer = window.setTimeout(() => void flushExternalChanges(), 120)
+        }
+      }
+    }
+  }
+  createEffect(() => {
+    const directory = props.directory
+    if (!directory) return
+    const controller = new AbortController()
+    void watchWorkspace(
+      directory,
+      {
+        onPaths: (paths) => {
+          for (const path of paths) watchPending.add(path)
+          if (watchTimer === undefined) {
+            watchTimer = window.setTimeout(() => void flushExternalChanges(), 120)
+          }
+        },
+      },
+      controller.signal,
+    )
+    onCleanup(() => {
+      controller.abort()
+      if (watchTimer !== undefined) {
+        window.clearTimeout(watchTimer)
+        watchTimer = undefined
+      }
+      watchPending = new Set()
+      watchQueued = false
+    })
+  })
+
   /** 确保根到指定目录链（逐级段名）都已加载并展开。 */
   const ensureDirChain = async (parts: readonly string[]): Promise<void> => {
     await loadDirectory("")
@@ -3128,14 +3262,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
             <div class="file-workbench__new-bar">
               <div class="file-workbench__new-title">
                 <span class="file-workbench__new-root" title={props.directory}>资源管理</span>
-                <Show when={activeDir().length > 0}>
-                  <span
-                    class="file-workbench__new-scope"
-                    title={absoluteFromRelative(activeDir()) ?? activeDir()}
-                  >
-                    {activeDir()}
-                  </span>
-                </Show>
                 <Show when={uploads().length > 0}>
                   <button
                     type="button"

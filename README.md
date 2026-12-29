@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-blue.svg)](#快速安装)
-[![OpenCode V2](https://img.shields.io/badge/OpenCode-V2%20%C2%B7%20215%20operations-orange.svg)](docs/DESIGN.md)
+[![OpenCode V2](https://img.shields.io/badge/OpenCode-V2%20%C2%B7%20214%20operations-orange.svg)](docs/DESIGN.md)
 
 ![橙子AI工作台](docs/assets/example.png)
 
@@ -17,7 +17,7 @@
 - 专家、技能、插件、连接器都是普通文件（`agents/*.md`、`skills/*/SKILL.md`、`plugins/`、`opencode.json`），可版本化、可分享。
 - 数据留在本机：只监听 `127.0.0.1:34096`，除模型请求外不经过第三方。
 
-底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整注册 OpenCode V2 契约的 215 个 operation（机器可读统计 208 supported + 7 unsupported，功能口径 209 可用 + 6 个显式 501；差额是 `pty.connect`，由边缘 WebSocket 桥接实现），兼容 OpenCode 的客户端可直接接入。
+底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整注册 OpenCode V2 契约的 214 个 operation（机器可读统计 207 supported + 7 unsupported，功能口径 208 可用 + 6 个显式 501；差额是 `pty.connect`，由边缘 WebSocket 桥接实现），内核对齐 OpenCode SDK 2.6.7，兼容 OpenCode 的客户端可直接接入。
 
 ## 功能
 
@@ -195,7 +195,7 @@ bash scripts/build-desktop.sh   # 本地只产出 dist/橙子AI.dmg
 ```text
 一个 Bun 进程
   ├─ Fastify  :34096（唯一监听层）
-  ├─ /api/*    → 内嵌 @opencode/sdk（215 个官方 operation）
+  ├─ /api/*    → 内嵌 @opencode/sdk 2.6.7（214 个官方 operation）
   ├─ /api/event、session.log → SSE
   ├─ /openapi.json
   └─ /*        → apps/web/dist（SolidJS）

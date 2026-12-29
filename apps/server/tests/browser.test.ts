@@ -186,6 +186,63 @@ describe("managed browser automation", () => {
     expect(stillAgent.data.url).toBe(secondUrl)
   }, 60_000)
 
+  test("hands browser control between AI and human and blocks agent writes during human takeover", async () => {
+    if (!(await findBrowserExecutable())) return
+    const sid = `handoff-${Date.now()}`
+    const base = `/api/browser/s/${sid}`
+    const human = { "x-orangeai-actor": "human" }
+
+    const opened = await api(`${base}/open`, { method: "POST", body: JSON.stringify({ url: pageUrl }) })
+    expect(opened.status).toBe(200)
+    const initial = await api(`${base}/state`)
+    expect(initial.data.control).toBe("agent")
+
+    // 悬停移动不算接管。
+    const hover = await api(`${base}/mouse`, {
+      method: "POST",
+      headers: human,
+      body: JSON.stringify({ action: "move", x: 10, y: 10 }),
+    })
+    expect(hover.status).toBe(200)
+    expect((await api(`${base}/state`)).data.control).toBe("agent")
+
+    // 真人按下鼠标后自动切到人工接管。
+    const down = await api(`${base}/mouse`, {
+      method: "POST",
+      headers: human,
+      body: JSON.stringify({ action: "down", x: 10, y: 10, button: "left" }),
+    })
+    expect(down.status).toBe(200)
+    expect((await api(`${base}/state`)).data.control).toBe("human")
+
+    // AI 自动化写入被 409 human_control 拦住，只读 snapshot/status 仍可用。
+    const blocked = await api(`${base}/open`, { method: "POST", body: JSON.stringify({ url: secondUrl }) })
+    expect(blocked.status).toBe(409)
+    expect(blocked.data).toMatchObject({ ok: false, error: "human_control" })
+    expect((await api(`${base}/snapshot`)).status).toBe(200)
+
+    // 人工导航在接管时允许。
+    const humanNav = await api(`${base}/navigate`, {
+      method: "POST",
+      headers: human,
+      body: JSON.stringify({ url: secondUrl }),
+    })
+    expect(humanNav.status).toBe(200)
+    expect(humanNav.data).toMatchObject({ ok: true, title: "Second Page" })
+
+    // 交还 AI 后自动化恢复。
+    const released = await api(`${base}/control`, {
+      method: "POST",
+      headers: human,
+      body: JSON.stringify({ mode: "agent" }),
+    })
+    expect(released.status).toBe(200)
+    expect(released.data.control).toBe("agent")
+    const resumed = await api(`${base}/open`, { method: "POST", body: JSON.stringify({ url: pageUrl }) })
+    expect(resumed.status).toBe(200)
+    await api(`${base}/close`, { method: "POST", body: "{}" })
+  }, 90_000)
+
   test("validates URLs and rejects stale refs", async () => {
     const invalid = await api("/api/browser/open", { method: "POST", body: JSON.stringify({ url: "javascript:alert(1)" }) })
     expect(invalid.status).toBe(400)

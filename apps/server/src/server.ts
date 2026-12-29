@@ -14,7 +14,7 @@ import {
   notImplemented,
 } from "./api/errors.ts"
 import { buildSdkInput } from "./api/input.ts"
-import { browseDirectory, copyPath, makeDirectory, movePath, openPath, removePath, statPath } from "./api/fs.ts"
+import { browseDirectory, copyPath, createFsWatchHub, makeDirectory, movePath, openPath, removePath, statPath } from "./api/fs.ts"
 import { sendSse } from "./api/sse.ts"
 import { registerPtyWebSocket } from "./api/terminal.ts"
 import { registerComputerRoutes } from "./api/computer.ts"
@@ -68,6 +68,7 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
   // in-flight SSE stream (which hijacks its socket) is torn down before
   // app.close() waits for connections — otherwise close() hangs on keep-alive.
   const shutdownController = new AbortController()
+  const fsWatchHub = createFsWatchHub(logger)
   const app = Fastify({
     logger: false,
     bodyLimit: config.maxBodyBytes,
@@ -167,6 +168,7 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
   app.post("/api/fs/move", async (request, reply) => await movePath(request, reply, await fsRoots()))
   app.post("/api/fs/copy", async (request, reply) => await copyPath(request, reply, await fsRoots()))
   app.post("/api/fs/open", async (request, reply) => await openPath(request, reply, await fsRoots(), logger))
+  app.get("/api/fs/changes", async (request, reply) => await fsWatchHub.poll(request, reply, await fsRoots()))
   registerComputerRoutes(app, { config, logger })
   registerBrowserRoutes(app, { config, logger })
   registerUpdateRoutes(app, { config, logger })
@@ -249,6 +251,7 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
     const SPA_ROUTES = [
       /^\/$/,
       /^\/session(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
+      /^\/agent-browser(?:\/[^/]+)?\/?$/,
       /^\/task(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
       /^\/video(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
       /^\/coding(?:\/(?:ses_[^/]+))?(?:\/work)?\/?$/,
@@ -291,6 +294,7 @@ export const createServer = async (options: ServerOptions): Promise<EmbeddedServ
       // 1) Tear down every SSE stream first so their sockets close and
       //    app.close() does not wait on hijacked keep-alive connections.
       shutdownController.abort()
+      fsWatchHub.close()
       closePtyWebSocket()
       // 2) Close Fastify with a timeout guard: never let a lingering socket
       //    block process shutdown indefinitely.

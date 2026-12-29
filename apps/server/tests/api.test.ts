@@ -59,7 +59,7 @@ describe("embedded OpenCode V2 service", () => {
   }, 30_000)
 
   test("contract covers all official V2 operations", () => {
-    expect(contract.operationCount).toBe(215)
+    expect(contract.operationCount).toBe(214)
     expect(operations).toHaveLength(contract.operationCount)
     const missing = operations
       .filter((operation) => operation.sdk !== null)
@@ -227,6 +227,36 @@ describe("embedded OpenCode V2 service", () => {
     expect((await fetch(`${address}/api/fs/stat?path=scratch`)).status).toBe(404)
   })
 
+  test("polls a workspace directory for debounced change paths", async () => {
+    const endpoint = (since?: number): string =>
+      `${address}/api/fs/changes?directory=${encodeURIComponent(workspace)}${since === undefined ? "" : `&since=${since}`}`
+    const first = (await (await fetch(endpoint())).json()) as { cursor: number; paths: string[] }
+    expect(first.paths).toEqual([])
+    // 给递归监听一点建立时间，再制造变更。
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    const created = join(workspace, "watch-created")
+    await mkdir(created, { recursive: true })
+    await writeFile(join(created, "fresh.txt"), "watch me")
+
+    const deadline = Date.now() + 6000
+    let cursor = first.cursor
+    let paths: readonly string[] = []
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      const next = (await (await fetch(endpoint(cursor))).json()) as {
+        cursor: number
+        paths: readonly string[]
+      }
+      cursor = next.cursor
+      if (next.paths.includes("watch-created/fresh.txt")) {
+        paths = next.paths
+        break
+      }
+    }
+    expect(paths).toContain("watch-created/fresh.txt")
+    await rm(created, { recursive: true, force: true })
+  }, 20_000)
+
   test("maps declared SDK errors to the official HTTP status", async () => {
     try {
       await client.session.get({ sessionID: "ses_missing" })
@@ -281,7 +311,7 @@ describe("embedded OpenCode V2 service", () => {
     const spec = await fetch(`${address}/openapi.json`)
     expect(spec.status).toBe(200)
     const document = (await spec.json()) as { paths: Record<string, unknown> }
-    expect(Object.keys(document.paths)).toHaveLength(173)
+    expect(Object.keys(document.paths)).toHaveLength(174)
 
     const health = await fetch(`${address}/health`)
     expect(health.status).toBe(200)
@@ -310,7 +340,7 @@ describe("embedded OpenCode V2 service", () => {
       // 测试 fixture 无 opencode.json，给空串由 web 降级
       ai: { agent: "", model: "" },
     })
-    expect(contract.operationCount).toBe(215)
+    expect(contract.operationCount).toBe(214)
   })
 
   test("returns an explicit transport limitation for raw WebSocket routes", async () => {

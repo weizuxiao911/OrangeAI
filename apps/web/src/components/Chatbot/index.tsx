@@ -36,6 +36,7 @@ import { PanelHost } from "../PanelHost"
 import { ProjectCreateModal } from "../ProjectCreateModal"
 import { ProjectManager } from "../ProjectManager"
 import { applyStreamEvent } from "../../services/stream"
+import { isAgentBrowserWindowAlive } from "../../services/agentBrowserWindow"
 import { notifyFilesChanged } from "../../services/fileEvents"
 import { loadRuntimeInfo } from "../../services/runtimeInfo"
 import { checkForUpdate, fetchCurrentVersion, UPDATE_RECHECK_INTERVAL, type UpdateInfo } from "../../services/update"
@@ -497,6 +498,54 @@ const compareMessages = (left: SessionMessageInfo, right: SessionMessageInfo): n
   return left.id.localeCompare(right.id)
 }
 
+const contextMessageRole = (message: SessionMessageInfo): string => {
+  switch (message.type) {
+    case "user":
+      return "用户"
+    case "assistant":
+      return "助手"
+    case "system":
+      return "系统"
+    case "synthetic":
+      return "提示"
+    case "compaction":
+      return "压缩"
+    case "idle":
+      return "空闲"
+    default:
+      return "事件"
+  }
+}
+
+/** 上下文明细里的一行摘要：只展示能帮助用户判断上下文占用来源的文本 / 工具计数。 */
+const contextMessagePreview = (message: SessionMessageInfo): string => {
+  if (message.type === "user" || message.type === "system" || message.type === "synthetic") {
+    const text = message.text.replace(/\s+/g, " ").trim()
+    return text.length > 0 ? text.slice(0, 160) : "（空）"
+  }
+  if (message.type === "assistant") {
+    const texts: string[] = []
+    let tools = 0
+    for (const part of message.content) {
+      if ((part.type === "text" || part.type === "reasoning") && "text" in part) {
+        if (typeof part.text === "string" && part.text.trim().length > 0) texts.push(part.text)
+      } else if (part.type === "tool") {
+        tools += 1
+      }
+    }
+    const body = texts.join(" ").replace(/\s+/g, " ").trim().slice(0, 140)
+    if (tools > 0) return `${body}${body.length > 0 ? " · " : ""}工具调用 ×${tools}`
+    return body.length > 0 ? body : "（空回复）"
+  }
+  if (message.type === "compaction") {
+    if ("summary" in message && typeof message.summary === "string") {
+      return message.summary.replace(/\s+/g, " ").trim().slice(0, 160)
+    }
+    return `上下文压缩（${message.status}）`
+  }
+  return message.type
+}
+
 /** exactOptionalPropertyTypes：revert 为 undefined 时要删字段，不能显式写 undefined。 */
 const withRevert = (info: SessionInfo, revert: SessionInfo["revert"]): SessionInfo => {
   if (revert !== undefined) return { ...info, revert }
@@ -773,12 +822,10 @@ export const Chatbot = (props: ChatbotProps) => {
   createEffect(() => {
     props.onSessionsChange?.(sessions())
   })
-  // 浏览器标签页标题：项目名 · 会话标题（缺一段时只显示另一段），不拼接产品后缀。
+  // 浏览器标签页标题：只显示当前会话标题；没有可展示的会话标题时用产品名占位。
   createEffect(() => {
-    const project = selectedProject()?.label?.trim() ?? ""
     const sessionTitle = displayableTitle(session()?.title) ?? ""
-    const parts = [project, sessionTitle].filter((part) => part.length > 0)
-    document.title = parts.length > 0 ? parts.join(" · ") : "橙子AI"
+    document.title = sessionTitle.length > 0 ? sessionTitle : "橙子AI"
   })
   // 输入框状态按会话隔离：草稿在 drafts，附件在 attachmentDrafts。
   const [attachmentDrafts, setAttachmentDrafts] = createSignal<
@@ -1109,12 +1156,14 @@ export const Chatbot = (props: ChatbotProps) => {
     restoreWorkbenchFor(currentWorkbenchKey())
   }
 
-  // AI 浏览器自动化：轮询当前会话的 AI 浏览器；AI 使用 web.* 时，自动在本会话窗口打开「AI 操作画面」。
+  // AI 浏览器自动化：轮询当前会话的 AI 浏览器；AI 使用 web.* 时给出不打断当前界面的提示，
+  // 不自动抢占工作区/焦点；若该会话已有独立操作窗口，则保持静默由窗口实时显示。
   createEffect(() => {
     const sessionID = session()?.id
     if (!sessionID) return
     let stopped = false
     let lastHandled = Date.now()
+    let lastNoticeAt = 0
     const endpoint = `/api/browser/s/${encodeURIComponent(sessionID)}/state`
     const poll = async (): Promise<void> => {
       if (stopped || document.visibilityState !== "visible") return
@@ -1125,18 +1174,21 @@ export const Chatbot = (props: ChatbotProps) => {
           readonly ready?: boolean
           readonly url?: string
           readonly cursor?: { readonly at?: number }
-          readonly actions?: ReadonlyArray<{ readonly at?: number }>
+          readonly actions?: ReadonlyArray<{ readonly at?: number; readonly action?: string }>
         }
         if (data.ready !== true || typeof data.url !== "string" || !/^https?:/i.test(data.url)) return
         let activity = typeof data.cursor?.at === "number" ? data.cursor.at : 0
         for (const action of data.actions ?? []) {
+          if (action.action === "control") continue
           if (typeof action.at === "number" && action.at > activity) activity = action.at
         }
         if (activity <= lastHandled) return
         lastHandled = activity
-        showWorkbench()
-        writeWorkbenchState({ open: true, browser: null })
-        setAgentOpenRequest((value) => value + 1)
+        if (isAgentBrowserWindowAlive(sessionID)) return
+        const now = Date.now()
+        if (now - lastNoticeAt < 8000) return
+        lastNoticeAt = now
+        toast("AI 正在独立浏览器中操作网页 · 打开工作区「AI 操作画面」查看，可直接接管或弹出独立窗口")
       } catch {
         // 页面/服务暂时不可达时继续轮询
       }
@@ -4291,6 +4343,22 @@ export const Chatbot = (props: ChatbotProps) => {
       },
     },
     {
+      name: "context",
+      description: "上下文明细",
+      detail: "查看当前生效的上下文消息",
+      builtin: true,
+      run: () => {
+        const current = session()
+        if (!current) {
+          toast("请先创建会话")
+          return
+        }
+        setContextOpen(true)
+        setContextMessagesOpen(true)
+        loadContextMessages()
+      },
+    },
+    {
       name: "fork",
       description: "Fork 会话",
       detail: "复制当前会话的全部历史",
@@ -4517,6 +4585,20 @@ export const Chatbot = (props: ChatbotProps) => {
       detail: "查看当前会话的消息、用量与成本",
       builtin: true,
       run: () => openInfo("stats"),
+    },
+    {
+      name: "assets",
+      description: "会话产物",
+      detail: "查看当前会话的图片 / 视频 / 音频 / 文档",
+      builtin: true,
+      run: () => openInfo("assets"),
+    },
+    {
+      name: "jobs",
+      description: "后台任务",
+      detail: "查看并取消当前会话的后台任务",
+      builtin: true,
+      run: () => openInfo("status"),
     },
     {
       name: "usage",
@@ -4864,6 +4946,31 @@ export const Chatbot = (props: ChatbotProps) => {
   const [contextUsage, setContextUsage] = createSignal<ContextUsageInfo | null>(null)
   const [contextLoading, setContextLoading] = createSignal(false)
   const [contextError, setContextError] = createSignal("")
+  const [contextMessagesOpen, setContextMessagesOpen] = createSignal(false)
+  const [contextMessages, setContextMessages] = createSignal<readonly SessionMessageInfo[] | null>(null)
+  const [contextMessagesLoading, setContextMessagesLoading] = createSignal(false)
+  const [contextMessagesError, setContextMessagesError] = createSignal("")
+  const loadContextMessages = (): void => {
+    const current = session()
+    if (!current) return
+    setContextMessagesLoading(true)
+    setContextMessagesError("")
+    api
+      .contextMessages(current.id)
+      .then((list) => setContextMessages(list))
+      .catch((cause: unknown) =>
+        setContextMessagesError(cause instanceof Error ? cause.message : "加载上下文明细失败"),
+      )
+      .finally(() => setContextMessagesLoading(false))
+  }
+  const toggleContextMessages = (): void => {
+    if (contextMessagesOpen()) {
+      setContextMessagesOpen(false)
+      return
+    }
+    setContextMessagesOpen(true)
+    if (contextMessages() === null) loadContextMessages()
+  }
   const loadContextUsage = (): void => {
     const current = session()
     if (!current) return
@@ -4889,6 +4996,9 @@ export const Chatbot = (props: ChatbotProps) => {
   createEffect(() => {
     const current = session()?.id
     setContextUsage(null)
+    setContextMessages(null)
+    setContextMessagesOpen(false)
+    setContextMessagesError("")
     if (current) refreshContextUsage()
   })
   let usageAnchor: HTMLDivElement | undefined
@@ -5519,6 +5629,56 @@ export const Chatbot = (props: ChatbotProps) => {
                             )}
                           </For>
                         </ul>
+                        <Show when={contextRatio() >= 0.5}>
+                          <p class="topbar__usage-hint">
+                            当前上下文已占 {contextPercent()}。每一步都会重新读取这段历史，响应会更慢；建议压缩上下文或 Fork 新会话继续。
+                          </p>
+                        </Show>
+                        <div class="topbar__usage-detail-head">
+                          <span class="topbar__usage-group">上下文明细</span>
+                          <button
+                            type="button"
+                            class="topbar__usage-action"
+                            aria-expanded={contextMessagesOpen()}
+                            onClick={toggleContextMessages}
+                          >
+                            {contextMessagesOpen() ? "收起" : "查看消息"}
+                          </button>
+                        </div>
+                        <Show when={contextMessagesOpen()}>
+                          <div class="topbar__usage-context" aria-label="当前生效的上下文消息">
+                            <Show when={contextMessagesLoading()}>
+                              <p class="topbar__usage-context-empty">正在读取上下文…</p>
+                            </Show>
+                            <Show when={!contextMessagesLoading() && contextMessagesError().length > 0}>
+                              <p class="topbar__usage-context-empty">{contextMessagesError()}</p>
+                            </Show>
+                            <Show when={!contextMessagesLoading() && contextMessagesError().length === 0}>
+                              <Show
+                                when={(contextMessages()?.length ?? 0) > 0}
+                                fallback={<p class="topbar__usage-context-empty">当前上下文暂无消息</p>}
+                              >
+                                <p class="topbar__usage-context-count">
+                                  最后一次压缩后的生效消息共 {contextMessages()!.length} 条
+                                </p>
+                                <ol class="topbar__usage-context-list">
+                                  <For each={contextMessages()}>
+                                    {(message) => (
+                                      <li class="topbar__usage-context-item" data-role={message.type}>
+                                        <span class="topbar__usage-context-role">
+                                          {contextMessageRole(message)}
+                                        </span>
+                                        <span class="topbar__usage-context-text">
+                                          {contextMessagePreview(message)}
+                                        </span>
+                                      </li>
+                                    )}
+                                  </For>
+                                </ol>
+                              </Show>
+                            </Show>
+                          </div>
+                        </Show>
                         <footer class="topbar__usage-foot">
                           <button
                             type="button"
@@ -6392,6 +6552,7 @@ export const Chatbot = (props: ChatbotProps) => {
           }}
           onClose={() => setInfoOpen(false)}
           onToast={toast}
+          onOpenFile={(path) => uiActions.openFile(path)}
         />
       </Show>
 

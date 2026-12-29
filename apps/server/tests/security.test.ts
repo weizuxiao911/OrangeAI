@@ -119,6 +119,7 @@ describe("HTTP edge security boundaries", () => {
       ["GET", `/api/fs/stat?path=${encodeURIComponent(join(outside, "secret.txt"))}`],
       ["GET", `/api/fs/browse?path=${encodeURIComponent(join(workspace, "escape-link.txt"))}`],
       ["GET", `/api/fs/browse?path=${encodeURIComponent("../outside")}`],
+      ["GET", `/api/fs/changes?directory=${encodeURIComponent(outside)}`],
       ["DELETE", `/api/fs/remove?path=${encodeURIComponent(join(outside, "secret.txt"))}&recursive=true`],
     ]
     for (const [method, path] of cases) {

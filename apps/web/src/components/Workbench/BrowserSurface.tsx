@@ -184,11 +184,16 @@ export const BrowserSurface = (props: BrowserSurfaceProps) => {
     return { transform: `translate(${left.toFixed(2)}px, ${top.toFixed(2)}px)` }
   }
 
+  /** 人工输入带 actor 标记：服务端据此自动切换「人工接管」，并阻止 AI 同时写入。 */
   const post = async (path: string, body: unknown): Promise<void> => {
     try {
       await fetch(`${props.base}${path}`, {
         method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json" },
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+          "x-orangeai-actor": "human",
+        },
         body: JSON.stringify(body),
       })
     } catch {

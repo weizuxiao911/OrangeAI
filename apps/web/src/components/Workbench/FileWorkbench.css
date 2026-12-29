@@ -1633,15 +1633,6 @@ html[data-theme="dark"] .hljs-selector-pseudo {
   font-size: 0.7188rem;
   font-weight: 600;
 }
-.file-workbench__new-scope {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--fg-faint);
-  font-size: 0.6875rem;
-  line-height: 1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .file-workbench__new-btn:hover {
   background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
   color: var(--accent-active);

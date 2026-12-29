@@ -1,9 +1,9 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { SessionInfo } from "@opencode/client"
-import { api, type SessionStatsInfo } from "../../services/api"
+import { api, type BackgroundJobInfo, type SessionAssetCounts, type SessionAssetInfo, type SessionStatsInfo } from "../../services/api"
 import "./InfoModal.css"
 
-export type InfoMode = "usage" | "status" | "stats"
+export type InfoMode = "usage" | "status" | "stats" | "assets"
 
 export interface InfoContext {
   readonly sessionID: string
@@ -36,6 +36,8 @@ interface InfoModalProps {
   readonly projectID?: string | undefined
   readonly onClose: () => void
   readonly onToast: (message: string) => void
+  /** 打开会话产物对应的本地文件（在资源管理工作区预览）。 */
+  readonly onOpenFile?: ((path: string) => void) | undefined
 }
 
 interface UsageTotals {
@@ -116,11 +118,166 @@ const share = (part: number, total: number): number => {
   return Math.max((part / total) * 100, part > 0 ? 2 : 0)
 }
 
+const jobKindLabel = (kind: string): string => {
+  switch (kind) {
+    case "shell":
+      return "命令"
+    case "subagent":
+      return "子代理"
+    case "image":
+      return "生图"
+    case "video":
+      return "视频"
+    case "codemode":
+      return "CodeMode"
+    default:
+      return kind
+  }
+}
+
+const jobStatusLabel = (status: string): string => {
+  switch (status) {
+    case "running":
+      return "运行中"
+    case "completed":
+      return "已完成"
+    case "error":
+      return "失败"
+    case "cancelled":
+      return "已取消"
+    default:
+      return status
+  }
+}
+
+const jobTitle = (job: BackgroundJobInfo): string =>
+  job.title ?? job.description ?? job.command ?? job.path ?? job.agent ?? job.id
+
+const jobProgressLabel = (job: BackgroundJobInfo): string => {
+  const progress = job.progress
+  if (!progress) return ""
+  if (typeof progress.progress === "number") {
+    const total = typeof progress.total === "number" && progress.total > 0 ? progress.total : undefined
+    const pct = total !== undefined ? Math.round((progress.progress / total) * 100) : Math.round(progress.progress * 100)
+    return `${progress.message ?? progress.phase ?? "进度"} ${Math.min(100, Math.max(0, pct))}%`
+  }
+  return progress.message ?? progress.phase ?? ""
+}
+
+const assetTypeLabel = (type: string): string => {
+  switch (type) {
+    case "image":
+      return "图片"
+    case "video":
+      return "视频"
+    case "audio":
+      return "音频"
+    case "document":
+      return "文档"
+    default:
+      return type
+  }
+}
+
+const formatBytes = (bytes: number): string => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B"
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${bytes} B`
+}
+
+const assetCountFor = (counts: SessionAssetCounts | null, type: string): number => {
+  if (counts === null) return 0
+  switch (type) {
+    case "image":
+      return counts.image
+    case "video":
+      return counts.video
+    case "audio":
+      return counts.audio
+    case "document":
+      return counts.document
+    default:
+      return 0
+  }
+}
+
+const assetDisplayName = (asset: SessionAssetInfo): string => {
+  const name = asset.name?.trim()
+  if (name) return name
+  const path = asset.path?.trim()
+  if (path) return path.split(/[\\/]/).filter(Boolean).pop() ?? path
+  return asset.text?.trim().slice(0, 60) || asset.mime || asset.id
+}
+
 export const InfoModal = (props: InfoModalProps) => {
   const [stats, setStats] = createSignal<SessionStatsInfo | null>(null)
   const [sessions, setSessions] = createSignal<readonly SessionInfo[]>([])
   const [loading, setLoading] = createSignal(false)
   const [scope, setScope] = createSignal<UsageScope>(props.projectID ? "project" : "global")
+  const [jobs, setJobs] = createSignal<readonly BackgroundJobInfo[]>([])
+  const [jobsLoading, setJobsLoading] = createSignal(false)
+  const [jobBusy, setJobBusy] = createSignal<string | null>(null)
+  const [assets, setAssets] = createSignal<readonly SessionAssetInfo[]>([])
+  const [assetCounts, setAssetCounts] = createSignal<SessionAssetCounts | null>(null)
+  const [assetsLoading, setAssetsLoading] = createSignal(false)
+  const [assetsError, setAssetsError] = createSignal("")
+  const [assetFilter, setAssetFilter] = createSignal<"all" | "image" | "video" | "audio" | "document">("all")
+
+  const hasSession = (): boolean => props.context.sessionID !== "—"
+
+  const loadJobs = async (): Promise<void> => {
+    if (!hasSession()) return
+    setJobsLoading(true)
+    try {
+      setJobs(await api.jobs({ sessionID: props.context.sessionID, descendants: true }))
+    } catch (error) {
+      props.onToast(error instanceof Error ? error.message : "加载后台任务失败")
+    } finally {
+      setJobsLoading(false)
+    }
+  }
+
+  const cancelJob = async (job: BackgroundJobInfo): Promise<void> => {
+    if (jobBusy() !== null) return
+    setJobBusy(job.id)
+    try {
+      await api.cancelJob(job.id)
+      props.onToast("已取消后台任务")
+      await loadJobs()
+    } catch (error) {
+      props.onToast(error instanceof Error ? error.message : "取消后台任务失败")
+    } finally {
+      setJobBusy(null)
+    }
+  }
+
+  const loadAssets = async (filter = assetFilter()): Promise<void> => {
+    if (!hasSession()) return
+    setAssetsLoading(true)
+    setAssetsError("")
+    try {
+      const result = await api.sessionAssets(props.context.sessionID, {
+        ...(filter === "all" ? {} : { type: filter }),
+        limit: 100,
+        counts: true,
+      })
+      setAssets(Array.isArray(result.data) ? result.data : [])
+      setAssetCounts(result.counts ?? null)
+    } catch (error) {
+      setAssets([])
+      setAssetCounts(null)
+      setAssetsError(error instanceof Error ? error.message : "加载会话产物失败")
+    } finally {
+      setAssetsLoading(false)
+    }
+  }
+
+  const switchAssetFilter = (next: "all" | "image" | "video" | "audio" | "document"): void => {
+    if (assetFilter() === next) return
+    setAssetFilter(next)
+    void loadAssets(next)
+  }
 
   /** 本弹窗的一次加载：按范围取官方统计，两个 tab 都要会话明细。 */
   const loadUsage = async () => {
@@ -163,6 +320,8 @@ export const InfoModal = (props: InfoModalProps) => {
 
   onMount(() => {
     if (props.mode === "usage" || props.mode === "stats") void loadStats()
+    if (props.mode === "status") void loadJobs()
+    if (props.mode === "assets") void loadAssets("all")
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") props.onClose()
     }
@@ -171,7 +330,13 @@ export const InfoModal = (props: InfoModalProps) => {
   })
 
   const title = () =>
-    props.mode === "usage" ? "用量概览" : props.mode === "status" ? "当前状态" : "本会话统计"
+    props.mode === "usage"
+      ? "用量概览"
+      : props.mode === "status"
+        ? "当前状态"
+        : props.mode === "assets"
+          ? "会话产物"
+          : "本会话统计"
 
   /** 当前 tab 覆盖的会话：项目按 projectID 汇总，全局不筛。 */
   const scoped = createMemo<readonly SessionInfo[]>(() => {
@@ -274,9 +439,24 @@ export const InfoModal = (props: InfoModalProps) => {
         <header class="model-modal__head">
           <strong>{title()}</strong>
           <span class="grow" />
-          <Show when={props.mode === "usage" || props.mode === "stats"}>
-            <button class="info-refresh info-refresh--head" onClick={() => void loadStats()} disabled={loading()}>
-              {loading() ? "刷新中…" : props.mode === "usage" ? "刷新用量" : "刷新统计"}
+          <Show when={props.mode === "usage" || props.mode === "stats" || props.mode === "assets"}>
+            <button
+              class="info-refresh info-refresh--head"
+              onClick={() => {
+                if (props.mode === "assets") void loadAssets()
+                else void loadStats()
+              }}
+              disabled={loading() || (props.mode === "assets" && assetsLoading())}
+            >
+              {props.mode === "assets"
+                ? assetsLoading()
+                  ? "刷新中…"
+                  : "刷新产物"
+                : loading()
+                  ? "刷新中…"
+                  : props.mode === "usage"
+                    ? "刷新用量"
+                    : "刷新统计"}
             </button>
           </Show>
           <button class="icon-button" aria-label="关闭" onClick={props.onClose}>
@@ -320,7 +500,154 @@ export const InfoModal = (props: InfoModalProps) => {
                   </Show>
                 </b>
               </div>
+              <Show when={hasSession()}>
+                <div class="info-section">
+                  <div class="info-section__head">
+                    <span class="info-section__title">后台任务</span>
+                    <span class="info-section__count">
+                      {jobs().filter((job) => job.status === "running").length} 运行中 / {jobs().length}
+                    </span>
+                    <button
+                      type="button"
+                      class="info-copy"
+                      title="刷新后台任务"
+                      aria-label="刷新后台任务"
+                      disabled={jobsLoading()}
+                      onClick={() => void loadJobs()}
+                    >
+                      ⟳
+                    </button>
+                  </div>
+                  <Show when={jobsLoading()}>
+                    <div class="info-placeholder">正在读取后台任务…</div>
+                  </Show>
+                  <Show when={!jobsLoading() && jobs().length === 0}>
+                    <div class="info-placeholder">当前会话没有后台任务</div>
+                  </Show>
+                  <Show when={!jobsLoading() && jobs().length > 0}>
+                    <div class="info-jobs">
+                      <For each={jobs()}>
+                        {(job) => (
+                          <div class="info-job" data-status={job.status}>
+                            <span class="info-job__kind">{jobKindLabel(job.kind)}</span>
+                            <div class="info-job__stack">
+                              <span class="info-job__title" title={jobTitle(job)}>
+                                {jobTitle(job)}
+                              </span>
+                              <span class="info-job__meta">
+                                {jobStatusLabel(job.status)}
+                                {jobProgressLabel(job) ? ` · ${jobProgressLabel(job)}` : ""}
+                              </span>
+                            </div>
+                            <Show when={job.status === "running"}>
+                              <button
+                                type="button"
+                                class="info-job__cancel"
+                                disabled={jobBusy() !== null}
+                                onClick={() => void cancelJob(job)}
+                              >
+                                {jobBusy() === job.id ? "取消中…" : "取消"}
+                              </button>
+                            </Show>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
             </div>
+          </Show>
+
+          <Show when={props.mode === "assets"}>
+            <Show when={!hasSession()}>
+              <div class="info-placeholder">请先打开一个会话</div>
+            </Show>
+            <Show when={hasSession()}>
+              <div class="info-usage-head">
+                <div class="info-tabs" role="tablist" aria-label="会话产物类型">
+                  <For
+                    each={[
+                      { id: "all", label: "全部" },
+                      { id: "image", label: "图片" },
+                      { id: "video", label: "视频" },
+                      { id: "audio", label: "音频" },
+                      { id: "document", label: "文档" },
+                    ] as const}
+                  >
+                    {(tab) => (
+                      <button
+                        type="button"
+                        role="tab"
+                        classList={{ "is-active": assetFilter() === tab.id }}
+                        aria-selected={assetFilter() === tab.id}
+                        onClick={() => switchAssetFilter(tab.id)}
+                      >
+                        {tab.label}
+                        <Show when={tab.id !== "all" && assetCounts() !== null}>
+                          <span class="info-tab-count">{assetCountFor(assetCounts(), tab.id)}</span>
+                        </Show>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+              <Show when={assetsLoading()}>
+                <div class="info-placeholder">正在读取会话产物…</div>
+              </Show>
+              <Show when={!assetsLoading() && assetsError().length > 0}>
+                <div class="info-placeholder">{assetsError()}</div>
+              </Show>
+              <Show when={!assetsLoading() && assetsError().length === 0}>
+                <Show
+                  when={assets().length > 0}
+                  fallback={
+                    <div class="info-placeholder">
+                      {assetFilter() === "all"
+                        ? "当前会话还没有图片、视频、音频或文档产物"
+                        : `当前会话没有${assetTypeLabel(assetFilter())}产物`}
+                    </div>
+                  }
+                >
+                  <div class="info-assets">
+                    <For each={assets()}>
+                      {(asset) => (
+                        <div class="info-asset">
+                          <span class="info-asset__type" data-type={asset.type}>
+                            {assetTypeLabel(asset.type)}
+                          </span>
+                          <div class="info-asset__stack">
+                            <span class="info-asset__name" title={asset.path ?? asset.name ?? asset.id}>
+                              {assetDisplayName(asset)}
+                            </span>
+                            <span class="info-asset__meta" title={asset.path ?? asset.mime}>
+                              {asset.mime}
+                              {typeof asset.bytes === "number" && asset.bytes > 0
+                                ? ` · ${formatBytes(asset.bytes)}`
+                                : ""}
+                              {asset.path ? ` · ${asset.path}` : ""}
+                            </span>
+                          </div>
+                          <Show when={asset.path && props.onOpenFile}>
+                            <button
+                              type="button"
+                              class="info-asset__open"
+                              onClick={() => {
+                                if (!asset.path) return
+                                props.onClose()
+                                props.onOpenFile?.(asset.path)
+                              }}
+                            >
+                              打开
+                            </button>
+                          </Show>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </Show>
+            </Show>
           </Show>
 
           <Show when={props.mode === "stats"}>

@@ -1355,7 +1355,13 @@ export const operations: readonly OperationContract[] = [
     "pathParams": [
       "id"
     ],
-    "query": [],
+    "query": [
+      {
+        "name": "quiet",
+        "required": false,
+        "kind": "string"
+      }
+    ],
     "headers": [],
     "body": {
       "kind": "none",
@@ -1368,6 +1374,26 @@ export const operations: readonly OperationContract[] = [
       "experimental"
     ],
     "summary": "Cancel background job"
+  },
+  {
+    "id": "experimental.location.scratch",
+    "method": "POST",
+    "path": "/api/experimental/location/scratch",
+    "sdk": "experimental.location.scratch",
+    "pathParams": [],
+    "query": [],
+    "headers": [],
+    "body": {
+      "kind": "none",
+      "required": false
+    },
+    "success": 200,
+    "response": "json",
+    "wrapData": false,
+    "tags": [
+      "experimental"
+    ],
+    "summary": "Create a scratch location"
   },
   {
     "id": "experimental.machine.list",
@@ -2179,21 +2205,54 @@ export const operations: readonly OperationContract[] = [
     "summary": "Pause all notifications"
   },
   {
-    "id": "experimental.secret.list",
+    "id": "experimental.session.asset",
     "method": "GET",
-    "path": "/api/experimental/secret",
-    "sdk": "experimental.secret.list",
-    "pathParams": [],
+    "path": "/api/experimental/session/{sessionID}/asset",
+    "sdk": "experimental.session.asset",
+    "pathParams": [
+      "sessionID"
+    ],
     "query": [
       {
-        "name": "projectID",
+        "name": "type",
+        "required": false,
+        "kind": "array",
+        "itemKind": "string"
+      },
+      {
+        "name": "order",
+        "required": false,
+        "kind": "unknown"
+      },
+      {
+        "name": "counts",
         "required": false,
         "kind": "string"
       },
       {
-        "name": "scope",
+        "name": "source",
         "required": false,
         "kind": "string"
+      },
+      {
+        "name": "messageID",
+        "required": false,
+        "kind": "unknown"
+      },
+      {
+        "name": "distinct",
+        "required": false,
+        "kind": "string"
+      },
+      {
+        "name": "limit",
+        "required": false,
+        "kind": "string"
+      },
+      {
+        "name": "cursor",
+        "required": false,
+        "kind": "unknown"
       }
     ],
     "headers": [],
@@ -2203,67 +2262,11 @@ export const operations: readonly OperationContract[] = [
     },
     "success": 200,
     "response": "json",
-    "wrapData": true,
-    "tags": [
-      "experimental"
-    ],
-    "summary": "List environment secrets"
-  },
-  {
-    "id": "experimental.secret.set",
-    "method": "PUT",
-    "path": "/api/experimental/secret",
-    "sdk": "experimental.secret.set",
-    "pathParams": [],
-    "query": [],
-    "headers": [],
-    "body": {
-      "kind": "json",
-      "required": true
-    },
-    "success": 200,
-    "response": "json",
-    "wrapData": true,
-    "tags": [
-      "experimental"
-    ],
-    "summary": "Set environment secret"
-  },
-  {
-    "id": "experimental.secret.remove",
-    "method": "DELETE",
-    "path": "/api/experimental/secret",
-    "sdk": "experimental.secret.remove",
-    "pathParams": [],
-    "query": [
-      {
-        "name": "name",
-        "required": true,
-        "kind": "string"
-      },
-      {
-        "name": "scope",
-        "required": true,
-        "kind": "string"
-      },
-      {
-        "name": "projectID",
-        "required": false,
-        "kind": "string"
-      }
-    ],
-    "headers": [],
-    "body": {
-      "kind": "none",
-      "required": false
-    },
-    "success": 204,
-    "response": "empty",
     "wrapData": false,
     "tags": [
-      "experimental"
+      "session"
     ],
-    "summary": "Remove environment secret"
+    "summary": "List session assets"
   },
   {
     "id": "experimental.session.contextRaw",
@@ -3525,7 +3528,7 @@ export const operations: readonly OperationContract[] = [
       {
         "name": "projectID",
         "required": false,
-        "kind": "string"
+        "kind": "unknown"
       }
     ],
     "headers": [],
@@ -3656,6 +3659,16 @@ export const operations: readonly OperationContract[] = [
         "name": "id",
         "required": true,
         "kind": "string"
+      },
+      {
+        "name": "include",
+        "required": false,
+        "kind": "string"
+      },
+      {
+        "name": "revision",
+        "required": false,
+        "kind": "string"
       }
     ],
     "headers": [],
@@ -3669,7 +3682,7 @@ export const operations: readonly OperationContract[] = [
     "tags": [
       "plugin"
     ],
-    "summary": "Read plugin GUI bundle"
+    "summary": "Read plugin GUI manifest"
   },
   {
     "id": "plugin.update",
@@ -4108,7 +4121,7 @@ export const operations: readonly OperationContract[] = [
       {
         "name": "directory",
         "required": false,
-        "kind": "string"
+        "kind": "unknown"
       },
       {
         "name": "project",
@@ -4118,12 +4131,12 @@ export const operations: readonly OperationContract[] = [
       {
         "name": "subpath",
         "required": false,
-        "kind": "string"
+        "kind": "unknown"
       },
       {
         "name": "cursor",
         "required": false,
-        "kind": "string"
+        "kind": "unknown"
       }
     ],
     "headers": [],
@@ -5618,9 +5631,9 @@ export const errorStatus: Readonly<Record<string, number>> = {
 
 export const contract = {
   openapi: "3.1.0",
-  operationCount: 215,
-  supportedCount: 208,
+  operationCount: 214,
+  supportedCount: 207,
   unsupportedCount: 7,
-  sdkVersion: "2.5.1",
+  sdkVersion: "2.6.7",
   apiVersion: "v2",
 } as const

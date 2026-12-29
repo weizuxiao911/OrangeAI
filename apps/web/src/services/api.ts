@@ -57,6 +57,59 @@ export interface ContextUsageInfo {
   readonly buckets: readonly ContextUsageBucket[]
 }
 
+/** `GET /api/experimental/job` 的后台作业（按 kind 区分 shell / subagent / image / video / codemode）。 */
+export interface BackgroundJobInfo {
+  readonly kind: string
+  readonly id: string
+  readonly sessionID: string
+  readonly status: "running" | "completed" | "error" | "cancelled"
+  readonly title?: string
+  readonly description?: string
+  readonly agent?: string
+  readonly childSessionID?: string
+  readonly shellID?: string
+  readonly command?: string
+  readonly path?: string
+  readonly model?: string
+  readonly time?: { readonly started?: number; readonly completed?: number }
+  readonly progress?: {
+    readonly progress?: number
+    readonly total?: number
+    readonly message?: string
+    readonly phase?: string
+    readonly etaSeconds?: number
+  }
+}
+
+/** `GET /api/experimental/session/{id}/asset` 的会话资产条目。 */
+export interface SessionAssetInfo {
+  readonly id: string
+  readonly sessionID: string
+  readonly messageID: string
+  readonly source: string
+  readonly type: "image" | "video" | "audio" | "document" | string
+  readonly mime: string
+  readonly name?: string
+  readonly path?: string
+  readonly blobID?: string
+  readonly bytes?: number
+  readonly text?: string
+  readonly time?: { readonly created?: number }
+}
+
+export interface SessionAssetCounts {
+  readonly image: number
+  readonly video: number
+  readonly audio: number
+  readonly document: number
+}
+
+export interface SessionAssetList {
+  readonly data: readonly SessionAssetInfo[]
+  readonly cursor?: { readonly next?: string | null }
+  readonly counts?: SessionAssetCounts | null
+}
+
 /** `GET /api/experimental/session/stats` 的返回（本地会话用量汇总）。 */
 export interface SessionStatsInfo {
   readonly range: { readonly from: number; readonly to: number }
@@ -518,6 +571,9 @@ export const api = {
     dataOf<ContextUsageInfo>(
       `/api/experimental/session/${encodeURIComponent(sessionID)}/context/usage`,
     ),
+  /** 当前生效的上下文消息（最后一次压缩之后的消息）；用于上下文明细查看。 */
+  contextMessages: (sessionID: string) =>
+    dataOf<SessionMessageInfo[]>(`/api/session/${encodeURIComponent(sessionID)}/context`),
   inbox: (sessionID: string) =>
     dataOf<SessionInboxInfo[]>(`/api/session/${encodeURIComponent(sessionID)}/inbox`),
   cancelInbox: (sessionID: string, inboxID: string) =>
@@ -572,6 +628,40 @@ export const api = {
     if (options?.project) params.set("project", options.project)
     const query = params.toString()
     return dataOf<SessionStatsInfo>(`/api/experimental/session/stats${query ? `?${query}` : ""}`)
+  },
+
+  /** GET /api/experimental/job — 当前会话（可含子会话）的后台作业。 */
+  jobs: (options?: {
+    readonly sessionID?: string
+    readonly descendants?: boolean
+    readonly status?: "running" | "completed" | "error" | "cancelled"
+  }) => {
+    const params = new URLSearchParams()
+    if (options?.sessionID) params.set("sessionID", options.sessionID)
+    if (options?.descendants) params.set("descendants", "true")
+    if (options?.status) params.set("status", options.status)
+    const query = params.toString()
+    return dataOf<BackgroundJobInfo[]>(`/api/experimental/job${query ? `?${query}` : ""}`)
+  },
+  cancelJob: (id: string, quiet = false) =>
+    request<null>(
+      `/api/experimental/job/${encodeURIComponent(id)}/cancel${quiet ? "?quiet=true" : ""}`,
+      { method: "POST" },
+    ),
+
+  /** GET /api/experimental/session/{id}/asset — 会话中的图片/视频/音频/文档资产。 */
+  sessionAssets: (
+    sessionID: string,
+    options?: { readonly type?: string; readonly limit?: number; readonly counts?: boolean },
+  ) => {
+    const params = new URLSearchParams()
+    if (options?.type) params.set("type", options.type)
+    if (options?.limit !== undefined) params.set("limit", String(options.limit))
+    if (options?.counts === true) params.set("counts", "true")
+    const query = params.toString()
+    return request<SessionAssetList>(
+      `/api/experimental/session/${encodeURIComponent(sessionID)}/asset${query ? `?${query}` : ""}`,
+    )
   },
 
   connectKey: (integrationID: string, key: string) =>

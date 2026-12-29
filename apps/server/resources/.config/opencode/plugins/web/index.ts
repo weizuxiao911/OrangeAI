@@ -62,7 +62,7 @@ export default Plugin.define({
       editor.namespace({
         name: "web",
         description:
-          "Built-in AI browser automation in the current conversation (per-session, shown in the workbench AI operation view and auto-opened when used): open URLs, read accessibility snapshot with refs, click/fill/press/type, evaluate JS, wait for conditions, capture screenshots and read console logs. Does not use the OS mouse or steal focus.",
+          "Built-in AI browser automation in the current conversation (per-session isolated headless browser, independent of the user's screen/focus/keyboard; shown in the workbench AI operation view or detached AI operation window). If the user takes over manually, write actions return ok:false error human_control (409); wait for the user to hand control back instead of retrying. Supports open URLs, accessibility snapshot with refs, click/fill/press/type, evaluate JS, wait, screenshots and console logs.",
       })
 
       editor.add({

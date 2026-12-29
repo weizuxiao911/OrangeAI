@@ -47,6 +47,143 @@
     inset 0 1px 0 color-mix(in srgb, var(--tone-white) 60%, transparent);
 }
 
+.info-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.info-tab-count {
+  padding: 0 0.25rem;
+  border-radius: 62.4375rem;
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
+  color: var(--fg-faint);
+  font-size: 0.5938rem;
+  line-height: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.info-jobs,
+.info-assets {
+  display: flex;
+  flex-direction: column;
+  max-height: min(34vh, 17rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -0.25rem;
+  padding: 0 0.25rem;
+}
+
+.info-job,
+.info-asset {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.375rem;
+  border-radius: 0.5rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
+}
+
+.info-job:last-child,
+.info-asset:last-child {
+  border-bottom: 0;
+}
+
+.info-job:hover,
+.info-asset:hover {
+  background: color-mix(in srgb, var(--tone-brown) 4.5%, transparent);
+}
+
+.info-job__kind,
+.info-asset__type {
+  flex: none;
+  min-width: 2.9rem;
+  padding: 0.0625rem 0.3125rem;
+  border-radius: 0.3125rem;
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
+  color: var(--fg-muted);
+  font-size: 0.5938rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.info-job[data-status="running"] .info-job__kind {
+  background: color-mix(in srgb, var(--tone-accent) 14%, transparent);
+  color: var(--accent-active, var(--accent));
+}
+
+.info-job[data-status="error"] .info-job__kind {
+  background: color-mix(in srgb, var(--tone-danger, #d44) 12%, transparent);
+  color: var(--tone-danger, #b33);
+}
+
+.info-asset__type[data-type="image"] {
+  background: color-mix(in srgb, #4f9cf9 14%, transparent);
+  color: #2563eb;
+}
+
+.info-asset__type[data-type="video"] {
+  background: color-mix(in srgb, #a855f7 14%, transparent);
+  color: #7e22ce;
+}
+
+.info-asset__type[data-type="audio"] {
+  background: color-mix(in srgb, #22c55e 14%, transparent);
+  color: #15803d;
+}
+
+.info-job__stack,
+.info-asset__stack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.info-job__title,
+.info-asset__name {
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 0.75rem;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.info-job__meta,
+.info-asset__meta {
+  overflow: hidden;
+  color: var(--fg-faint);
+  font-size: 0.625rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.info-job__cancel,
+.info-asset__open {
+  flex: none;
+  padding: 0.125rem 0.4375rem;
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
+  color: var(--fg-muted);
+  font-size: 0.625rem;
+  font-weight: 600;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.info-job__cancel:hover:not(:disabled),
+.info-asset__open:hover {
+  background: color-mix(in srgb, var(--tone-accent) 14%, transparent);
+  color: var(--accent-active, var(--accent));
+}
+
+.info-job__cancel:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .info-scope {
   overflow: hidden;
   color: var(--fg-faint);

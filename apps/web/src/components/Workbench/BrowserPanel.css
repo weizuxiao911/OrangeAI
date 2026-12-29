@@ -314,6 +314,212 @@
   color: var(--accent-active, var(--accent));
 }
 
+.browser-agent-badge.is-human {
+  background: color-mix(in srgb, #f59e0b 18%, transparent);
+  color: #b45309;
+}
+
+.browser-panel__action--text {
+  width: auto;
+  min-width: 2.5rem;
+  padding: 0 0.4375rem;
+  font-size: 0.625rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.browser-detached {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 2rem;
+  text-align: center;
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 0%, color-mix(in srgb, var(--tone-accent) 14%, transparent), transparent 70%),
+    var(--tone-surface);
+  color: var(--fg);
+}
+
+.browser-detached__icon {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--tone-accent) 14%, transparent);
+  color: var(--accent-active, var(--accent));
+  font-size: 1.125rem;
+}
+
+.browser-detached strong {
+  font-size: 0.875rem;
+}
+
+.browser-detached p {
+  margin: 0;
+  max-width: 24rem;
+  color: var(--fg-muted);
+  font-size: 0.7188rem;
+  line-height: 1.6;
+}
+
+.browser-detached .browser-detached__hint {
+  color: var(--fg-faint);
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  overflow-wrap: anywhere;
+}
+
+/* 独立 AI 操作窗口：/agent-browser/<sessionID>，整窗只承载 AI 的隔离浏览器画面。 */
+.agent-window {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  background: var(--tone-surface, #fffdf8);
+  color: var(--fg);
+}
+
+.agent-window__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+  padding: 0.4375rem 0.625rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-ink) 8%, transparent);
+  background: color-mix(in srgb, var(--tone-surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(0.75rem);
+  backdrop-filter: blur(0.75rem);
+}
+
+.agent-window__brand {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.agent-window__logo {
+  font-size: 0.9375rem;
+}
+
+.agent-window__name {
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.agent-window__nav {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.agent-window__address {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 6rem;
+  height: 1.875rem;
+  padding: 0 0.625rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone-white) 80%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-ink) 8%, transparent);
+  transition: box-shadow 0.14s ease;
+}
+
+.agent-window__address:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--tone-accent) 12%, transparent);
+}
+
+.agent-window__address.is-error {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-danger) 55%, transparent);
+}
+
+.agent-window__actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.agent-window__control {
+  height: 1.75rem;
+  padding: 0 0.625rem;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.agent-window__control.is-human {
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: #b45309;
+}
+
+.agent-window__error {
+  flex: none;
+  padding: 0.375rem 0.875rem;
+  background: color-mix(in srgb, var(--tone-danger, #d44) 10%, var(--tone-surface));
+  color: var(--tone-danger, #b33);
+  font-size: 0.6875rem;
+}
+
+.agent-window__stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--tone-white);
+}
+
+.agent-window__start {
+  height: 100%;
+}
+
+.agent-window__foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.375rem 0.75rem;
+  border-top: 1px solid color-mix(in srgb, var(--tone-ink) 7%, transparent);
+  background: color-mix(in srgb, var(--tone-surface) 92%, transparent);
+  font-size: 0.625rem;
+  color: var(--fg-muted);
+}
+
+.agent-window__hint {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.agent-window__toast {
+  flex: none;
+  padding: 0.125rem 0.4375rem;
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--tone-ink) 8%, transparent);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .agent-window__name {
+    display: none;
+  }
+  .agent-window__brand .browser-agent-badge {
+    display: none;
+  }
+}
+
 .browser-panel__agent-url {
   flex: 1;
   min-width: 0;

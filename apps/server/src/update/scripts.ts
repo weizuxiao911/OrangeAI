@@ -39,7 +39,7 @@ fail() {
   exit 1
 }
 
-say "开始更新到 $VERSION：$DMG -> $TARGET"
+say "开始更新到 \${VERSION}：\${DMG} -> \${TARGET}"
 
 # 等待旧桌面壳退出；超时后主动结束它。
 waited=0
@@ -76,7 +76,7 @@ SOURCE="$(/usr/bin/find "$MOUNT" -maxdepth 1 -name '*.app' -print -quit)"
 
 GOT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$SOURCE/Contents/Info.plist" 2>/dev/null || true)"
 if [ -n "$GOT" ] && [ "$GOT" != "$VERSION" ]; then
-  fail "更新包版本是 $GOT，与目标版本 $VERSION 不一致。"
+  fail "更新包版本是 \${GOT}，与目标版本 \${VERSION} 不一致。"
 fi
 
 PARENT="$(/usr/bin/dirname "$TARGET")"

@@ -131,6 +131,7 @@ const validateUrl = (raw: string): string => {
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 export type BrowserScope = "agent" | "user"
+export type BrowserControl = "agent" | "human"
 
 export class BrowserService {
   private readonly appRoot: string
@@ -148,6 +149,7 @@ export class BrowserService {
   private viewport: { width: number; height: number; deviceScaleFactor: number } = { ...DEFAULT_VIEWPORT }
   private cursor: BrowserCursor | undefined
   private pointerPosition = { x: DEFAULT_VIEWPORT.width / 2, y: DEFAULT_VIEWPORT.height / 2 }
+  private control: BrowserControl = "agent"
   private closing = false
 
   constructor(config: AppConfig, logger: Logger, scope: BrowserScope = "agent", sessionKey = "default") {
@@ -297,6 +299,39 @@ export class BrowserService {
     this.logger.debug("browser action", { action, ok, summary: entry.summary })
   }
 
+  /** 当前控制权：AI 自动化或人工接管；人工输入会自动接管，AI 操作需等交还。 */
+  controlMode(): BrowserControl {
+    return this.control
+  }
+
+  setControl(mode: BrowserControl): Record<string, unknown> {
+    if (mode !== "agent" && mode !== "human") {
+      throw new BrowserError("invalid_args", "control mode must be agent or human", 400)
+    }
+    if (this.control !== mode) {
+      this.control = mode
+      this.recordAction("control", true, mode === "human" ? "用户接管操作" : "交还 AI 操作")
+    }
+    return { ok: true, control: this.control }
+  }
+
+  /** 人工在画面上操作时自动切到人工接管（只记录一次，避免每次移动重复写日志）。 */
+  noteHumanInput(): void {
+    if (this.control === "human") return
+    this.control = "human"
+    this.recordAction("control", true, "用户接管操作")
+  }
+
+  /** AI 自动化调用前的守卫：人工接管期间拒绝写入，避免和用户抢页面。 */
+  assertAgentControl(): void {
+    if (this.control !== "human") return
+    throw new BrowserError(
+      "human_control",
+      "用户正在接管浏览器，请在用户点击「交还 AI」后再继续操作。",
+      409,
+    )
+  }
+
   async status(): Promise<Record<string, unknown>> {
     const state = await this.state()
     return { ok: true, ...state }
@@ -331,6 +366,7 @@ export class BrowserService {
       url: ready ? this.currentUrl : "",
       title: ready ? this.currentTitle : "",
       viewport: this.viewport,
+      control: this.control,
       canGoBack,
       canGoForward,
       ...(this.cursor ? { cursor: this.cursor } : {}),

@@ -33,7 +33,7 @@ bun run webapp:build   # 涉及 webapp 时
 
 - `typecheck` 通过；
 - server tests 全部通过；
-- 215 个 operation 契约检查通过；
+- 214 个 operation 契约检查通过；
 - UI 改动用实际页面或截图确认，不只看编译通过。
 
 ## 3. 分支与推送
@@ -86,15 +86,15 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 
 - 默认本地打包：`bash scripts/build-desktop.sh`，产出 `dist/橙子AI.dmg` 与版本化发布资产 `dist/OrangeAI_<version>_<arch>.dmg`（含 `.sha256`）；不复制、不保留 `.app`。Tauri 的 `.app` 仅是 dmg 的中间物，构建完成后由脚本清理。
 - 除用户明确要求外，不重打 dmg。
-- 发布（`gh release create` / 上传 dmg / 创建发布 tag）与 GitHub Actions / Release 流水线都必须先获得用户明确授权；未授权时不发布、不触发 CI，仅本地构建与验证。
+- 发布（`gh release create` / 上传 dmg / 创建发布 tag）与 GitHub Actions / Release 流水线都必须先获得用户当次明确授权（单次有效：一次授权只对应一个版本的当次发布，下一版本重新授权）；未授权时不发布、不触发 CI，仅本地构建与验证；不得以「已升级版本号」「按需求推进」「上一版授权过」推定授权（完整规则见根 `AGENTS.md` 第 9 节第 9 条）。
 - 打包前先完成构建与门禁，并确认当前代码就是用户要的版本。
 - 打包产物不提交到仓库。
 
 ## 6. 当前基线（2026-12-13）
 
-- 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.5.1（最低兼容 2.5.1：依赖 `internal/host.js` 与 `@opencode/core/{location-service-map,pty,pty/protocol}` 导出；升级 SDK 必须先通过 `host-compat` 与 `api.test.ts` 的 PTY 端到端用例）。
-- 版本：macOS / Windows `0.4.13`（`000.004.013`），事实源 `scripts/versions/{macos,windows}.json`；`apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/server/src/app-info.ts` 回退值、`tauri.conf.json`、`Cargo.toml` 与 `version:check` 保持一致。
-- OpenCode V2 契约：215 operations 全部注册；机器可读统计 208 supported + 7 unsupported，功能口径 209 可用 + 6 个显式 501（差额是 `pty.connect`，由 Fastify 边缘 WebSocket 桥接）。其余 3 个 raw WebSocket operation 与 3 个 SDK 未提供客户端方法的 operation（`experimental.automation.update` / `experimental.generate.speech` / `experimental.generate.transcription`）显式 501。
+- 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.6.7（与 opencode TUI 2.6.7 对齐：依赖 `internal/host.js` 与 `@opencode/core/{location-service-map,pty,pty/protocol}` 导出；升级 SDK 必须先通过 `host-compat` 与 `api.test.ts` 的 PTY 端到端用例，完整流程见 `docs/OpenCode-SDK升级手册.md`）。
+- 版本：macOS / Windows `0.4.14`（`000.004.014`），事实源 `scripts/versions/{macos,windows}.json`；`apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/server/src/app-info.ts` 回退值、`tauri.conf.json`、`Cargo.toml` 与 `version:check` 保持一致。
+- OpenCode V2 契约：214 operations 全部注册；机器可读统计 207 supported + 7 unsupported，功能口径 208 可用 + 6 个显式 501（差额是 `pty.connect`，由 Fastify 边缘 WebSocket 桥接）。其余 3 个 raw WebSocket operation 与 3 个 SDK 未提供客户端方法的 operation（`experimental.automation.update` / `experimental.generate.speech` / `experimental.generate.transcription`）显式 501。
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
 - 默认专家：橙子助理。
@@ -138,5 +138,5 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
    - macOS：挂载 dmg → 校验应用版本 → 替换当前 `.app`（失败回滚旧包）→ 重新打开；
    - Windows：结束旧壳与 server → 静默运行 NSIS 安装包（`/S`）→ 重新启动。
 4. 安装脚本会先让桌面壳退出（macOS 发 SIGTERM，壳会带走内置 server）；web 轮询 `/api/boot`，检测到目标版本后自动刷新。日志写在 `<APP_ROOT>/logs/update.log`。
-5. 新增 `/api/update/*` 属于运行时原子能力，不改变 OpenCode V2 的 215 个 operation；改动后须通过 `update.test.ts` 与完整门禁，并在桌面打包版上实测至少一次真实升级。
+5. 新增 `/api/update/*` 属于运行时原子能力，不改变 OpenCode V2 的 214 个 operation；改动后须通过 `update.test.ts` 与完整门禁，并在桌面打包版上实测至少一次真实升级。
 

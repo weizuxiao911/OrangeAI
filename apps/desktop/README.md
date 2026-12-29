@@ -81,4 +81,4 @@ Windows 版对齐同一套流程：`build-desktop.ps1` 同样组装 runtime.tar�
 ## 相关
 
 - 主服务实现见 `../server/`，webapp 见 `../web/`。
-- 未改动任何 server 业务代码与 215 个 operation；通信边界仍是 HTTP/SSE + 官方插件 RPC。
+- 未改动任何 server 业务代码与 OpenCode V2 的 214 个 operation；通信边界仍是 HTTP/SSE + 官方插件 RPC。

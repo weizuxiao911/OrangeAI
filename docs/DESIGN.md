@@ -11,7 +11,7 @@
 
 - **单进程**：不启动 `opencode serve`，不 fork 托管进程，不要求本机预装 OpenCode。
 - **本地优先**：默认只监听 `127.0.0.1:34096`，数据落在本机应用根，不经过第三方中转。
-- **契约优先**：HTTP 层以官方 OpenAPI 为唯一事实源，215 个 operation 全量可寻址。
+- **契约优先**：HTTP 层以官方 OpenAPI 为唯一事实源，214 个 operation 全量可寻址。
 - **壳可替换**：macOS 托盘壳、浏览器、未来其他客户端都走同一套 HTTP/SSE + 官方插件 RPC。
 
 非目标：登录、多租户、SaaS、集群、边缘鉴权。需要对外暴露时，由使用者在反向代理层加鉴权。
@@ -25,7 +25,7 @@ flowchart TB
     FASTIFY["Fastify\n唯一监听 :34096"]
 
     subgraph ROUTES["HTTP 路由"]
-      API["/api/*\n215 个官方 operation"]
+      API["/api/*\n214 个官方 operation"]
       EVENTS["/api/event\nsession.log"]
       CONTRACT["/openapi.json\n官方 OpenAPI 契约"]
       WEBAPP["/*\napps/web/dist 构建产物"]
@@ -190,13 +190,13 @@ Windows 桌面壳产出 NSIS 安装包（exe），由 `scripts/build-desktop.ps1
 - `experimental.generate.speech`
 - `experimental.generate.transcription`
 
-`experimental.blob.*` 的 `get` / `list` / `create` / `update` / `remove` / `content` 在 SDK 2.5.1 中已全部可用，不再受限。生成清单的机器可读统计是 **208 supported + 7 unsupported**；按功能口径 **209 个 operation 可用 + 6 个显式 501**——两种口径的差额就是 `pty.connect`：契约标为 unsupported，但由 Fastify 边缘做真实 WebSocket 桥接实现。这是嵌入式 SDK 的传输与版本边界，不是路由缺失。
+`experimental.blob.*` 的 `get` / `list` / `create` / `update` / `remove` / `content` 在 SDK 2.6.7 中已全部可用，不再受限。SDK 2.6.7 契约同步移除 `experimental.secret.*`，新增 `experimental.location.scratch` 与 `experimental.session.asset`（详见 `docs/OpenCode-SDK升级手册.md`）。生成清单的机器可读统计是 **207 supported + 7 unsupported**；按功能口径 **208 个 operation 可用 + 6 个显式 501**——两种口径的差额就是 `pty.connect`：契约标为 unsupported，但由 Fastify 边缘做真实 WebSocket 桥接实现。这是嵌入式 SDK 的传输与版本边界，不是路由缺失。
 
 ## 8. 通信方式
 
 - **HTTP REST + SSE**：UI 与服务的主通道。
 - **官方终端 WebSocket**：`GET /api/pty/{ptyID}/connect` 是官方 operation，由 Fastify 边缘 upgrade 后桥接 SDK Pty service；只承载 PTY 字节流，不做通用 RPC。
-- **官方插件 RPC**：`POST /api/rpc/{rpcID}/{method}`，属于 215 个官方 operation 之一；具体方法由插件注册。
+- **官方插件 RPC**：`POST /api/rpc/{rpcID}/{method}`，属于 214 个官方 operation 之一；具体方法由插件注册。
 - **不提供**：Unix socket、stdio JSON-RPC、Electron IPC、自定义 WebSocket JSON-RPC。
 
 ## 9. Webapp
@@ -293,7 +293,7 @@ bun run contract:generate  # 重新生成 operations.generated.ts
 bun run contract:check     # CI 校验清单未过期
 ```
 
-当前基线：OpenCode V2 / `@opencode/sdk@2.5.1` / OpenAPI 3.1.0 / **215 operations**。
+当前基线：OpenCode V2 / `@opencode/sdk@2.6.7` / OpenAPI 3.1.0 / **214 operations**。
 
 ## 11. 容错
 
@@ -312,7 +312,7 @@ bun run test        # 在 @OrangeAI/server 内运行 bun test
 bun run contract:check
 ```
 
-测试覆盖：官方 client 的 wrapper 形状、session 创建/读取、错误映射、SSE、二进制文件读取与 `Range`、`/api/fs/*` 原子能力、webapp、OpenAPI、501 受限端点、`pty.connect` 的真实 WebSocket 桥接、SSE 长连接下的关闭超时，以及 215 个 operation 与 SDK 方法的逐一对应。
+测试覆盖：官方 client 的 wrapper 形状、session 创建/读取、错误映射、SSE、二进制文件读取与 `Range`、`/api/fs/*` 原子能力、webapp、OpenAPI、501 受限端点、`pty.connect` 的真实 WebSocket 桥接、SSE 长连接下的关闭超时，以及 214 个 operation 与 SDK 方法的逐一对应。升级 SDK 的步骤见 `docs/OpenCode-SDK升级手册.md`。
 
 ## 13. 发布与维护
 

@@ -1,4 +1,5 @@
 import { cp, lstat, mkdir, readdir, rename, rm, stat } from "node:fs/promises"
+import { watch as watchFileSystem, type FSWatcher } from "node:fs"
 import { spawn } from "node:child_process"
 import { dirname, isAbsolute, resolve } from "node:path"
 import type { FastifyReply, FastifyRequest } from "fastify"
@@ -262,5 +263,137 @@ export const copyPath = async (
   } catch (error) {
     if (error instanceof HttpError) throw error
     throw mapFsError(error)
+  }
+}
+
+/** 监听时忽略的目录：.git 内部改动静默处理，node_modules 的频繁变动不驱动整个工作区刷新。 */
+const WATCH_IGNORED = /(^|\/)(?:\.git|node_modules)(?:\/|$)/
+/** 变更批次合并间隔：AI 一次写入多个文件或命令连续产生事件时只合并一批。 */
+const WATCH_DEBOUNCE_MS = 250
+/** 没有客户端轮询后关闭 watcher，避免后台残留递归监听。 */
+const WATCH_IDLE_MS = 60_000
+const WATCH_SWEEP_MS = 10_000
+const WATCH_HISTORY_LIMIT = 200
+
+interface WatchBatch {
+  readonly seq: number
+  readonly paths: readonly string[]
+}
+
+interface DirectoryWatch {
+  watcher?: FSWatcher
+  timer: ReturnType<typeof setTimeout> | undefined
+  readonly pending: Set<string>
+  readonly history: WatchBatch[]
+  seq: number
+  lastAccess: number
+}
+
+export interface FsWatchHub {
+  readonly poll: (request: FastifyRequest, reply: FastifyReply, roots: readonly string[]) => Promise<void>
+  readonly close: () => void
+}
+
+/**
+ * 工作目录监听中心：服务端递归 `fs.watch`，客户端按 1s 短轮询取变更批次。
+ *
+ * 这里刻意不用 SSE：浏览器同源 HTTP/1.1 只有 6 个并发连接，页面已经有
+ * `/api/event` 一条长连接，每个工作区页签再挂一条 watch SSE 时，打开 3 个
+ * 页签就会占满连接池，刷新当前页连 index.html 都发不出去（永远转圈）。
+ * 同一目录的多个页签共享一个 watcher，各自凭 `since` 游标取增量。
+ */
+export const createFsWatchHub = (logger: Logger): FsWatchHub => {
+  const watches = new Map<string, DirectoryWatch>()
+
+  const dispose = (directory: string, watch: DirectoryWatch): void => {
+    if (watch.timer !== undefined) clearTimeout(watch.timer)
+    watch.watcher?.close()
+    watches.delete(directory)
+  }
+
+  const flush = (directory: string, watch: DirectoryWatch): void => {
+    watch.timer = undefined
+    if (watch.pending.size === 0) return
+    watch.seq += 1
+    watch.history.push({ seq: watch.seq, paths: [...watch.pending] })
+    watch.pending.clear()
+    if (watch.history.length > WATCH_HISTORY_LIMIT) {
+      watch.history.splice(0, watch.history.length - WATCH_HISTORY_LIMIT)
+    }
+  }
+
+  const create = (directory: string): DirectoryWatch => {
+    const watch: DirectoryWatch = {
+      timer: undefined,
+      pending: new Set(),
+      history: [],
+      seq: 0,
+      lastAccess: Date.now(),
+    }
+    try {
+      const watcher = watchFileSystem(directory, { recursive: true }, (_event, filename) => {
+        const name = typeof filename === "string" ? filename.replace(/\\/g, "/") : ""
+        if (name.length === 0 || WATCH_IGNORED.test(name)) return
+        watch.pending.add(name)
+        watch.lastAccess = Date.now()
+        if (watch.timer === undefined) {
+          watch.timer = setTimeout(() => flush(directory, watch), WATCH_DEBOUNCE_MS)
+        }
+      })
+      watcher.on("error", (error) => logger.warn("directory watch error", { directory, error }))
+      watch.watcher = watcher
+    } catch (error) {
+      logger.warn("directory watch unavailable", { directory, error })
+    }
+    watches.set(directory, watch)
+    return watch
+  }
+
+  const sweep = setInterval(() => {
+    const now = Date.now()
+    for (const [directory, watch] of watches) {
+      if (now - watch.lastAccess > WATCH_IDLE_MS) dispose(directory, watch)
+    }
+  }, WATCH_SWEEP_MS)
+  sweep.unref?.()
+
+  const poll = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    roots: readonly string[],
+  ): Promise<void> => {
+    const query = request.query as { directory?: string; since?: string }
+    const path = await targetPath(request, roots, query.directory)
+    try {
+      const info = await stat(path)
+      if (!info.isDirectory()) throw badRequest("Only directories can be watched")
+    } catch (error) {
+      if (error instanceof HttpError) throw error
+      throw mapFsError(error)
+    }
+
+    const watch = watches.get(path) ?? create(path)
+    watch.lastAccess = Date.now()
+    const cursor = watch.seq
+    const rawSince = typeof query.since === "string" ? Number(query.since) : Number.NaN
+    // 首次轮询（没有游标）或游标超前（服务重启 / 页签恢复）只返回当前游标，不回放旧事件。
+    if (!Number.isInteger(rawSince) || rawSince < 0 || rawSince >= cursor) {
+      reply.header("cache-control", "no-store").send({ cursor, paths: [] })
+      return
+    }
+    const paths = new Set<string>()
+    for (const batch of watch.history) {
+      if (batch.seq <= rawSince) continue
+      for (const entry of batch.paths) paths.add(entry)
+    }
+    reply.header("cache-control", "no-store").send({ cursor, paths: [...paths] })
+  }
+
+  return {
+    poll,
+    close: () => {
+      clearInterval(sweep)
+      for (const [directory, watch] of watches) dispose(directory, watch)
+    },
   }
 }

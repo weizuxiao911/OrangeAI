@@ -30,7 +30,7 @@
 ```text
 一个 Bun 进程
   ├─ Fastify 监听 :34096
-  ├─ /api/*  → 215 个官方 operation → SDK in-memory router
+  ├─ /api/*  → 214 个官方 operation → SDK in-memory router
   ├─ /openapi.json
   ├─ /api/event、session.log → SSE
   └─ /* → apps/web/ 正式构建产物
@@ -42,7 +42,7 @@
 2. **嵌入式宿主只来自 `@opencode/sdk`**：`apps/server/src/host.ts` 是唯一宿主创建入口，加载 SDK 的 embedded host（`internal/host.js` 的 `create`）拿到 runtime 与内存 `fetch`，再用 `@opencode/client` 构建 client。公开的 `OpenCode.create()` 会丢掉 runtime，导致定时任务不 tick，不能单独使用。
 3. **Fastify 是唯一监听层**：`apps/server/src/server.ts` 负责全部 HTTP/SSE；不得再起第二个 UI/API 监听端口。
 4. **契约以官方 OpenAPI 为准**：`apps/server/src/contract/openapi.json` 是官方原文；`apps/server/src/contract/operations.generated.ts` 由脚本生成，禁止手改。
-5. **全量 operation 可寻址**：215 个 operation 必须全部注册；不能用“先不暴露”省略路由。生成清单的机器可读统计为 208 supported + 7 unsupported；功能口径为 209 可用 + 6 个显式 `501`——第 7 个 `unsupported` 是 `pty.connect`，契约标注不支持但由 Fastify 边缘做真实 WebSocket 桥接实现。文档引用数量时必须说明用的是哪种口径。
+5. **全量 operation 可寻址**：214 个 operation 必须全部注册；不能用“先不暴露”省略路由。生成清单的机器可读统计为 207 supported + 7 unsupported；功能口径为 208 可用 + 6 个显式 `501`——第 7 个 `unsupported` 是 `pty.connect`，契约标注不支持但由 Fastify 边缘做真实 WebSocket 桥接实现。文档引用数量时必须说明用的是哪种口径。
 6. **终端 WebSocket 例外**：官方 `pty.connect` 允许由 Fastify 边缘做真实 upgrade，并桥接到 SDK 的 Pty service，仅用于工作区终端。`experimental.persistentPty.connect`、`experimental.mcp.client`、`experimental.machine.link`、`experimental.automation.update`、`experimental.generate.speech`、`experimental.generate.transcription` 保持显式 `501 NotImplementedError`。不得用轮询、假事件或自定义协议冒充 WebSocket。
 7. **默认无边缘鉴权**：默认只绑定 `127.0.0.1`。非回环监听必须显式设置 `ALLOW_REMOTE=true` 与 `EDGE_AUTH_TOKEN`（否则配置加载失败）；改为对外监听前仍必须让用户拍板，不得自行开放公网。
 8. **默认端口 34096**：修改端口需要用户确认。
@@ -84,7 +84,7 @@
 - 官方 `@opencode/client` 能调用；
 - 错误能映射到官方状态码；
 - SSE/二进制类型正确；
-- 不破坏 215 个 operation 的全量注册。
+- 不破坏 214 个 operation 的全量注册。
 
 ## 7. 验证门禁
 
@@ -105,7 +105,7 @@ bun run contract:check
 
 最低测试覆盖：
 
-- 215 个 operation 与 SDK 方法逐一可解析；
+- 214 个 operation 与 SDK 方法逐一可解析；
 - 官方 client 的 wrapper 形状（`{data}` / `{location,data}` / 裸值）；
 - session 创建/读取/错误映射；
 - `@opencode/client` 的 SSE 订阅；
@@ -123,7 +123,7 @@ bun run contract:check
 | 路径 | 职责 | 入口（地图/说明） |
 | --- | --- | --- |
 | `apps/` | 三个可运行项目 + workspace 根（package.json / tsconfig.base.json / bun.lock / node_modules 同层，不可拆） | [`apps/README.md`](apps/README.md) |
-| `apps/server/` | 嵌入式 Agent Runtime Server（Fastify / 215 operation / 出厂模板 / 容器） | [`apps/server/AGENTS.md`](apps/server/AGENTS.md) · [`README.md`](apps/server/README.md) |
+| `apps/server/` | 嵌入式 Agent Runtime Server（Fastify / 214 operation / 出厂模板 / 容器） | [`apps/server/AGENTS.md`](apps/server/AGENTS.md) · [`README.md`](apps/server/README.md) |
 | `apps/web/` | 正式 UI（Solid + Vite），产物由 server 托管 | [`apps/web/AGENTS.md`](apps/web/AGENTS.md) · [`README.md`](apps/web/README.md) |
 | `apps/desktop/` | Tauri 托盘壳：拉起并守护 server、打开浏览器；不渲染 UI、不含业务 | [`apps/desktop/AGENTS.md`](apps/desktop/AGENTS.md) · [`README.md`](apps/desktop/README.md) |
 | `scripts/` | 根级跨项目编排（构建 / 打包 / 发布 / 安装 / 版本），不承载单应用逻辑 | [`scripts/README.md`](scripts/README.md) |
@@ -148,8 +148,12 @@ bun run contract:check
 6. 每次用户可见改动更新 `CHANGELOG.md`；提交前跑门禁，维护约定见 `docs/MAINTENANCE.md`。
 7. 提问与交互以用户级 `~/.config/opencode/AGENTS.md` 为准：需要拍板时用 `question`，一次一问、正文不超过 100 字、选项写清后果。每个 `question` 必须自带前因后果，不依赖上文：正文直接说清「现状是什么、为什么必须问、选了会怎样」，禁止先输出大段文本再用 question 代指「上述/这个/如下」或抛出没头没尾的问句。UI 空间有限且弹窗会遮罩输出，question 的唯一核心价值是消除理解歧义，不是把决策成本转给用户。
 8. **本地打包默认**：`bash scripts/build-desktop.sh` 只产出 `橙子AI.dmg`，不生成或保留 `.app` 产物（Tauri 的 `.app` 只是 dmg 的中间物，构建后清理）。
-9. **发布必须获得用户授权**：GitHub Release、上传 dmg、创建发布 tag 与触发 GitHub Actions / Release 流水线，都必须先获得用户明确授权（例如用户说「推 release」或明确同意发布该版本）；未获授权时只做本地构建、提交与验证，不创建 tag、不发布、不触发 CI。
+9. **发布必须获得用户授权（单次有效，不得越权）**：
+   - GitHub Release、上传 dmg、创建发布 tag、触发 GitHub Actions / Release 流水线都属于对外发布动作，必须先在当前对话里获得用户**当次明确授权**（例如用户说「推 release」「发布 0.4.15」）；授权只对当次说明的那一个版本有效，下一版本必须重新取得授权，不得以「上一版已授权」「按版本需求推进」「已升级版本号」「已完成本地打包」推定授权。
+   - 未获当次授权时只做本地构建、提交与验证（`bun run test`、`bun run webapp:build`、`bash scripts/build-desktop.sh`、`git commit` / `git push dev`），不创建 tag、不 `gh release create`、不上传任何资产、不触发 CI。
+   - 是否发布由用户决定：完成本地打包后只能汇报产物并请用户决定是否发布，不能自行发布。
 10. **未发布版本可原地重建**：某版本尚未打 tag、也未发布到 GitHub Releases 时，允许在 `dev` 上修改源码后按同一版本号重新打包，不递增版本号；一旦发布，版本号必须单调递增、不得重用。原地重建需在 `CHANGELOG.md` 注明。
+11. **少用打扰性工具（录屏 / 截图 / AI 操作画面）**：`web.*`（浏览器自动化）、`computer.*`（本机操作）与截图 / 录屏类工具会在用户界面打开「AI 操作画面」或抓取屏幕，不得频繁使用；能用读代码、读日志、跑命令、自动化测试确认的事不用它们代替；只有用户明确要求或确实只能靠真实渲染 / 交互验证时才用，并控制次数、一次做完。
 
 ## 10. 存储边界
 

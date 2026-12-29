@@ -3,6 +3,41 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.14（2026-12-29）
+
+- 内核升级到 OpenCode SDK 2.6.7（与 opencode TUI 2.6.7 同版本）：
+  - `apps/package.json`（`@opencode/plugin`）、`apps/server/package.json`（`@opencode/client` / `@opencode/core` / `@opencode/sdk`）、`apps/web/package.json`（`@opencode/client`）统一升级到 `2.6.7`，`apps/bun.lock` 同步。
+  - `apps/server/src/contract/openapi.json` 改用 opencode 2.6.7 运行时 `/openapi.json` 原文；`operations.generated.ts` 重新生成：**214 operations**（机器可读 207 supported + 7 unsupported；功能口径 208 可用 + 6 个显式 501）。相对 2.5.1 契约新增 `experimental.location.scratch`、`experimental.session.asset`，移除 `experimental.secret.*`；`plugin.gui` 摘要更新。
+  - 新增 `docs/OpenCode-SDK升级手册.md`（升级流程、版本对齐、2.6.7 实际变化、常见坑、回滚），同步 `docs/DESIGN.md`、`docs/MAINTENANCE.md`、`README.md`、`apps/server/README.md`、`apps/server/AGENTS.md` 与根 `AGENTS.md` 的 operation 口径与 SDK 版本。
+- 重构「AI 操作画面」为独立、可人工接管的 AI 操作区（不抢用户屏幕/焦点/工作区）：
+  - server `BrowserService` 新增控制权 `control: "agent" | "human"`，`/api/browser/*/state` 返回控制权；新增 `POST .../control {mode}`；人工输入请求带 `x-orangeai-actor: human` 自动切人工接管（悬停 move 不触发），人工接管期间 AI 写操作（`open/navigate/reload/back/forward/click/fill/type/press/evaluate`）返回 `409 human_control`，只读 `snapshot/state/screenshot/logs` 仍可用；`tests/browser.test.ts` 新增接管/阻止/交还回归用例。
+  - web 新增独立窗口路由 `/agent-browser/<sessionID>`（`AgentBrowserWindow.tsx` + `main/index.tsx` + server SPA 白名单）：整窗承载该会话隔离浏览器的画面，支持地址栏人工导航、前进/后退/刷新、接管/交还 AI、在系统浏览器打开；从工作区 AI 操作画面点 `⧉` 打开（用户手势触发，不自动弹窗）。工作区面板与独立窗口通过 `OrangeAI.agentBrowser.window.<sessionID>` localStorage 心跳互斥渲染，避免两个视图争抢 viewport。
+  - 取消 AI 动作自动抢占工作区：`Chatbot` 轮询到新动作时不再 `showWorkbench()` / 切面板 / 弹窗，只发一次 8s 节流的非阻塞 toast；独立窗口存活期间静默。用户在工作区面板首次点击/滚动/输入会自动进入人工接管，必须点「交还 AI」后 AI 才能继续写操作。
+  - 更新插件 `web` 描述与 `skills/ai-browser-automation/SKILL.md`：说明 `human_control` 时等待用户交还；`docs/Web自动化浏览器设计.md` 同步独立窗口、控制权与无抢占交互。
+- 对标 OpenCode TUI 的上下文交互：顶栏上下文用量浮层在占比 ≥ 50% 时提示「每步会重读历史，建议压缩或 Fork」；新增「上下文明细 → 查看消息」调用 `GET /api/session/{id}/context` 展示最后一次压缩后的生效消息（角色标签 + 文本 / 工具摘要，含加载 / 错误 / 空态），并新增 `/context` 指令。新增 `docs/TUI能力对标与交互设计.md` 记录 TUI 能力映射、交互原则与后续路线。
+- 修复应用内更新脚本在中文 locale 下失败：`apps/server/src/update/scripts.ts` 的 macOS 脚本中 `$VERSION：` / `$GOT，` 在 `set -u` + bash 3.2（`/bin/bash`）会把全角标点首字节并入变量名、报 `VERSION...: unbound variable` 直接退出 1；改为 `${VERSION}` / `${GOT}` 形式，`tests/update.test.ts` 全通过。
+- 版本号由 `0.4.13` 递增至 `0.4.14`（`000.004.014`）；`scripts/versions/windows.json` 同步到 `000.004.014`（Windows 下次打包起生效）。`0.4.13` 已发布 tag `macos-arm64-v0.4.13`，不再复用。
+- 0.4.14 曾于 2026-12-29 提交并发布，随后按用户要求全量撤回：提交 `f61ee10` / `046a1b6` 已从 `dev` 移除，tag 与 Release `macos-arm64-v0.4.14` 已删除。现按「未发布版本可原地重建」用同一版本号重新打包，并一并纳入「资源管理」多余目录名移除与发布授权 / 工具克制规则（不新增版本号）。
+- 选中文本后的「复制」按钮改为浏览器原生 copy，与手动 Ctrl/Cmd+C 结果一致：
+  - `apps/web/src/components/Workbench/FileWorkbench.tsx`：选区上下文新增来源标记 `source`（`document` = 主文档的 Markdown / 代码 / 文本预览，`preview` = HTML 沙箱 iframe）。主文档选区点「复制」直接调用 `document.execCommand("copy")`（原生选区：纯文本 + 富文本 HTML 与快捷键复制完全相同，不再截断到 2000 字符、不重建富文本片段）；`execCommand` 失败时才回退原来的 `navigator.clipboard.write` 兜底。
+  - `apps/web/src/services/htmlPreview.ts`：`previewBridgeScript` 支持 `copy` 消息，由 iframe 自己执行原生 copy 并回传 `copy-result`；工作区据此复制 HTML 预览里的选区，失败回退原有兜底。
+- 工作区内容自动刷新（AI 工具、终端命令、外部编辑器改动都能自动同步，无需在对话里要求刷新）：
+  - server 新增 `GET /api/fs/changes?directory=<绝对路径>&since=<游标>`（`apps/server/src/api/fs.ts` 的 `createFsWatchHub`，`server.ts` 注册）：按 workspace roots 校验路径后递归 `fs.watch`，事件按 250ms 合并为相对路径批次；忽略 `.git` / `node_modules` 内部变动；同一目录的多个页签共享一个 watcher，各自按 `since` 游标取增量，60s 无人轮询自动关闭。
+  - 原 0.4.14 曾把工作区监听做成每个页签一条 `/api/fs/watch` SSE。它和 `/api/event` 各占一条长连接，而浏览器同源 HTTP/1.1 只有 6 个并发连接：打开 3 个带工作区的橙子AI页签就占满连接池，刷新当前页时新文档请求排在旧页签长连接后面永远发不出去，表现为浏览器一直转圈、像是 34096 没启动。现改为 1.2s 短轮询（`apps/web/src/services/fsWatch.ts`），不再新增常驻连接。
+  - `FileWorkbench.tsx`：挂载期间监听当前工作目录，收到批次后合并 120ms 刷新已加载的目录树、当前文件预览（命中变更路径时软重载）与 Git 变更列表 / 角标；编辑中的草稿不覆盖。
+  - 测试：`apps/server/tests/api.test.ts` 新增目录监听变更轮询用例；`apps/server/tests/security.test.ts` 增加 `/api/fs/changes` 越界路径 403 用例。
+  - 验证：`bun run version:check` → `ok 000.004.014 (0.4.14)`；`bun run typecheck` 通过；`bun run test`（server 67 pass / web 9 pass）通过；`bun run contract:check`（214 operations）通过；`bun run webapp:build` 通过；临时 server（34100 + 新构建 webapp，Playwright 驱动本机 Chrome）实测：选中 README.md 渲染段落分别按 ⌘C 与点「复制」后读取剪贴板，两者 types（`text/plain` + `text/html`）、纯文本（87 字符）与 HTML（1542 字符）完全一致；在磁盘上新建文件 / 新建目录 / 追加 README.md 内容后不做任何操作，文件树自动出现新行、当前预览自动显示新内容。连接占用回归：同一浏览器同时打开 3 个 `…/work?nav=1` 页签时 `/api/fs/watch` 改为轮询后同源仅剩 3 条 `/api/event` 长连接（修复前 6 条占满连接池，第 4 个页签导航 60s 超时）；轮询下第 4 个页签可正常加载。
+  - SDK 2.6.7 / TUI 对标验证：`bun run typecheck` 通过；`bun run test`（server 68 pass / web 9 pass，含浏览器控制权接管/交还用例）通过；`bun run contract:check` → `contract ok (214 operations)`；`bun run version:check` → `ok 000.004.014 (0.4.14)`；`bun run webapp:build` 通过。临时 server（34123、全新临时应用根、SDK 2.6.7）启动成功，`/api/agent` / `/api/model` / `/api/provider` / `/api/skill` / `/api/plugin` 均 200，出厂插件 `computer-use` / `ui-commands` / `web-automation` 均 active；同浏览器打开 4 个 `…/work?nav=1` 页签，第 4 个页签 301ms 完成加载（轮询后不再死锁）；上下文用量浮层 mock 62% 场景显示超出提示与 3 条上下文明细（用户 / 助手含工具计数 / 合成提示），控件与样式正常。
+  - AI 操作窗口验证（临时 server 34123 + 本地 fixture 34124 + Playwright）：独立窗口 `/agent-browser/default` 地址栏输入 `127.0.0.1:34124` 回车 → 标题 `AI Fixture · AI 操作窗口`、`state.control=human`、徽标「人工接管中」；此时 AI `POST /api/browser/open` 返回 409 `human_control`；点「交还 AI」→ `state.control=agent`、AI `open` 返回 200；在主页面 `/session/<sid>/work?nav=1` 触发 AI `open` 后工作区仍停留在资源管理 README.md（未自动切换面板），页面只出现一次「AI 正在独立浏览器中操作网页…」toast；工作区点 AI 图标面板显示「AI 操作中」，点 ⧉ 后弹出独立窗口并自动关闭面板、工作区回到 README.md。
+- 资源管理头部去掉多余的目录标识：`资源管理` 右侧不再重复显示当前选中的目录名（如 `apps`）；删除 `apps/web/src/components/Workbench/FileWorkbench.tsx` 的 `.file-workbench__new-scope` 显示及 `FileWorkbench.css` 对应样式。新建文件/目录与上传仍按当前选中的目录（`activeDir`）作用，逻辑不变。
+- 浏览器标签页标题只显示当前会话标题：不再拼「项目名 · 」前缀，没有可展示的会话标题时显示「橙子AI」（`apps/web/src/components/Chatbot/index.tsx`）。
+- 协作契约：`AGENTS.md` 第 9 节第 9 条细化为「发布必须获得用户授权（单次有效，不得越权）」——一次授权只对应当次说明的那一个版本，不得以「上一版授权过 / 已升版本号 / 已本地打包」推定授权；未获当次授权时只做本地构建、提交与验证。`docs/MAINTENANCE.md` 同步。
+- TUI 能力补齐（后台任务 / 会话产物）：
+  - 当前状态弹窗新增「后台任务」分组（`apps/web/src/components/Chatbot/InfoModal.tsx`）：读取 `GET /api/experimental/job?sessionID=…&descendants=true` 列出 shell / 子代理 / 生图 / 视频 / CodeMode 作业及状态进度，运行中任务可 `POST /api/experimental/job/{id}/cancel` 取消；新增 `/jobs` 指令。
+  - 新增「会话产物」弹窗与 `/assets` 指令：读取 `GET /api/experimental/session/{id}/asset?counts=true&limit=100`，按全部 / 图片 / 视频 / 音频 / 文档筛选并显示计数，本地路径产物可点击「打开」跳转工作区预览；接口受 `session_asset` flag 约束，关闭时显示后端提示。
+  - `apps/web/src/services/api.ts` 新增 `jobs` / `cancelJob` / `sessionAssets` 与对应类型；Playwright 临时 server 实测 `/jobs` 显示 2 条任务（1 运行中带进度 30%、1 已完成）并可点取消，`/assets` 显示类型计数与 2 条产物并能打开。
+- 本地打包产物（2026-12-29 14:01）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.14_aarch64.dmg`（344M，两者 SHA-256 一致 `facb72fd18a5547c07a69cbd6705e9286f52e4c671e046692170c422a08a7a0d`）及 `.sha256`；已确认 `runtime.tar` 内 `server/package.json` 的 `@opencode/{client,core,sdk}` 均为 `2.6.7`。未创建 tag / Release，等待用户安装验收。
+
 ## 0.4.13（2026-12-28）
 
 - 版本号由 `0.4.12` 递增至 `0.4.13`（`000.004.013`）；`scripts/versions/windows.json` 同步到 `000.004.013`（Windows 下次打包起生效）。`0.4.12` 已发布 tag `macos-arm64-v0.4.12`，不再复用。

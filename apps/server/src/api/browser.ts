@@ -36,6 +36,17 @@ const buttonOf = (value: unknown): "left" | "middle" | "right" | undefined => {
   return undefined
 }
 
+type BrowserActor = "agent" | "human"
+
+const actorOf = (request: FastifyRequest): BrowserActor =>
+  request.headers["x-orangeai-actor"] === "human" ? "human" : "agent"
+
+/** 人工操作会自动接管；AI 工具调用在人工接管期间返回 409 human_control。 */
+const prepareAction = (request: FastifyRequest, service: BrowserService): void => {
+  if (actorOf(request) === "human") service.noteHumanInput()
+  else service.assertAgentControl()
+}
+
 const registerScopeRoutes = (
   app: FastifyInstance,
   prefix: string,
@@ -63,7 +74,9 @@ const registerScopeRoutes = (
     const url = stringOf(asRecord(request.body).url)
     try {
       if (!url) throw new BrowserError("invalid_url", "url is required", 400)
-      return await resolve(request).open(url)
+      const service = resolve(request)
+      prepareAction(request, service)
+      return await service.open(url)
     } catch (error) {
       return handleError(reply, error)
     }
@@ -73,7 +86,9 @@ const registerScopeRoutes = (
     const url = stringOf(asRecord(request.body).url)
     try {
       if (!url) throw new BrowserError("invalid_url", "url is required", 400)
-      return await resolve(request).navigate(url)
+      const service = resolve(request)
+      prepareAction(request, service)
+      return await service.navigate(url)
     } catch (error) {
       return handleError(reply, error)
     }
@@ -81,7 +96,9 @@ const registerScopeRoutes = (
 
   app.post(path("/reload"), async (request, reply) => {
     try {
-      return await resolve(request).reload()
+      const service = resolve(request)
+      prepareAction(request, service)
+      return await service.reload()
     } catch (error) {
       return handleError(reply, error)
     }
@@ -89,7 +106,9 @@ const registerScopeRoutes = (
 
   app.post(path("/back"), async (request, reply) => {
     try {
-      return await resolve(request).back()
+      const service = resolve(request)
+      prepareAction(request, service)
+      return await service.back()
     } catch (error) {
       return handleError(reply, error)
     }
@@ -97,7 +116,21 @@ const registerScopeRoutes = (
 
   app.post(path("/forward"), async (request, reply) => {
     try {
-      return await resolve(request).forward()
+      const service = resolve(request)
+      prepareAction(request, service)
+      return await service.forward()
+    } catch (error) {
+      return handleError(reply, error)
+    }
+  })
+
+  app.post(path("/control"), async (request, reply) => {
+    const mode = asRecord(request.body).mode
+    if (mode !== "agent" && mode !== "human") {
+      return handleError(reply, new BrowserError("invalid_args", "mode must be agent or human", 400))
+    }
+    try {
+      return resolve(request).setControl(mode)
     } catch (error) {
       return handleError(reply, error)
     }
@@ -117,7 +150,9 @@ const registerScopeRoutes = (
     const x = numberOf(body.x)
     const y = numberOf(body.y)
     try {
-      return await resolve(request).click({
+      const service = resolve(request)
+      prepareAction(request, service)
+      return await service.click({
         ...(ref === undefined ? {} : { ref }),
         ...(x === undefined ? {} : { x }),
         ...(y === undefined ? {} : { y }),
@@ -159,7 +194,10 @@ const registerScopeRoutes = (
       if (x === undefined || y === undefined) {
         throw new BrowserError("invalid_args", "x and y are required", 400)
       }
-      return await resolve(request).pointer({
+      const service = resolve(request)
+      // 悬停移动不会触发接管；按下/松开/滚轮等真实操作才切换人工接管。
+      if (action !== "move") prepareAction(request, service)
+      return await service.pointer({
         action,
         x,
         y,
@@ -181,7 +219,9 @@ const registerScopeRoutes = (
     const text = stringOf(body.text) ?? ""
     try {
       if (!ref) throw new BrowserError("invalid_args", "ref is required", 400)
-      return await resolve(request).fill(ref, text)
+      const service = resolve(request)
+      prepareAction(request, service)
+      return await service.fill(ref, text)
     } catch (error) {
       return handleError(reply, error)
     }
@@ -190,7 +230,9 @@ const registerScopeRoutes = (
   app.post(path("/type"), async (request, reply) => {
     const text = stringOf(asRecord(request.body).text) ?? ""
     try {
-      return await resolve(request).type(text)
+      const service = resolve(request)
+      prepareAction(request, service)
+      return await service.type(text)
     } catch (error) {
       return handleError(reply, error)
     }
@@ -203,7 +245,9 @@ const registerScopeRoutes = (
     const modifiers = numberOf(body.modifiers)
     try {
       if (!key) throw new BrowserError("invalid_args", "key is required", 400)
-      return await resolve(request).press(key, {
+      const service = resolve(request)
+      prepareAction(request, service)
+      return await service.press(key, {
         ...(code === undefined ? {} : { code }),
         ...(modifiers === undefined ? {} : { modifiers }),
       })
@@ -216,7 +260,9 @@ const registerScopeRoutes = (
     const expression = stringOf(asRecord(request.body).expression)
     try {
       if (!expression) throw new BrowserError("invalid_args", "expression is required", 400)
-      return await resolve(request).evaluate(expression)
+      const service = resolve(request)
+      prepareAction(request, service)
+      return await service.evaluate(expression)
     } catch (error) {
       return handleError(reply, error)
     }
