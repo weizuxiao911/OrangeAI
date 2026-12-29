@@ -6,5 +6,9 @@
     "./plugins/ui-commands",
     "./plugins/computer-use",
     "./plugins/web"
-  ]
+  ],
+  "experimental": {
+    "session_asset": true,
+    "no_project": true
+  }
 }

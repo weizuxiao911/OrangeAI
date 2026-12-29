@@ -749,6 +749,41 @@ export const Chatbot = (props: ChatbotProps) => {
   const [draft, setDraft] = createSignal("")
   const [promptHistory, setPromptHistory] = createSignal<string[]>(readPromptHistory())
   const [drafts, setDrafts] = createSignal<Record<string, string>>(readDrafts())
+  const draftKey = (): string => session()?.id ?? NEW_SESSION_KEY
+  let draftWriteTimer: number | undefined
+  const flushDraft = (): void => {
+    if (draftWriteTimer !== undefined) {
+      window.clearTimeout(draftWriteTimer)
+      draftWriteTimer = undefined
+    }
+    writeDrafts(drafts())
+  }
+  /** 按会话键写入草稿缓存：空草稿直接移除键，最近编辑的会话排到末尾便于 100 条上限淘汰。 */
+  const saveDraftForKey = (key: string, value: string): void => {
+    const next = { ...drafts() }
+    delete next[key]
+    if (value.length > 0) next[key] = value
+    setDrafts(next)
+    // Every keystroke used to serialize all drafts into localStorage on the
+    // main thread; debounce while typing and flush on leave/close.
+    if (draftWriteTimer !== undefined) window.clearTimeout(draftWriteTimer)
+    draftWriteTimer = window.setTimeout(() => {
+      draftWriteTimer = undefined
+      writeDrafts(drafts())
+    }, 400)
+  }
+  const saveDraft = (value: string): void => saveDraftForKey(draftKey(), value)
+  /** 修改当前会话草稿并落缓存：所有用户可见的输入变化（指令、提及、历史、Shift+Enter、引用等）统一走这里。 */
+  const updateDraft = (value: string | ((current: string) => string)): string => {
+    const next = typeof value === "function" ? value(draft()) : value
+    setDraft(next)
+    saveDraft(next)
+    return next
+  }
+  /** 切会话时从草稿缓存恢复；调用前先用 flushDraft() 把当前会话草稿写盘。 */
+  const loadDraft = (key: string): void => {
+    setDraft(drafts()[key] ?? "")
+  }
   let historyCursor = -1
   const [toastText, setToastText] = createSignal("")
   const [toastClosing, setToastClosing] = createSignal(false)
@@ -2234,7 +2269,10 @@ export const Chatbot = (props: ChatbotProps) => {
     const previousSessionID = session()?.id
     const previousWorkbenchKey = currentWorkbenchKey()
     const switching = previousSessionID !== info.id
-    if (switching) saveWorkbenchFor(previousWorkbenchKey)
+    if (switching) {
+      flushDraft()
+      saveWorkbenchFor(previousWorkbenchKey)
+    }
     setConfigPanelOpen(false)
     // URL/session switch must not carry a previously open picker into the next chat.
     setMentionOpen(false)
@@ -2285,7 +2323,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setPermissions([])
     setForms([])
     setSending(false)
-    setDraft(drafts()[info.id] ?? "")
+    loadDraft(info.id)
     if (info.agent) {
       const agent = agents().find((item) => item.id === info.agent)
       setSelectedAgent(agent ?? defaultAgent() ?? null)
@@ -2403,6 +2441,7 @@ export const Chatbot = (props: ChatbotProps) => {
   const leaveConfig = (): void => {
     const daily = dailySessionSnapshot
     dailySessionSnapshot = null
+    flushDraft()
     setDraft("")
     if (daily) void openSession(daily)
     else newSession()
@@ -2422,7 +2461,7 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   const applyTaskPrompt = (prompt: string): void => {
-    setDraft(prompt)
+    updateDraft(prompt)
     queueMicrotask(() => composerInput?.focus())
   }
 
@@ -2518,8 +2557,7 @@ export const Chatbot = (props: ChatbotProps) => {
       await refreshInbox(current.id)
       // 草稿还原：把被回退的提问放回输入框，用户可改完重发。
       if (restoredText) {
-        saveDraft(restoredText)
-        setDraft(restoredText)
+        updateDraft(restoredText)
         queueMicrotask(() => composerInput?.focus())
       }
     } catch (error) {
@@ -2695,7 +2733,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     window.addEventListener(ROUTE_CHANGE_EVENT, onRouteChange)
     onCleanup(() => window.removeEventListener(ROUTE_CHANGE_EVENT, onRouteChange))
-    if (!session()) setDraft(drafts()[NEW_SESSION_KEY] ?? "")
+    if (!session()) loadDraft(NEW_SESSION_KEY)
     void refreshCatalog()
     void api
       .commands()
@@ -2925,6 +2963,16 @@ export const Chatbot = (props: ChatbotProps) => {
       if (event.key === "ArrowDown" && activePanel() === "chat" && children().length > 0) {
         event.preventDefault()
         setChildMenuOpen((open) => !open)
+        return
+      }
+      if (
+        event.key === "ArrowUp" &&
+        activePanel() === "chat" &&
+        session()?.parentID !== undefined
+      ) {
+        event.preventDefault()
+        setChildMenuOpen(false)
+        void backToParent()
       }
     }
     window.addEventListener("keydown", onShortcut)
@@ -3361,8 +3409,7 @@ export const Chatbot = (props: ChatbotProps) => {
     const trail = after.length > 0 && !/^[\s\n]/.test(after) ? " " : ""
     const nextText = `${before}${lead}${tokens}${trail}${after}`
     setAttachments(next)
-    setDraft(nextText)
-    saveDraft(nextText)
+    updateDraft(nextText)
     const cursor = (before + lead + tokens).length
     requestAnimationFrame(() => {
       element?.focus()
@@ -3385,8 +3432,7 @@ export const Chatbot = (props: ChatbotProps) => {
     }
     text = text.replace(/[ \t]+\n/g, "\n").trimEnd()
     setAttachments(remaining)
-    setDraft(text)
-    saveDraft(text)
+    updateDraft(text)
   }
 
   const rememberPrompt = (text: string) => {
@@ -3398,25 +3444,6 @@ export const Chatbot = (props: ChatbotProps) => {
     historyCursor = -1
   }
 
-  let draftWriteTimer: number | undefined
-  const flushDraft = (): void => {
-    if (draftWriteTimer === undefined) return
-    window.clearTimeout(draftWriteTimer)
-    draftWriteTimer = undefined
-    writeDrafts(drafts())
-  }
-  const saveDraft = (value: string) => {
-    const key = session()?.id ?? NEW_SESSION_KEY
-    const next = { ...drafts(), [key]: value }
-    setDrafts(next)
-    // Every keystroke used to serialize all drafts into localStorage on the
-    // main thread; debounce while typing and flush on leave/close.
-    if (draftWriteTimer !== undefined) window.clearTimeout(draftWriteTimer)
-    draftWriteTimer = window.setTimeout(() => {
-      draftWriteTimer = undefined
-      writeDrafts(drafts())
-    }, 400)
-  }
   onMount(() => {
     const flush = (): void => flushDraft()
     const onVisibility = (): void => {
@@ -3468,21 +3495,18 @@ export const Chatbot = (props: ChatbotProps) => {
     setKnownFiles((current) =>
       current.some((file) => file.value === value) ? current : [...current, item],
     )
-    setDraft((current) => {
+    updateDraft((current) => {
       const token = `@${value}`
       // 保留用户已有的空白（尤其是换行），只在需要时补一个空格。
       const separator = current.length === 0 || /\s$/.test(current) ? "" : " "
-      const next = `${current}${separator}${token} `
-      saveDraft(next)
-      return next
+      return `${current}${separator}${token} `
     })
     setActivePanel("chat")
     queueMicrotask(() => composerInput?.focus())
   }
 
   const clearDraft = () => {
-    saveDraft("")
-    setDraft("")
+    updateDraft("")
   }
 
   /** 引用消息作为上下文：只取文本正文并截断，减少 token；以 markdown 引用块插入草稿。 */
@@ -3496,8 +3520,7 @@ export const Chatbot = (props: ChatbotProps) => {
         : { start: draft().length, end: draft().length }
     const current = draft()
     const next = `${current.slice(0, atFocus.start)}${insertion}${current.slice(atFocus.end)}`
-    saveDraft(next)
-    setDraft(next)
+    updateDraft(next)
     queueMicrotask(() => {
       composerInput?.focus()
       const pos = atFocus.start + insertion.length
@@ -3558,6 +3581,20 @@ export const Chatbot = (props: ChatbotProps) => {
     // 若在其后再读 attachments() 会得到空数组，导致首条消息只留下 [Image N] 文本、图片丢失。
     const attached = attachments()
 
+    // 发送期间无论继续输入、切会话还是接口失败，都不能把用户输入弄丢：
+    // 捕获发送瞬间的草稿 / 引用快照，失败时按原会话键放回。
+    const sentDraft = draft()
+    const sentChips = contextChips()
+    const clearSentDraft = (): void => {
+      if (draft() === sentDraft) {
+        updateDraft("")
+        return
+      }
+      // 等待创建会话 / 校验附件期间用户又输入了新内容：保留新输入，只清掉旧缓存。
+      const key = draftKey()
+      if ((drafts()[key] ?? "") === sentDraft) saveDraftForKey(key, "")
+    }
+
     const busy = sending()
     const current = busy ? session() : await ensureSession(model).catch((error) => {
       finishRun()
@@ -3565,6 +3602,16 @@ export const Chatbot = (props: ChatbotProps) => {
       return null
     })
     if (!current) return
+
+    const restoreFailedSend = (): void => {
+      if (draftKey() === current.id && draft().length === 0 && sentDraft.length > 0) {
+        updateDraft(sentDraft)
+      } else if (draftKey() !== current.id && sentDraft.length > 0) {
+        saveDraftForKey(current.id, sentDraft)
+      }
+      if (sentChips.length > 0 && contextChips().length === 0) setContextChips(sentChips)
+      if (attached.length > 0 && attachments().length === 0) setAttachments(attached)
+    }
 
     const files = attached.map((file) => ({
       uri: file.uri,
@@ -3620,13 +3667,14 @@ export const Chatbot = (props: ChatbotProps) => {
     })
     const promptFiles = [...files, ...fileMentions]
     const delivery = busy ? mode : undefined
-    clearDraft()
+    clearSentDraft()
     setContextChips([])
     window.clearTimeout(sendTimer)
 
     try {
       if (delivery) {
         if (text.startsWith("!") && delivery === "queue") {
+          restoreFailedSend()
           toast("Shell 命令不能排队，请等当前回复结束")
           return
         }
@@ -3681,7 +3729,10 @@ export const Chatbot = (props: ChatbotProps) => {
     } catch (error) {
       if (session()?.id === current.id) {
         finishRun()
+        restoreFailedSend()
         toast(friendlyError(error, "发送失败"))
+      } else {
+        restoreFailedSend()
       }
     }
   }
@@ -3705,6 +3756,7 @@ export const Chatbot = (props: ChatbotProps) => {
     stickToBottom = true
     setJumpVisible(false)
     if (options?.writeURL !== false) writeSessionURL(undefined)
+    flushDraft()
     setActivePanel("chat")
     setApiDirectory(selectedProject()?.canonical)
     setWorkbenchDirectory(undefined)
@@ -3718,7 +3770,7 @@ export const Chatbot = (props: ChatbotProps) => {
     setPermissions([])
     setForms([])
     setSending(false)
-    setDraft(drafts()[NEW_SESSION_KEY] ?? "")
+    loadDraft(NEW_SESSION_KEY)
     setAttachments([])
     setCommandDismissed(false)
     setMentionOpen(false)
@@ -3745,13 +3797,8 @@ export const Chatbot = (props: ChatbotProps) => {
     newSession()
     // 新会话从空白开始，不继承“新对话”草稿。
     setDraft("")
-    setDrafts((current) => {
-      if (!(NEW_SESSION_KEY in current)) return current
-      const next = { ...current }
-      delete next[NEW_SESSION_KEY]
-      writeDrafts(next)
-      return next
-    })
+    saveDraftForKey(NEW_SESSION_KEY, "")
+    flushDraft()
     setAttachments([])
     if (!directory) return
     setApiDirectory(directory)
@@ -3808,13 +3855,8 @@ export const Chatbot = (props: ChatbotProps) => {
       writeURL: () => writeSessionURL(undefined),
     })
     setDraft("")
-    setDrafts((current) => {
-      if (!(NEW_SESSION_KEY in current)) return current
-      const next = { ...current }
-      delete next[NEW_SESSION_KEY]
-      writeDrafts(next)
-      return next
-    })
+    saveDraftForKey(NEW_SESSION_KEY, "")
+    flushDraft()
     setAttachments([])
     setMentionOpen(false)
 
@@ -4206,8 +4248,7 @@ export const Chatbot = (props: ChatbotProps) => {
         await api.cancelInbox(current.id, target.id)
         const text = target.type === "user" ? (target.text ?? "") : ""
         if (text) {
-          saveDraft(text)
-          setDraft(text)
+          updateDraft(text)
         }
         await refreshInbox(current.id)
         queueMicrotask(() => composerInput?.focus())
@@ -4432,6 +4473,34 @@ export const Chatbot = (props: ChatbotProps) => {
       detail: "打开会话列表",
       builtin: true,
       run: openCurrentHistory,
+    },
+    {
+      name: "children",
+      description: "子会话",
+      detail: "查看或切换当前会话的子代理",
+      aliases: ["subagents", "child"],
+      builtin: true,
+      run: () => {
+        if (children().length === 0) {
+          toast("当前没有子会话")
+          return
+        }
+        setChildMenuOpen(true)
+      },
+    },
+    {
+      name: "parent",
+      description: "返回主会话",
+      detail: "从子会话回到所属主会话",
+      aliases: ["back"],
+      builtin: true,
+      run: () => {
+        if (session()?.parentID === undefined) {
+          toast("当前已是主会话")
+          return
+        }
+        void backToParent()
+      },
     },
     {
       name: "status",
@@ -4664,7 +4733,7 @@ export const Chatbot = (props: ChatbotProps) => {
       name: command.name,
       description: command.description ?? "自定义指令",
       run: () => {
-        setDraft(`/${command.name} `)
+        updateDraft(`/${command.name} `)
         setCommandDismissed(true)
         queueMicrotask(() => composerInput?.focus())
       },
@@ -4827,7 +4896,7 @@ export const Chatbot = (props: ChatbotProps) => {
     const at = value.lastIndexOf(`@${query}`)
     if (at < 0) return
     const next = `${value.slice(0, at)}@${item.value} ${value.slice(at + query.length + 1)}`
-    setDraft(next)
+    updateDraft(next)
     setMentionOpen(false)
     if (item.kind === "file") {
       setKnownFiles((current) =>
@@ -4857,20 +4926,34 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   /**
-   * 对齐 TUI：只有当前台有运行中的 shell / 可后台化 execute 工具时，
-   * “移到后台”才有意义（session.background 的描述：Background blocking tools）。
+   * 对齐 TUI：只要本轮有运行中的工作（模型执行 / 工具调用 / 队列投递）就提供 Ctrl+B 后台入口；
+   * 是否真的存在可后台化的前台工具由内核 `session.background` 判断，前端不裁剪能力。
    */
   const hasBlockingTool = createMemo(() => {
     for (const message of messages()) {
       if (message.type !== "assistant") continue
       for (const part of message.content) {
         if (part.type !== "tool") continue
-        if (part.state.status !== "running") continue
-        if (part.name === "shell" || part.name === "bash" || part.name === "execute") return true
+        if (part.state.status !== "running" && part.state.status !== "streaming") continue
+        const name = part.name.split(".").pop()?.toLowerCase() ?? ""
+        if (
+          name === "shell" ||
+          name === "bash" ||
+          name === "execute" ||
+          name === "codemode" ||
+          name === "image_generate" ||
+          name === "video_generate" ||
+          name === "generate_image" ||
+          name === "generate_video"
+        ) {
+          return true
+        }
       }
     }
     return false
   })
+  const isRunningWork = (): boolean =>
+    currentStatus() === "working" || sending() || hasBlockingTool()
 
   createEffect(() => {
     const current = session()
@@ -5234,8 +5317,8 @@ export const Chatbot = (props: ChatbotProps) => {
   }
 
   /**
-   * 对齐 OpenCode 终端 Ctrl+B：把当前会话前台运行的可后台化工具转入后台。
-   * 没有会话或空闲时后端是 no-op，这里只在有会话时调用并给出反馈。
+   * 对齐 OpenCode 终端 Ctrl+B：把当前会话前台运行的可后台化工作转入后台。
+   * 运行中按 Ctrl+B（或点提示条）即调用；是否实际移动由内核 session.background 决定。
    */
   const backgroundCurrent = (): void => {
     const current = session()
@@ -5243,9 +5326,18 @@ export const Chatbot = (props: ChatbotProps) => {
       toast("没有可转入后台的会话")
       return
     }
+    if (!isRunningWork()) {
+      toast("当前没有运行中的工作")
+      return
+    }
     void api
       .backgroundSession(current.id)
-      .then(() => toast("已将该会话的前台任务转入后台"))
+      .then(() => {
+        toast("已请求把运行中的工作移到后台")
+        window.setTimeout(() => {
+          if (session()?.id === current.id) void refreshSession(current.id)
+        }, 200)
+      })
       .catch((error: unknown) =>
         toast(error instanceof Error ? error.message : "转入后台失败"),
       )
@@ -5403,6 +5495,24 @@ export const Chatbot = (props: ChatbotProps) => {
             </svg>
           </button>
           <div class="topbar__title-wrap">
+            <Show when={activePanel() === "chat" || activePanel() === "task" || isConfigSection(activePanel())}>
+              <button
+                type="button"
+                class="topbar-project"
+                title={`切换项目：${selectedProject()?.label ?? "未选择项目"}`}
+                aria-label="切换项目"
+                aria-haspopup="dialog"
+                onClick={() => openProjectPicker()}
+              >
+                <svg class="topbar-project__folder" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 17.5V8.8c0-.7.6-1.3 1.3-1.3h4.1l1.7 1.7h7.6c.7 0 1.3.6 1.3 1.3v7c0 .7-.6 1.3-1.3 1.3H5.3c-.7 0-1.3-.6-1.3-1.3Z" />
+                </svg>
+                <span class="topbar-project__label">{selectedProject()?.label ?? "选择项目"}</span>
+                <svg class="topbar-project__chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m7 10 5 5 5-5" />
+                </svg>
+              </button>
+            </Show>
             <Show
               when={titleEditing() && activePanel() === "chat" && session()}
               fallback={
@@ -5450,7 +5560,6 @@ export const Chatbot = (props: ChatbotProps) => {
                 }}
               />
             </Show>
-            {renderSessionViewSwitcher()}
           </div>
           <div class="topbar__right">
           <Show when={activePanel() === "chat" || activePanel() === "task"}>
@@ -5719,7 +5828,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 type="button"
                 class="topbar__workbench-toggle"
                 aria-label="新会话"
-                title="新会话（沿用当前工作目录、专家和模型）"
+                title="新会话（⌘/Ctrl+N）"
                 onClick={activePanel() === "task" ? openTaskCenter : newChatKeepingContext}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -5732,7 +5841,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   type="button"
                   class="topbar__workbench-toggle"
                   aria-label="历史会话"
-                  title="历史会话（当前工作目录）"
+                  title="历史会话（当前工作目录，/sessions）"
                   onClick={openCurrentHistory}
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -5793,11 +5902,9 @@ export const Chatbot = (props: ChatbotProps) => {
               historyError={historyError()}
               historyExhausted={historyExhausted()}
               onLoadHistory={() => void loadOlderMessages()}
-              onBackground={backgroundCurrent}
               onOpenImage={(src, name) => openImagePreview(src, name)}
               onOpenFile={(path) => uiActions.openFile(path, undefined)}
               onOpenURL={(url) => openBrowser(url)}
-              hasBlockingTool={hasBlockingTool()}
               empty={
                 messages().length === 0 && presetMdx() ? (
                   <div class="empty-state__content message__text preset-doc">
@@ -5991,6 +6098,18 @@ export const Chatbot = (props: ChatbotProps) => {
             outputSeq={messageCount()}
             onFrame={(index) => setMascotTip(index)}
           />
+          <Show when={session() && isRunningWork()}>
+            <button
+              type="button"
+              class="running-hint"
+              title="Ctrl+B / ⌘B 把运行中的工作移到后台"
+              onClick={() => backgroundCurrent()}
+            >
+              <span>按</span>
+              <kbd>Ctrl+B</kbd>
+              <span>将运行中的工作移到后台</span>
+            </button>
+          </Show>
           <div
             class="composer"
             classList={{ "is-loading": sending() }}
@@ -6110,8 +6229,7 @@ export const Chatbot = (props: ChatbotProps) => {
                 insertIntoDraft(markdown)
               }}
               onInput={(event) => {
-                setDraft(event.currentTarget.value)
-                saveDraft(event.currentTarget.value)
+                updateDraft(event.currentTarget.value)
                 setCommandIndex(0)
                 setCommandDismissed(false)
                 historyCursor = -1
@@ -6143,14 +6261,14 @@ export const Chatbot = (props: ChatbotProps) => {
                           historyCursor < 0
                             ? 0
                             : Math.min(items.length - 1, historyCursor + 1)
-                        setDraft(items[historyCursor] ?? "")
+                        updateDraft(items[historyCursor] ?? "")
                       }
                       return
                     }
                     if (event.key === "ArrowDown" && historyCursor >= 0) {
                       event.preventDefault()
                       historyCursor -= 1
-                      setDraft(historyCursor < 0 ? "" : (items[historyCursor] ?? ""))
+                      updateDraft(historyCursor < 0 ? "" : (items[historyCursor] ?? ""))
                       return
                     }
                   }
@@ -6220,8 +6338,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   const start = area.selectionStart ?? value.length
                   const end = area.selectionEnd ?? start
                   const next = `${value.slice(0, start)}\n${value.slice(end)}`
-                  setDraft(next)
-                  saveDraft(next)
+                  updateDraft(next)
                   requestAnimationFrame(() => {
                     area.selectionStart = start + 1
                     area.selectionEnd = start + 1
@@ -6234,18 +6351,6 @@ export const Chatbot = (props: ChatbotProps) => {
             />
             <div class="composer__bar">
               <div class="composer__tools">
-                <button
-                  class="context-button context-button--project"
-                  title={selectedProject()?.label ?? "选择项目"}
-                  onClick={() => openProjectPicker()}
-                  aria-haspopup="dialog"
-                >
-                  <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M4 17.5V8.8c0-.7.6-1.3 1.3-1.3h4.1l1.7 1.7h7.6c.7 0 1.3.6 1.3 1.3v7c0 .7-.6 1.3-1.3 1.3H5.3c-.7 0-1.3-.6-1.3-1.3Z" />
-                  </svg>
-                  <span>{selectedProject()?.label ?? "选择项目"}</span>
-                  <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
-                </button>
                 <Show when={!isPresetPanel(activePanel()) || isConfigSection(activePanel())}>
                 <button class="context-button" title={selectedAgent()?.name ?? "召唤专家"} onClick={openAgentPicker} aria-haspopup="dialog">
                   <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -6256,7 +6361,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
                 </Show>
-                <button class="context-button" title={selected() ? modelName(selected()!) : "选择模型"} onClick={() => setModelsOpen(true)} aria-haspopup="dialog">
+                <button class="context-button context-button--model" title={selected() ? modelName(selected()!) : "选择模型"} onClick={() => setModelsOpen(true)} aria-haspopup="dialog">
                   <Show
                     when={selected()}
                     fallback={<img class="provider-logo" src="/providers/_generic.svg" alt="" />}
@@ -6269,6 +6374,7 @@ export const Chatbot = (props: ChatbotProps) => {
                   </Show>
                   <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
                 </button>
+                {renderSessionViewSwitcher()}
               </div>
               <span class="grow" />
               <button
@@ -6560,7 +6666,7 @@ export const Chatbot = (props: ChatbotProps) => {
         <SkillPickerModal
           skills={skills()}
           onPick={(skillID) => {
-            setDraft((current) => `${current}@${skillID} `)
+            updateDraft((current) => `${current}@${skillID} `)
             queueMicrotask(() => composerInput?.focus())
           }}
           onClose={() => setSkillPickerOpen(false)}

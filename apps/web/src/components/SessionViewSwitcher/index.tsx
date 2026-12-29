@@ -26,6 +26,13 @@ export interface SessionViewSwitcherProps {
 const titleOf = (session: SessionInfo): string =>
   session.title?.trim() ? session.title : "子代理"
 
+/** 展示给用户的修饰键缩写：macOS 用 ⌘，其余平台用 Ctrl。 */
+const MOD_KEY =
+  typeof navigator !== "undefined" &&
+  /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent)
+    ? "⌘"
+    : "Ctrl"
+
 const menuStateLabel = (status: SessionStatus | null): string =>
   status === "asking" ? "等待确认" : status === "working" ? "运行中" : "已完成"
 
@@ -135,8 +142,9 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
     const current = props.session
     if (current === null) return false
     if (current.parentID !== undefined) return true
-    // 只有存在运行/待确认的子会话时才显示入口，已完成的不再常驻占位。
-    return activeChildren().length > 0
+    // 只要有子会话就保留入口：进行中优先高亮，已完成的收进菜单里的「历史」区，
+    // 这样入口不会在子会话结束那一刻突然消失，历史也始终可回看。
+    return props.childSessions.length > 0
   }
 
   const menuRow = (child: SessionInfo) => {
@@ -190,8 +198,8 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
                       aria-expanded={menuOpen()}
                       title={
                         activeChildLabel().length > 0
-                          ? `切换子会话（${activeChildLabel()}）`
-                          : "切换子会话"
+                          ? `切换子会话（${activeChildLabel()}） · ${MOD_KEY}+↓`
+                          : `切换子会话（共 ${props.childSessions.length} 个） · ${MOD_KEY}+↓`
                       }
                       onClick={() => setMenuOpen(!menuOpen())}
                     >
@@ -209,6 +217,7 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
                       <svg class="session-view__chevron" viewBox="0 0 12 12" aria-hidden="true">
                         <path d="m3 4.5 3 3 3-3" />
                       </svg>
+                      <kbd class="session-view__key" aria-hidden="true">{MOD_KEY}↓</kbd>
                     </button>
                     <Show when={menuOpen()}>
                       <div class="session-view__menu" role="menu">
@@ -244,10 +253,11 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
             <button
               type="button"
               class="session-view__back"
-              title="回到主会话"
+              title={`回到主会话（${MOD_KEY}+↑）`}
               onClick={props.onBackToParent}
             >
               ← 主会话
+              <kbd class="session-view__key" aria-hidden="true">{MOD_KEY}↑</kbd>
             </button>
           </Show>
         )}

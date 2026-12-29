@@ -151,7 +151,7 @@ Windows 桌面壳产出 NSIS 安装包（exe），由 `scripts/build-desktop.ps1
 
 - 出厂模板 `apps/server/resources/.config/opencode/` 是只读基线；首次启动由 launcher 复制到应用根的 `.config/opencode/`，不覆盖用户已有配置。
 - `OPENCODE_CONFIG_DIR = <APP_ROOT>/.config/opencode`；`XDG_DATA_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME = <APP_ROOT>/.local/{share,state,cache}`；`TMPDIR = <APP_ROOT>/tmp`（见 `apps/server/src/storage.ts`）。不修改 `HOME`（保持真实家目录），也不设置 `XDG_CONFIG_HOME`；desktop 壳同样不写这两个变量。
-- 未选项目时，发消息在 `<APP_ROOT>/projects` 下按 `YYYYMMddHHmm` 自动建子目录作为工作目录（重名追加 `-2`）；也可在输入区「选择项目」挂载任意目录。
+- 未选项目时，发消息在 `<APP_ROOT>/projects` 下按 `YYYYMMddHHmm` 自动建子目录作为工作目录（重名追加 `-2`）；也可在顶栏「项目选择器」挂载任意目录。
 
 ## 7. API
 

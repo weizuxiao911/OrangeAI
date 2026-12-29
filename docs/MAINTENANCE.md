@@ -98,7 +98,7 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
 - 默认专家：橙子助理。
-- 默认项目根：`<APP_ROOT>/projects`；未选项目发消息时按 `YYYYMMddHHmm` 自动建子目录并选中，也可在输入区「选择项目」挂载任意目录。
+- 默认项目根：`<APP_ROOT>/projects`；未选项目发消息时按 `YYYYMMddHHmm` 自动建子目录并选中，也可在顶栏「项目选择器」挂载任意目录。
 - 验证基线：`bun run test` 同时覆盖 server 与 webapp（含安全边界、CORS、凭据同步/超时、SSE 背压、PTY WebSocket、预览沙箱浏览器冒烟与关闭超时用例）。
 
 ## 7. 已知事项

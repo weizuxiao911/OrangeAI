@@ -34,9 +34,20 @@
 - 协作契约：`AGENTS.md` 第 9 节第 9 条细化为「发布必须获得用户授权（单次有效，不得越权）」——一次授权只对应当次说明的那一个版本，不得以「上一版授权过 / 已升版本号 / 已本地打包」推定授权；未获当次授权时只做本地构建、提交与验证。`docs/MAINTENANCE.md` 同步。
 - TUI 能力补齐（后台任务 / 会话产物）：
   - 当前状态弹窗新增「后台任务」分组（`apps/web/src/components/Chatbot/InfoModal.tsx`）：读取 `GET /api/experimental/job?sessionID=…&descendants=true` 列出 shell / 子代理 / 生图 / 视频 / CodeMode 作业及状态进度，运行中任务可 `POST /api/experimental/job/{id}/cancel` 取消；新增 `/jobs` 指令。
-  - 新增「会话产物」弹窗与 `/assets` 指令：读取 `GET /api/experimental/session/{id}/asset?counts=true&limit=100`，按全部 / 图片 / 视频 / 音频 / 文档筛选并显示计数，本地路径产物可点击「打开」跳转工作区预览；接口受 `session_asset` flag 约束，关闭时显示后端提示。
+  - 新增「会话产物」弹窗与 `/assets` 指令：读取 `GET /api/experimental/session/{id}/asset?counts=true&limit=100`，按全部 / 图片 / 视频 / 音频 / 文档筛选并显示计数，本地路径产物可点击「打开」跳转工作区预览；出厂 `opencode.json` 开启 `experimental.session_asset` 与 `experimental.no_project`（临时 server 实测 flag 生效：assets 返回 200 `{data:[],counts:{...}}`，`POST /api/experimental/location/scratch` 返回可用 scratch 目录并可创建会话）。
   - `apps/web/src/services/api.ts` 新增 `jobs` / `cancelJob` / `sessionAssets` 与对应类型；Playwright 临时 server 实测 `/jobs` 显示 2 条任务（1 运行中带进度 30%、1 已完成）并可点取消，`/assets` 显示类型计数与 2 条产物并能打开。
-- 本地打包产物（2026-12-29 14:01）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.14_aarch64.dmg`（344M，两者 SHA-256 一致 `facb72fd18a5547c07a69cbd6705e9286f52e4c671e046692170c422a08a7a0d`）及 `.sha256`；已确认 `runtime.tar` 内 `server/package.json` 的 `@opencode/{client,core,sdk}` 均为 `2.6.7`。未创建 tag / Release，等待用户安装验收。
+- 消息呈现对标 OpenCode TUI 重构（`Chat.tsx` / `Chat.css` / `Markdown.css`）：
+  - assistant 消息去掉外层毛玻璃卡片，正文与工作过程直接平铺在对话画布；连续思考 / 工具调用合并为一个可折叠「工作过程」块（运行中自动展开并显示 spinner，完成后默认收起，头部汇总「思考 2 段 · 读取 2 · 编辑 1」），不再出现多个碎片化「思考过程 / 已探索 / 已工作」块。
+  - 工具行改为紧凑行：状态圆点（完成绿 / 运行中脉冲 / 失败红）+ 图标 + 标签 + 增删行，展开后为左侧竖线缩进详情（命令 / 路径 / 输出 / Diff / 待办）；思考以左侧竖线条目平铺；消息耗时与 tok/s 元信息常显，复制 / 引用按钮同样弱化常显（不再留下透明占位空隙），hover 时增强；用户气泡减轻渐变与阴影；去掉块级 clip-path 写入动画改为轻微淡入；Markdown 正文 0.875rem、代码块与行内代码字号 / 间距微调。
+  - 「工作过程」摘要行改为内容宽度，展开箭头紧跟摘要文字，不再被推到最右侧；展开后的思考 / 工具内容左缩进与摘要对齐。
+  - 验证：`bun run typecheck` 通过；临时 server + Playwright mock 对话（用户消息 + 2 段思考 + 2 次读取 + 1 次编辑 Diff + 最终 Markdown）渲染为 1 个 assistant 消息块、1 个「工作过程」折叠块（关闭态只显示标题摘要，展开显示思考 / 工具 / Diff 层级），正文标题 / 列表 / 加粗正常；截图确认无嵌套卡片、无待机动画。
+- 对齐 TUI 的 Ctrl+B 后台化交互：不再只在个别运行中 shell 工具出现时裁剪显示；本轮有运行中工作（模型执行 / 工具调用 / 排队发送）时，输入框上方常驻提示「按 Ctrl+B 将运行中的工作移到后台」（可点击），Ctrl/Cmd+B 快捷键直接调用 `POST /api/session/{id}/background`（是否实际存在可后台化前台工具由内核判断），成功后提示「已请求把运行中的工作移到后台」并刷新会话；`hasBlockingTool` 检测扩展到 shell/bash/execute/codemode/image/video 等运行中工具。Playwright 验证提示显示、Ctrl+B 与点击均触发 background 接口。
+- 子会话入口收敛到输入框工具栏 + 草稿缓存修复：
+  - 输入框职责收敛为 AI 运行时：项目选择器从输入框工具栏移到顶栏标题左侧（`.topbar-project`，窄容器自动省略名称），输入框工具栏固定为「专家 → 模型 → 子会话」；子会话入口放在模型之后，切换子会话 / 子会话出现或消失都不会挤动专家和模型按钮位置。
+  - `SessionViewSwitcher` 移到输入框 `.composer__tools`；父会话有子会话时常驻（不再只在活跃时出现，已完成的收进「历史」可回看），显示 `⌘/Ctrl+↓` 快捷键徽标；子会话内显示「← 主会话」与 `⌘/Ctrl+↑`。新增 `/children`（别名 `subagents` / `child`）打开子会话菜单、`/parent`（别名 `back`）返回主会话；键盘 `⌘/Ctrl+↓` 切换子会话菜单、`⌘/Ctrl+↑` 返回主会话；菜单改为向上弹出。
+  - `Chatbot` 草稿缓存统一走 `updateDraft` / `saveDraftForKey`：打字、指令与 @ 提及补全、提示词历史、Shift+Enter、引用插入、技能选择、回退还原、附件 token 等所有改动都会写入按会话隔离的草稿缓存；切会话前 `flushDraft`，切回 `loadDraft`；发送失败或 Shell 排队被拒时按原会话还原草稿 / 引用 / 附件，发送准备期间继续输入不会被清空；空草稿移除键并按最近编辑顺序保留 100 条。
+  - 验证：`bun run typecheck`、`bun run test`（server 68 pass / web 9 pass）、`bun run contract:check`（214 operations）全部通过；临时 server（34129 / 34130）+ Playwright 实测：顶栏显示项目选择器 `demo` 并可打开目录选择弹窗，输入框工具栏顺序为「橙子AI → 模型 → 子会话」，父会话（有子会话）与无子会话会话的专家 x=482 / 模型 x=583 位置完全一致；顶栏无子会话入口，输入框工具栏显示子会话按钮与 `⌘↓`，菜单向上展开、点击进入子会话后显示「← 主会话 ⌘↑」，`Meta+↑` 返回主会话、`Meta+↓` 打开菜单；两个会话分别输入草稿后切换可正确恢复各自内容；拦截 prompt 返回 500 时输入框保留「发送失败也要保留这段输入」并给出错误提示；`/children` 打开菜单、`/parent` 在主会话提示「当前已是主会话」；mock 消息截图确认复制 / 引用按钮可见、耗时前无空白占位、「工作过程」箭头紧跟摘要（间距 8.1px）。
+- 本地打包产物（2026-12-29 14:52）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.14_aarch64.dmg`（344M，两者 SHA-256 一致 `43e5f12f0732ee8658ad7935160682e914d90a55491bdc0f206872389b05fa7b`）及 `.sha256`；已确认 `runtime.tar` 内 `server/package.json` 的 `@opencode/{client,core,sdk}` 均为 `2.6.7`。未创建 tag / Release，等待用户安装验收。
 
 ## 0.4.13（2026-12-28）
 

@@ -29,9 +29,6 @@ export interface ChatProps {
   readonly empty?: JSX.Element | undefined
   /** 当前工作目录：本机 file:// 图片走 fs.read 时作为允许读取的根。 */
   readonly base?: string | undefined
-  /** 前台有可后台化工具时，在时间线显示“移到后台”提示行（对齐 TUI）。 */
-  readonly onBackground?: (() => void) | undefined
-  readonly hasBlockingTool?: boolean
   readonly onFork?: (messageID: string) => void
   readonly onRevert?: (messageID: string, restoreFiles: boolean) => void
   /** 把某条消息的文本作为引用插入输入框草稿（hover 显示按钮）。 */
@@ -217,6 +214,7 @@ const AssistantTool = (props: { readonly tool: SessionMessageAssistantTool }) =>
       open={files().length > 0 && files().length <= 2}
     >
       <summary class="tool-chip">
+        <span class="tool-chip__status" data-status={state().status} aria-hidden="true" />
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 19h16M6 15l5-5 4 4 4-7" />
         </svg>
@@ -360,10 +358,9 @@ const formatDuration = (ms: number): string => {
 }
 
 type AssistantPart = SessionMessageAssistant["content"][number]
-type ActivityGroup = "explore" | "work" | "thoughts"
 type PartBlock =
   | { readonly kind: "part"; readonly part: AssistantPart; readonly index: number }
-  | { readonly kind: "group"; readonly group: ActivityGroup; readonly parts: readonly AssistantPart[]; readonly index: number }
+  | { readonly kind: "group"; readonly parts: readonly AssistantPart[]; readonly index: number }
 
 interface QuestionInfo {
   readonly question: string
@@ -535,39 +532,68 @@ const workLabel = (name: string): string => {
   }
 }
 
-const asTool = (part: AssistantPart): SessionMessageAssistantTool | undefined =>
-  part.type === "tool" ? part : undefined
-const asThought = (part: AssistantPart): { readonly text: string } | undefined =>
-  part.type === "reasoning" ? part : undefined
-
 const ActivityGroupView = (props: {
-  readonly group: ActivityGroup
   readonly parts: readonly AssistantPart[]
 }) => {
-  const label = () => groupLabel(props.group, props.parts)
+  const running = () =>
+    props.parts.some(
+      (part) =>
+        part.type === "tool" &&
+        (part.state.status === "running" || part.state.status === "streaming"),
+    )
+  const failed = () =>
+    props.parts.some((part) => part.type === "tool" && part.state.status === "error")
+  const detail = () => {
+    let thoughts = 0
+    const counts = new Map<string, number>()
+    for (const part of props.parts) {
+      if (part.type === "reasoning") {
+        thoughts += 1
+        continue
+      }
+      if (part.type !== "tool") continue
+      const name = partName(part.name)
+      const label = EXPLORATION_TOOLS.has(name) ? explorationLabel(name) : workLabel(name)
+      counts.set(label, (counts.get(label) ?? 0) + 1)
+    }
+    const pieces: string[] = []
+    if (thoughts > 0) pieces.push(`思考 ${thoughts} 段`)
+    for (const [label, count] of counts) pieces.push(`${label} ${count}`)
+    return pieces.join(" · ")
+  }
+  const label = () => (running() ? "正在工作" : failed() ? "工作过程 · 有失败" : "工作过程")
   return (
-    <details class="tool-card explore-card">
-      <summary class="tool-chip">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <Show when={props.group === "thoughts"} fallback={<path d="M4 19h16M6 15l5-5 4 4 4-7" />}>
-            <path d="M12 3a7 7 0 0 0-4 12.7V19h8v-3.3A7 7 0 0 0 12 3Z" />
+    <details class="work-group" open={running()} data-status={running() ? "running" : failed() ? "error" : "done"}>
+      <summary class="work-group__summary">
+        <span class="work-group__icon" aria-hidden="true">
+          <Show when={running()} fallback={<svg viewBox="0 0 24 24"><path d="M4 19h16M6 15l5-5 4 4 4-7" /></svg>}>
+            <i />
           </Show>
-        </svg>
-        <span class="tool-chip__label">{label().verb}</span>
-        <small>{label().detail}</small>
+        </span>
+        <span class="work-group__label">{label()}</span>
+        <small class="work-group__detail">{detail()}</small>
         <svg class="tool-card__chevron" viewBox="0 0 24 24" aria-hidden="true">
           <path d="m9 6 6 6-6 6" />
         </svg>
       </summary>
-      <div class="tool-card__body explore-card__body">
+      <div class="work-group__body">
         <For each={props.parts}>
           {(part) => (
             <>
-              <Show when={asTool(part)}>
-                {(tool) => <AssistantTool tool={tool()} />}
+              <Show when={part.type === "reasoning"}>
+                <div class="work-thought">
+                  <span class="work-thought__label">思考</span>
+                  <p>{part.type === "reasoning" ? part.text : ""}</p>
+                </div>
               </Show>
-              <Show when={asThought(part)}>
-                {(thought) => <p class="group-thought">{thought().text}</p>}
+              <Show when={part.type === "tool" ? part : undefined}>
+                {(tool) =>
+                  partName(tool().name) === "question" ? (
+                    <QuestionCard tool={tool()} />
+                  ) : (
+                    <AssistantTool tool={tool()} />
+                  )
+                }
               </Show>
             </>
           )}
@@ -577,59 +603,29 @@ const ActivityGroupView = (props: {
   )
 }
 
-/** 可折叠为“工作”的工具：执行命令、改文件、起子任务等（对齐 TUI toolRule 的 line/file/event）。 */
-const WORK_TOOLS = new Set([
-  "shell", "bash", "execute",
-  "edit", "write", "patch", "apply_patch", "applypatch",
-  "subagent", "task", "webfetch", "websearch",
-])
-
-const activityKind = (part: AssistantPart): ActivityGroup | undefined => {
-  if (part.type === "reasoning") return "thoughts"
-  if (part.type !== "tool") return undefined
-  const name = partName(part.name)
-  if (EXPLORATION_TOOLS.has(name)) return "explore"
-  if (WORK_TOOLS.has(name)) return "work"
-  return undefined
-}
-
+/** 连续的非正文步骤（思考 / 工具调用）合并为一个可折叠的「工作过程」，与 TUI 的工作块一致。 */
 const groupParts = (parts: readonly AssistantPart[]): readonly PartBlock[] => {
   const blocks: PartBlock[] = []
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index]
     if (part === undefined) continue
-    const kind = activityKind(part)
-    if (kind !== undefined) {
-      const group: AssistantPart[] = [part]
-      let cursor = index + 1
-      while (cursor < parts.length) {
-        const next = parts[cursor]
-        if (next === undefined || activityKind(next) !== kind) break
-        group.push(next)
-        cursor += 1
-      }
-      if (group.length > 1) {
-        blocks.push({ kind: "group", group: kind, parts: group, index })
-        index = cursor - 1
-        continue
-      }
+    if (part.type === "text") {
+      blocks.push({ kind: "part", part, index })
+      continue
     }
-    blocks.push({ kind: "part", part, index })
+    const group: AssistantPart[] = [part]
+    let cursor = index + 1
+    while (cursor < parts.length) {
+      const next = parts[cursor]
+      if (next === undefined || next.type === "text") break
+      group.push(next)
+      cursor += 1
+    }
+    if (group.length > 1) blocks.push({ kind: "group", parts: group, index })
+    else blocks.push({ kind: "part", part, index })
+    index = cursor - 1
   }
   return blocks
-}
-
-/** TUI 风格折叠标题：按主模式命名（编辑/运行/探索/思考）+ 计数。 */
-const groupLabel = (group: ActivityGroup, parts: readonly AssistantPart[]): { verb: string; detail: string } => {
-  if (group === "thoughts") return { verb: "思考过程", detail: `${parts.length} 段` }
-  const counts = new Map<string, number>()
-  for (const part of parts) {
-    if (part.type !== "tool") continue
-    const label = group === "explore" ? explorationLabel(part.name) : workLabel(part.name)
-    counts.set(label, (counts.get(label) ?? 0) + 1)
-  }
-  const detail = [...counts].map(([label, count]) => `${label} ${count}`).join(" · ")
-  return { verb: group === "explore" ? "已探索" : "已工作", detail }
 }
 
 const PartView = (props: {
@@ -747,9 +743,11 @@ const Assistant = (props: {
         <strong>{agent()}</strong>
         <span class="message__model">{model()}</span>
         <span class="grow" />
-        <span class="message__state" classList={{ "is-done": !streaming() }}>
-          {streaming() ? "进行中" : error() ? "失败" : "已完成"}
-        </span>
+        <Show when={streaming() || error()}>
+          <span class="message__state" classList={{ "is-done": !streaming() }}>
+            {streaming() ? "进行中" : "失败"}
+          </span>
+        </Show>
       </header>
       <div class="assistant-flow">
         <Index each={blocks()}>
@@ -786,7 +784,7 @@ const Assistant = (props: {
                 }
               >
                 {(value) => (
-                  <ActivityGroupView group={value().group} parts={value().parts} />
+                  <ActivityGroupView parts={value().parts} />
                 )}
               </Show>
             )
@@ -1494,14 +1492,6 @@ export const Chat = (props: ChatProps) => {
             )
           }}
         </Index>
-        <Show when={props.hasBlockingTool && props.onBackground}>
-          <div class="background-hint-row">
-            <button type="button" class="background-hint" onClick={() => props.onBackground?.()}>
-              <span class="background-hint__label">移到后台</span>
-              <kbd class="background-hint__key">⌘/Ctrl+B</kbd>
-            </button>
-          </div>
-        </Show>
         <Show when={props.sending && !blocks().some((block) => block.kind === "assistant")}>
           <article class="message message--assistant pending-assistant">
             <div class="message__bubble">

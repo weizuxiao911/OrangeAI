@@ -102,11 +102,9 @@
   flex: none;
 }
 /* 对话面板变窄（如右侧工作区展开时）：顶栏只保留标题、上下文用量、
-   新建会话与历史会话；运行状态、时长、子会话入口让位给标题。
-   选择器带上 .topbar 提高优先级，避免被后面的 .topbar__info 覆盖。 */
+   新建会话与历史会话；运行状态让位给标题（子会话入口已收敛到输入框工具栏）。 */
 @container (max-width: 40rem) {
-  .topbar .topbar__info--status,
-  .topbar .session-view__children-wrap {
+  .topbar .topbar__info--status {
     display: none;
   }
 }
@@ -662,6 +660,55 @@
   align-items: center;
   gap: 0.375rem;
   min-width: 0;
+}
+/* 项目选择器放在顶栏：输入框工具栏只保留 AI 运行时（专家 / 模型 / 子会话）。 */
+.topbar-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 11rem;
+  height: 1.75rem;
+  padding: 0 0.4375rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--tone-brown) 5%, transparent);
+  color: var(--fg-muted);
+  font-size: 0.7188rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.topbar-project:hover {
+  background: color-mix(in srgb, var(--tone-brown) 9%, transparent);
+  color: var(--fg);
+}
+.topbar-project__folder {
+  width: 0.9375rem;
+  height: 0.9375rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.topbar-project__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar-project__chevron {
+  width: 0.6875rem;
+  height: 0.6875rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.65;
 }
 
 .topbar__dot {
