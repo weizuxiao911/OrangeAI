@@ -56,7 +56,6 @@ import {
 } from "../../services/sessionStatus"
 import { clearSessionUnread, markSessionUnread } from "../../services/sessionUnread"
 import { formatElapsedFull } from "../../services/duration"
-import { isDark, setThemeMode } from "../../services/theme"
 import {
   codingLocationFromURL,
   configSectionFromLocation,
@@ -177,31 +176,6 @@ const emptyCatalog: Catalog = {
   integrations: [],
   defaultModel: null,
 }
-
-/** 顶栏主题切换：图标表示点它之后会切换到的主题（当前暗色→太阳切浅色）。 */
-const ThemeToggle = () => (
-  <button
-    type="button"
-    class="topbar__workbench-toggle topbar__theme-toggle"
-    aria-label={isDark() ? "切换到浅色主题" : "切换到深色主题"}
-    title={isDark() ? "切换到浅色主题" : "切换到深色主题"}
-    onClick={() => setThemeMode(isDark() ? "light" : "dark")}
-  >
-    <Show
-      when={isDark()}
-      fallback={
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" />
-        </svg>
-      }
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="4" />
-        <path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-      </svg>
-    </Show>
-  </button>
-)
 
 interface ProjectChoice {
   readonly id: string
@@ -1387,39 +1361,60 @@ export const Chatbot = (props: ChatbotProps) => {
     refreshWorkspace: () => setWorkspaceRefreshNonce((value) => value + 1),
     // 当前窗口的运行时信息 + 当前站点可读的 Cookie（HttpOnly 的浏览器不暴露给 JS）。
     openURL: (url) => openBrowser(url),
-    // 读取内置浏览器当前页面的内容：同源页面可读，跨域页面受浏览器同源策略限制。
-    // 刚打开地址时页面可能还没加载完，短暂等待正文出现再返回。
+    // 读取内置浏览器当前页面的内容：内置浏览器已改为受管 Chromium（/api/browser/user/*），
+    // 通过服务端快照读取，不受 iframe 同源限制；刚打开地址时短暂等待正文出现。
     readPage: async (): Promise<PageContent> => {
       const wait = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms))
+      const stateResponse = await fetch("/api/browser/user/state", {
+        headers: { accept: "application/json" },
+      }).catch(() => undefined)
+      if (!stateResponse?.ok) return { ok: false, error: "无法连接内置浏览器" }
+      const state = (await stateResponse.json().catch(() => ({}))) as {
+        readonly ready?: boolean
+        readonly url?: string
+      }
+      if (!state.ready || typeof state.url !== "string" || !/^https?:\/\//i.test(state.url)) {
+        return { ok: false, error: "内置浏览器没有打开页面" }
+      }
+      let lastUrl = state.url
       for (let attempt = 0; attempt < 12; attempt += 1) {
-        const frame = document.querySelector<HTMLIFrameElement>(".browser-panel__frame")
-        if (!frame) return { ok: false, error: "内置浏览器没有打开页面" }
-        const url = frame.src
         try {
-          const doc = frame.contentDocument
-          if (!doc) {
-            return {
-              ok: false,
-              url,
-              error: "该页面跨域，浏览器不允许读取其内容；可在系统浏览器打开，或让我用网页抓取工具读取",
+          const snapshotResponse = await fetch("/api/browser/user/snapshot", {
+            headers: { accept: "application/json" },
+          })
+          if (snapshotResponse.ok) {
+            const snapshot = (await snapshotResponse.json()) as {
+              readonly ok?: boolean
+              readonly url?: string
+              readonly title?: string
+              readonly text?: string
             }
-          }
-          const text = doc.body?.innerText ?? ""
-          if (doc.readyState === "complete" && text.trim().length > 0) {
-            return {
-              ok: true,
-              url,
-              title: doc.title,
-              text,
-              html: doc.documentElement?.outerHTML ?? "",
+            lastUrl = typeof snapshot.url === "string" ? snapshot.url : lastUrl
+            const text = typeof snapshot.text === "string" ? snapshot.text : ""
+            if (snapshot.ok && text.trim().length > 0) {
+              const htmlResponse = await fetch("/api/browser/user/evaluate", {
+                method: "POST",
+                headers: { "content-type": "application/json", accept: "application/json" },
+                body: JSON.stringify({ expression: "document.documentElement?.outerHTML ?? ''" }),
+              }).catch(() => undefined)
+              const htmlPayload = htmlResponse?.ok
+                ? ((await htmlResponse.json().catch(() => ({}))) as { readonly value?: unknown })
+                : undefined
+              return {
+                ok: true,
+                url: lastUrl,
+                title: typeof snapshot.title === "string" ? snapshot.title : "",
+                text,
+                html: typeof htmlPayload?.value === "string" ? htmlPayload.value : "",
+              }
             }
           }
         } catch (error) {
-          return { ok: false, url, error: error instanceof Error ? error.message : "读取页面失败" }
+          return { ok: false, url: lastUrl, error: error instanceof Error ? error.message : "读取页面失败" }
         }
         await wait(250)
       }
-      return { ok: false, error: "页面仍在加载，请稍后再试" }
+      return { ok: false, url: lastUrl, error: "页面仍在加载，请稍后再试" }
     },
     getSession: (): Promise<SessionSnapshot> => {
       const decode = (value: string): string => {
@@ -5537,103 +5532,80 @@ export const Chatbot = (props: ChatbotProps) => {
             </svg>
           </button>
           <div class="topbar__title-wrap">
-            <Show when={activePanel() === "chat" || activePanel() === "task" || isConfigSection(activePanel())}>
-              <button
-                type="button"
-                class="topbar-project"
-                title={
-                  selectedProject()
-                    ? `项目：${selectedProject()!.label}\n${selectedProject()!.canonical}\n点击切换项目`
-                    : "选择项目"
-                }
-                aria-label={selectedProject() ? `切换项目：${selectedProject()!.label}` : "选择项目"}
-                aria-haspopup="dialog"
-                aria-expanded={projectOpen()}
-                onClick={() => openProjectPicker()}
-              >
-                <svg class="topbar-project__folder" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 17.5V8.8c0-.7.6-1.3 1.3-1.3h4.1l1.7 1.7h7.6c.7 0 1.3.6 1.3 1.3v7c0 .7-.6 1.3-1.3 1.3H5.3c-.7 0-1.3-.6-1.3-1.3Z" />
-                </svg>
-                <span class="topbar-project__label">{selectedProject()?.label ?? "选择项目"}</span>
-                <svg class="topbar-project__chevron" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m7 10 5 5 5-5" />
-                </svg>
-              </button>
-            </Show>
-            <Show
-              when={titleEditing() && activePanel() === "chat" && session()}
-              fallback={
-                <div class="topbar__session" classList={{ "is-editable": activePanel() === "chat" && session() !== null }}>
-                  <button
-                    type="button"
-                    class="topbar__title"
-                    classList={{ "is-editable": activePanel() === "chat" && session() !== null }}
-                    title={activePanel() === "chat" && session() ? "点击编辑会话标题（Enter 保存 · Esc 取消）" : undefined}
-                    onClick={() => {
-                      if (activePanel() === "chat" && session()) startTitleEdit()
-                    }}
-                  >
-                    {isConfigSection(activePanel())
-                      ? "应用管理"
-                      : sessionDisplayTitle() ??
-                        (scene() === "video"
-                          ? "视频创作"
-                          : scene() === "coding"
-                            ? "编程开发"
-                            : scene() === "game"
-                              ? "游戏制作"
-                              : scene() === "creative"
-                                ? "创意制造"
-                                : scene() === "testing"
-                                  ? "功能测试"
-                                : scene() === "task"
-                                  ? "定时任务"
-                                  : "开始对话")}
-                  </button>
-                  <Show when={activePanel() === "chat" && session()}>
+              <Show
+                when={titleEditing() && activePanel() === "chat" && session()}
+                fallback={
+                  <div class="topbar__session" classList={{ "is-editable": activePanel() === "chat" && session() !== null }}>
                     <button
                       type="button"
-                      class="topbar__title-edit"
-                      title="重命名会话"
-                      aria-label="重命名会话"
-                      onClick={() => startTitleEdit()}
+                      class="topbar__title"
+                      classList={{ "is-editable": activePanel() === "chat" && session() !== null }}
+                      title={activePanel() === "chat" && session() ? "点击编辑会话标题（Enter 保存 · Esc 取消）" : undefined}
+                      onClick={() => {
+                        if (activePanel() === "chat" && session()) startTitleEdit()
+                      }}
                     >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M4 20h4l10.2-10.2a2 2 0 0 0-2.8-2.8L5.2 17.2 4 20Z" />
-                        <path d="m13.2 8.2 2.6 2.6" />
-                      </svg>
+                      {isConfigSection(activePanel())
+                        ? "应用管理"
+                        : sessionDisplayTitle() ??
+                          (scene() === "video"
+                            ? "视频创作"
+                            : scene() === "coding"
+                              ? "编程开发"
+                              : scene() === "game"
+                                ? "游戏制作"
+                                : scene() === "creative"
+                                  ? "创意制造"
+                                  : scene() === "testing"
+                                    ? "功能测试"
+                                  : scene() === "task"
+                                    ? "定时任务"
+                                    : "开始对话")}
                     </button>
-                  </Show>
+                    <Show when={activePanel() === "chat" && session()}>
+                      <button
+                        type="button"
+                        class="topbar__title-edit"
+                        title="重命名会话"
+                        aria-label="重命名会话"
+                        onClick={() => startTitleEdit()}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M4 20h4l10.2-10.2a2 2 0 0 0-2.8-2.8L5.2 17.2 4 20Z" />
+                          <path d="m13.2 8.2 2.6 2.6" />
+                        </svg>
+                      </button>
+                    </Show>
+                  </div>
+                }
+              >
+                <div class="topbar__title-editor">
+                  <span class="topbar__title-field">
+                    <span class="topbar__title-mirror" aria-hidden="true">{titleDraft() || " "}</span>
+                    <input
+                      ref={titleInput}
+                      class="topbar__title-input"
+                      value={titleDraft()}
+                      placeholder="输入会话标题"
+                      aria-label="会话标题"
+                      spellcheck={false}
+                      onInput={(event) => setTitleDraft(event.currentTarget.value)}
+                      onBlur={() => void commitTitleEdit()}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && !event.isComposing) {
+                          event.preventDefault()
+                          void commitTitleEdit()
+                        } else if (event.key === "Escape") {
+                          event.preventDefault()
+                          setTitleDraft(session()?.title ?? "")
+                          setTitleEditing(false)
+                        }
+                      }}
+                    />
+                  </span>
+                  <span class="topbar__title-hint" aria-hidden="true">Enter 保存 · Esc 取消</span>
                 </div>
-              }
-            >
-              <div class="topbar__title-editor">
-                <span class="topbar__title-field">
-                  <span class="topbar__title-mirror" aria-hidden="true">{titleDraft() || " "}</span>
-                  <input
-                    ref={titleInput}
-                    class="topbar__title-input"
-                    value={titleDraft()}
-                    placeholder="输入会话标题"
-                    aria-label="会话标题"
-                    spellcheck={false}
-                    onInput={(event) => setTitleDraft(event.currentTarget.value)}
-                    onBlur={() => void commitTitleEdit()}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && !event.isComposing) {
-                        event.preventDefault()
-                        void commitTitleEdit()
-                      } else if (event.key === "Escape") {
-                        event.preventDefault()
-                        setTitleDraft(session()?.title ?? "")
-                        setTitleEditing(false)
-                      }
-                    }}
-                  />
-                </span>
-                <span class="topbar__title-hint" aria-hidden="true">Enter 保存 · Esc 取消</span>
-              </div>
-            </Show>
+              </Show>
           </div>
           <div class="topbar__right">
           <Show when={activePanel() === "chat" || activePanel() === "task"}>
@@ -5926,7 +5898,6 @@ export const Chatbot = (props: ChatbotProps) => {
                 </button>
               </Show>
             </Show>
-            <ThemeToggle />
             <Show when={(activePanel() === "chat" || activePanel() === "task" || isConfigSection(activePanel())) && !workbenchOpen()}>
             <button
               type="button"

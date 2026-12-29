@@ -4,7 +4,7 @@
 
 工作区顶栏有两个独立入口，各自打开自己的面板：
 
-1. **内置浏览器（地球图标）**：当前按之前方案使用 iframe（`BrowserPanel.tsx`）——地址栏、后退/前进/刷新、最近访问、在系统浏览器打开；页面由宿主浏览器直接渲染，用户原生交互；受 `X-Frame-Options` / `CSP frame-ancestors` 限制的站点可用 `↗` 在系统浏览器打开。工作区 URL 用 `?browser=` 记录地址。
+1. **内置浏览器（地球图标）**：`BrowserPanel.tsx` 使用独立受管 Chromium（`/api/browser/user/*`）+ `BrowserSurface` 画面——地址栏、后退/前进/刷新、最近访问、在系统浏览器打开；**不使用 iframe / sandbox / 任何嵌入或跳转拦截**，重定向、302、JS 跳转、Cookie 与登录流程与普通浏览器一致，不受 `X-Frame-Options` / `CSP frame-ancestors` 限制；地址栏随页面重定向自动同步。工作区 URL 用 `?browser=` 记录当前实际地址。
 2. **AI 操作画面（AI 图标，`AgentBrowserPanel.tsx`）**：橙子AI 专属自动化浏览器，通过 `/api/browser/*` 与 `web.*` 工具操作独立 headless Chrome/Edge/Chromium（CDP），与用户内置浏览器、窗口和焦点完全隔离。面板实时显示截图，可直接点击、滚动、输入介入；画面内叠加模拟鼠标光标：移动、点击波纹、输入中/按键气泡，按动作刷新截图，让用户看到交互全过程。
 3. **独立 AI 操作窗口（`/agent-browser/<sessionID>`，`AgentBrowserWindow.tsx`）**：与内置浏览器/用户桌面分离的独立浏览器窗口，整窗只承载该会话的隔离页面；可移到另一块屏幕或桌面，不占工作区。有独立地址栏（人工输入网址会自动接管）、前进/后退/刷新、控制权切换与模拟光标。由用户手动从面板点 ⧉ 打开（不自动弹窗），窗口存活期间工作区面板只显示「已在独立窗口打开」提示，避免两个视图争抢同一 viewport。
 
@@ -50,7 +50,7 @@
 - AI 浏览器后端纯 TypeScript + CDP，不依赖 macOS 专有 API；macOS / Windows / Linux 共用。
 - 自动查找：`CHROME_PATH`、macOS 的 Chrome/Edge/Chromium/Brave、Windows 的 `%LOCALAPPDATA%` / `%PROGRAMFILES%` / `%PROGRAMFILES(X86)%` 下 Chrome/Edge/Chromium/Brave、Playwright 缓存、Linux 命令行。
 - `--headless=new --remote-debugging-port=0 --user-data-dir=<profile>`；清理同 profile 残留锁（兼容 Windows 锁文件）；`DevToolsActivePort` 就绪后 WebSocket 连接；server 关闭时终止 Chrome。
-- 内置浏览器（iframe）本身是标准 Web 能力，两个平台一致；受嵌入限制的站点用 `↗` 在系统浏览器打开。
+- 内置浏览器与 AI 浏览器共用受管 Chromium 后端（独立 profile，`/api/browser/user`），不依赖 iframe / sandbox，跨平台一致；没有嵌入限制或重定向拦截。
 
 
 ## 会话级隔离与工作区协作（内置集成）

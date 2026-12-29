@@ -177,7 +177,8 @@ button.workbench-panel__crumb:hover {
     background 0.14s ease;
 }
 
-.workbench-panel__refresh {
+.workbench-panel__refresh,
+.workbench-panel__theme {
   width: 1.75rem;
   height: 1.75rem;
   flex: none;
@@ -190,18 +191,21 @@ button.workbench-panel__crumb:hover {
     background 0.14s ease;
 }
 
-.workbench-panel__refresh:hover {
+.workbench-panel__refresh:hover,
+.workbench-panel__theme:hover {
   background: color-mix(in srgb, var(--tone-brown) 6%, transparent);
   color: var(--fg);
 }
 
-.workbench-panel__refresh svg {
+.workbench-panel__refresh svg,
+.workbench-panel__theme svg {
   width: 0.9375rem;
   height: 0.9375rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
   stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .workbench-panel__fullscreen {

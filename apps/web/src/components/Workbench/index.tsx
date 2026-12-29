@@ -10,6 +10,7 @@ import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fil
 import { writeWorkbenchState, type ConfigSection } from "../../services/route"
 import { api } from "../../services/api"
 import { findRepoRoot, pathKey, resolveWorkspacePath } from "../../services/workspacePaths"
+import { isDark, setThemeMode } from "../../services/theme"
 import "./Workbench.css"
 
 export interface WorkbenchProps {
@@ -347,7 +348,7 @@ export const Workbench = (props: WorkbenchProps) => {
             classList={{ "is-active": props.browser !== undefined && !agentOpen() }}
             aria-pressed={props.browser !== undefined && !agentOpen()}
             aria-label={props.browser !== undefined && !agentOpen() ? "关闭内置浏览器" : "打开内置浏览器"}
-            title={props.browser !== undefined && !agentOpen() ? "关闭内置浏览器，回到文件" : "内置浏览器（地址栏 / 前进后退 / 刷新；禁止嵌入的站点用 ↗ 在系统浏览器打开）"}
+            title={props.browser !== undefined && !agentOpen() ? "关闭内置浏览器，回到文件" : "内置浏览器（受管 Chromium：支持重定向与登录，地址栏 / 前进后退 / 刷新）"}
             onClick={() => {
               if (props.browser !== undefined && !agentOpen()) {
                 props.onBrowserClose()
@@ -384,6 +385,27 @@ export const Workbench = (props: WorkbenchProps) => {
             </svg>
           </button>
         </Show>
+        <button
+          type="button"
+          class="workbench-panel__theme"
+          aria-label={isDark() ? "切换到浅色主题" : "切换到深色主题"}
+          title={isDark() ? "切换到浅色主题" : "切换到深色主题"}
+          onClick={() => setThemeMode(isDark() ? "light" : "dark")}
+        >
+          <Show
+            when={isDark()}
+            fallback={
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" />
+              </svg>
+            }
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+            </svg>
+          </Show>
+        </button>
         <button
           type="button"
           class="workbench-panel__refresh"
