@@ -457,13 +457,15 @@ func runCli(_ args: [String]) -> Never {
             screenCapture = CGPreflightScreenCaptureAccess()
         }
         var settingsOpened: [String] = []
-        // macOS 每个应用的系统授权弹窗通常只弹一次；已拒绝或已跳过时，
-        // 直接打开对应设置面板，让 AI 在运行中动态引导用户完成授权。
-        if !accessibility {
+        // AI 的普通权限请求只触发系统授权提示，不自动拉起系统设置；
+        // 只有用户显式点击「请求权限」（带 open-settings）时才打开对应面板，
+        // 避免权限尚未生效时每次调用都弹系统设置窗口。
+        let openSettings = args.contains("open-settings")
+        if openSettings && !accessibility {
             openPrivacyPane("Privacy_Accessibility")
             settingsOpened.append("accessibility")
         }
-        if !screenCapture {
+        if openSettings && !screenCapture {
             openPrivacyPane("Privacy_ScreenCapture")
             settingsOpened.append("screenCapture")
         }

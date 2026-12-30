@@ -23,6 +23,42 @@ export const openImagePreview = (src: string, name: string): void => {
   openPreview({ kind: "image", src, name })
 }
 
+interface DisplayQuote {
+  readonly token: string
+  readonly kind: "element" | "text"
+  readonly path: string
+  readonly meta: string
+  readonly fileName: string
+  readonly content: string
+}
+
+/**
+ * 从用户消息文本中拆出工作区引用块（[Quote N] + 围栏内容）。
+ * 发送给模型的仍是完整文本；气泡展示时改渲染成引用卡片，避免整段 HTML 平铺。
+ */
+const extractQuoteBlocks = (raw: string): { readonly text: string; readonly quotes: readonly DisplayQuote[] } => {
+  const pattern = /(?:^|\n)\[Quote (\d+)\] (元素引用|文本引用) · ([^\n]+)\n```([^\n`]*)\n([\s\S]*?)\n```(?=\n|$)/g
+  const quotes: DisplayQuote[] = []
+  const text = raw
+    .replace(pattern, (_match, index: string, kindLabel: string, header: string, _language: string, content: string) => {
+      const parts = header.split(" · ")
+      const path = parts[0] ?? header
+      const meta = parts.slice(1).join(" · ")
+      quotes.push({
+        token: `[Quote ${index}]`,
+        kind: kindLabel === "元素引用" ? "element" : "text",
+        path,
+        meta,
+        fileName: path.split(/[\\/]/).filter(Boolean).pop() ?? path,
+        content,
+      })
+      return "\n"
+    })
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+  return { text, quotes }
+}
+
 export interface ChatProps {
   readonly messages: readonly SessionMessageInfo[]
   readonly sending: boolean
@@ -899,10 +935,10 @@ const UserCard = (props: {
     return count
   }
   // 附件占位符（[Image N]/[File N]）是给模型定位用的，气泡里由缩略图表达，
-  // 展示时整行剔除，避免出现「一串占位符 + 缩略图」的冗余。
-  const displayText = (): string => {
+  // 展示时整行剔除，避免出现「一串占位符 + 缩略图」的冗余；引用块单独拆成卡片。
+  const parsed = createMemo(() => {
     const raw = text()
-    if (files().length === 0) return raw
+    if (files().length === 0) return extractQuoteBlocks(raw)
     const tokens = new Set(
       files().map((file) =>
         (file.mime ?? "").startsWith("image/")
@@ -910,17 +946,57 @@ const UserCard = (props: {
           : `[File ${ordinal(file, false)}]`,
       ),
     )
-    return raw
+    const withoutAttachments = raw
       .split("\n")
       .filter((line) => !tokens.has(line.trim()))
       .join("\n")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim()
-  }
+    return extractQuoteBlocks(withoutAttachments)
+  })
+  const displayText = (): string => parsed().text
+  const quotes = (): readonly DisplayQuote[] => parsed().quotes
   return (
     <article class="message message--user">
       <div class="message__stack">
         <div class="message__bubble">
+          <Show when={quotes().length > 0}>
+            <div class="message__quotes">
+              <For each={quotes()}>
+                {(quote) => (
+                  <details class="message__quote" data-kind={quote.kind}>
+                    <summary
+                      class="message__quote-head"
+                      title={`${quote.token} ${quote.path}${quote.meta ? ` · ${quote.meta}` : ""}`}
+                    >
+                      <span class="message__quote-icon" aria-hidden="true">引</span>
+                      <span class="message__quote-info">
+                        <strong class="message__quote-token">{quote.token}</strong>
+                        <span class="message__quote-summary">
+                          {quote.kind === "element" ? "元素引用" : "文本引用"} · {quote.fileName}
+                          {quote.meta ? ` · ${quote.meta}` : ""}
+                        </span>
+                      </span>
+                      <i class="message__quote-chevron" aria-hidden="true" />
+                    </summary>
+                    <div class="message__quote-body">
+                      <div class="message__quote-path" title={quote.path}>
+                        {quote.path}
+                      </div>
+                      <Show
+                        when={quote.kind === "text"}
+                        fallback={
+                          <pre class="message__quote-code">
+                            <code>{quote.content}</code>
+                          </pre>
+                        }
+                      >
+                        <div class="message__quote-text">{quote.content}</div>
+                      </Show>
+                    </div>
+                  </details>
+                )}
+              </For>
+            </div>
+          </Show>
           <Show when={displayText().length > 0}>
             <div class="message__user-text">{displayText()}</div>
           </Show>

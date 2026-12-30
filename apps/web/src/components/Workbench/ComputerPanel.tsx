@@ -83,7 +83,7 @@ export const ComputerPanel = (props: ComputerPanelProps) => {
       const response = await fetch("/api/computer/request-permissions", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: "{}",
+        body: JSON.stringify({ openSettings: true }),
       }).catch(() => null)
       if (response?.ok) {
         const data = (await response.json().catch(() => null)) as { permissions?: ComputerPermissions } | null

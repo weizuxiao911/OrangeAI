@@ -875,6 +875,10 @@ export const Chatbot = (props: ChatbotProps) => {
     readonly title: string
     readonly detail: string
     readonly content: string
+    readonly kind: "element" | "text"
+    readonly fileName: string
+    /** 输入框内容里的占位符，与附件 [Image N] / [File N] 同类。 */
+    readonly token: string
   }
   const [contextChips, setContextChips] = createSignal<readonly ComposerContextChip[]>([])
   let contextChipsKey: string | undefined
@@ -884,12 +888,73 @@ export const Chatbot = (props: ChatbotProps) => {
     contextChipsKey = key
     setContextChips([])
   })
+  const labelContextChips = (
+    chips: readonly ComposerContextChip[],
+  ): readonly ComposerContextChip[] =>
+    chips.map((chip, index) => ({ ...chip, token: `[Quote ${index + 1}]` }))
+  const contextChipSummary = (chip: ComposerContextChip): string => {
+    const source =
+      chip.fileName ||
+      chip.detail.split(/[\\/]/).filter(Boolean).pop() ||
+      "工作区"
+    if (chip.kind === "element") return `元素引用 · ${source}`
+    const meta = chip.title && chip.title !== "选中文本" ? ` · ${chip.title}` : ""
+    return `文本引用 · ${source}${meta}`
+  }
+  const insertContextToken = (token: string): void => {
+    const element = composerInput
+    const insertion =
+      element && document.activeElement === element
+        ? { start: element.selectionStart, end: element.selectionEnd }
+        : { start: draft().length, end: draft().length }
+    const text = draft()
+    const before = text.slice(0, insertion.start)
+    const after = text.slice(insertion.end)
+    const lead = before.length > 0 && !/[\s\n]$/.test(before) ? " " : ""
+    const trail = after.length > 0 && !/^[\s\n]/.test(after) ? " " : ""
+    updateDraft(`${before}${lead}${token}${trail}${after}`)
+    const cursor = (before + lead + token).length
+    requestAnimationFrame(() => {
+      element?.focus()
+      element?.setSelectionRange(cursor, cursor)
+    })
+  }
   const addContextChip = (context: AskContextPayload): void => {
-    setContextChips((list) => [
-      ...list,
-      { id: crypto.randomUUID(), title: context.title, detail: context.detail, content: context.content },
-    ])
+    const current = contextChips()
+    const chip: ComposerContextChip = {
+      id: crypto.randomUUID(),
+      title: context.title,
+      detail: context.detail,
+      content: context.content,
+      kind: context.kind ?? "text",
+      fileName:
+        context.fileName ??
+        context.detail.split(/[\\/]/).filter(Boolean).pop() ??
+        "工作区",
+      token: "",
+    }
+    const next = labelContextChips([...current, chip])
+    const added = next[next.length - 1]!
+    setContextChips(next)
+    insertContextToken(added.token)
     queueMicrotask(() => composerInput?.focus())
+  }
+  const removeContextChip = (id: string): void => {
+    const current = contextChips()
+    const removed = current.find((chip) => chip.id === id)
+    if (!removed) return
+    const remaining = labelContextChips(current.filter((chip) => chip.id !== id))
+    let text = draft()
+    if (removed.token.length > 0) text = text.replace(removed.token, "")
+    for (const chip of remaining) {
+      const previous = current.find((item) => item.id === chip.id)
+      if (previous && previous.token !== chip.token && previous.token.length > 0) {
+        text = text.replace(previous.token, chip.token)
+      }
+    }
+    text = text.replace(/[ \t]+\n/g, "\n").trimEnd()
+    setContextChips(remaining)
+    updateDraft(text)
   }
   const sidebarMedia = window.matchMedia("(max-width: 767px)")
   const initialWorkbenchLocation = workbenchLocationFromURL()
@@ -3565,7 +3630,10 @@ export const Chatbot = (props: ChatbotProps) => {
   const send = async (mode: "steer" | "queue" = "steer") => {
     const rawText = draft().trim()
     // 工作区引用卡片并入本条消息，输入框本身只保留用户自己的文字。
-    const chipText = contextChips().map((chip) => chip.content).join("\n\n")
+    // 每条引用带 [Quote N] 占位符与语义头，模型能区分引用类型与来源。
+    const chipText = contextChips()
+      .map((chip) => `${chip.token} ${chip.content}`)
+      .join("\n\n")
     const merged = [chipText, rawText].filter((part) => part.length > 0).join("\n\n")
     if (!merged && attachments().length === 0) return
     const text = ensureAttachmentTokens(merged, attachments())
@@ -3810,6 +3878,59 @@ export const Chatbot = (props: ChatbotProps) => {
   const currentWorkDirectory = (): string | undefined => {
     const current = session()
     return current ? sessionDirectory(current) : selectedProject()?.canonical
+  }
+
+  /** 页面桥调起 AI：默认发起一个独立新会话并把最终文本结果返回给页面。 */
+  const runPageAI = async (input: string, options?: unknown): Promise<string> => {
+    const text = typeof input === "string" ? input.trim() : ""
+    if (text.length === 0) throw new Error("提示词不能为空")
+    const record =
+      typeof options === "object" && options !== null
+        ? (options as Record<string, unknown>)
+        : {}
+    let sessionID =
+      typeof record.sessionID === "string" && record.sessionID.trim().length > 0
+        ? record.sessionID.trim()
+        : undefined
+    if (sessionID === undefined) {
+      const directory = currentWorkDirectory() ?? workspaceDirectory()
+      if (!directory) throw new Error("尚未选择工作目录")
+      const model = selected()
+      if (!model) throw new Error("请先选择模型")
+      const created = await api.createSession({
+        model: modelRef(model, selectedVariant()),
+        ...(selectedAgent() ? { agent: selectedAgent()!.id } : {}),
+        location: { directory },
+        metadata: { scene: scene(), source: "page-bridge" },
+      })
+      sessionID = created.id
+      void refreshProjects()
+      scheduleSessionsRefresh()
+    }
+    const targetID = sessionID
+    const existing = await api
+      .messages(targetID, { limit: 100, order: "desc" })
+      .then((page) => new Set(page.data.map((message) => message.id)))
+      .catch(() => new Set<string>())
+    await api.prompt(targetID, text)
+    await api.waitSession(targetID)
+    const page = await api.messages(targetID, { limit: 200, order: "asc" })
+    const fresh = page.data.filter((message) => !existing.has(message.id))
+    const relevant = fresh.length > 0 ? fresh : page.data.slice(-8)
+    const replies: string[] = []
+    let failure = ""
+    for (const message of relevant) {
+      if (message.type !== "assistant") continue
+      if (message.error?.message) failure = message.error.message
+      for (const part of message.content) {
+        if (part.type !== "text") continue
+        const value = typeof part.text === "string" ? part.text.trim() : ""
+        if (value.length > 0) replies.push(value)
+      }
+    }
+    const reply = replies.join("\n\n").trim()
+    if (reply.length === 0) throw new Error(failure || "AI 没有返回文本结果")
+    return reply
   }
 
 
@@ -6175,17 +6296,21 @@ export const Chatbot = (props: ChatbotProps) => {
               <div class="composer__attachments composer__contexts">
                 <For each={contextChips()}>
                   {(chip) => (
-                    <div class="context-chip" title={`${chip.detail}\n${chip.title}`}>
+                    <div
+                      class="context-chip"
+                      data-kind={chip.kind}
+                      title={`${chip.token} ${contextChipSummary(chip)}\n${chip.detail}\n${chip.title}`}
+                    >
                       <span class="context-chip__icon" aria-hidden="true">引</span>
                       <span class="context-chip__body">
-                        <strong>{chip.title}</strong>
-                        <span>{chip.detail}</span>
+                        <strong class="context-chip__token">{chip.token}</strong>
+                        <span class="context-chip__summary">{contextChipSummary(chip)}</span>
                       </span>
                       <button
                         type="button"
                         class="context-chip__remove"
                         aria-label="移除引用"
-                        onClick={() => setContextChips((list) => list.filter((item) => item.id !== chip.id))}
+                        onClick={() => removeContextChip(chip.id)}
                       >
                         ×
                       </button>
@@ -6540,6 +6665,8 @@ export const Chatbot = (props: ChatbotProps) => {
             onToggleFullscreen={() => setWorkbenchFullscreen((value) => !value)}
             onSendToChat={sendFileToChat}
             onAskAI={addContextChip}
+            onFillPrompt={applyTaskPrompt}
+            onRunAI={runPageAI}
             onAttachImage={(file) => void addAttachments([file])}
             fileRequest={fileRequest()}
             externalRefresh={workspaceRefreshNonce()}

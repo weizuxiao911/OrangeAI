@@ -458,7 +458,7 @@ const sendResult = (
   if (operation.response === "binary") {
     const bytes = toBytes(result)
     if (!bytes) throw new Error(`Expected binary SDK output for ${operation.id}`)
-    reply.header("content-type", "application/octet-stream")
+    reply.header("content-type", binaryContentType(operation, request))
     reply.header("cache-control", "private, no-store")
     reply.header("accept-ranges", "bytes")
     return rangeReply(bytes, request, reply)
@@ -467,6 +467,19 @@ const sendResult = (
   const payload = operation.wrapData ? { data: result } : result
   reply.header("cache-control", "no-store")
   return reply.status(operation.success).send(payload)
+}
+
+/** `/api/fs/read/*` 是工作区文件读取，按扩展名返回 MIME，页面里的 SVG / 图片 / 字体才能直接使用。 */
+const binaryContentType = (operation: OperationContract, request: FastifyRequest): string => {
+  if (operation.id !== "fs.read") return "application/octet-stream"
+  const rawPath = (request.raw.url ?? "").split("?")[0] ?? ""
+  const prefix = "/api/fs/read/"
+  if (!rawPath.startsWith(prefix)) return "application/octet-stream"
+  try {
+    return mimeType(decodeURIComponent(rawPath.slice(prefix.length)))
+  } catch {
+    return "application/octet-stream"
+  }
 }
 
 const rangeReply = (bytes: Uint8Array, request: FastifyRequest, reply: FastifyReply): FastifyReply => {
@@ -630,23 +643,54 @@ const mimeType = (path: string): string => {
       return "image/svg+xml"
     case ".png":
       return "image/png"
-    case ".mp4":
-      return "video/mp4"
     case ".jpg":
     case ".jpeg":
       return "image/jpeg"
+    case ".gif":
+      return "image/gif"
     case ".webp":
       return "image/webp"
+    case ".avif":
+      return "image/avif"
+    case ".bmp":
+      return "image/bmp"
     case ".ico":
       return "image/x-icon"
+    case ".mp4":
+    case ".m4v":
+      return "video/mp4"
+    case ".webm":
+      return "video/webm"
+    case ".mov":
+      return "video/quicktime"
+    case ".mp3":
+      return "audio/mpeg"
+    case ".m4a":
+      return "audio/mp4"
+    case ".wav":
+      return "audio/wav"
+    case ".ogg":
+      return "audio/ogg"
+    case ".flac":
+      return "audio/flac"
+    case ".aac":
+      return "audio/aac"
+    case ".pdf":
+      return "application/pdf"
     case ".woff2":
       return "font/woff2"
     case ".woff":
       return "font/woff"
     case ".ttf":
       return "font/ttf"
+    case ".otf":
+      return "font/otf"
     case ".map":
       return "application/json; charset=utf-8"
+    case ".txt":
+    case ".md":
+    case ".mdx":
+      return "text/plain; charset=utf-8"
     default:
       return "application/octet-stream"
   }

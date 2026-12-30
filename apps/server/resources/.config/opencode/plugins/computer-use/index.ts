@@ -59,7 +59,7 @@ const textResult = (value: unknown): { content: string } => ({
 })
 
 const permissionHint =
-  "If ok is false and error is accessibility_permission_denied or screen_capture_permission_denied, call request_permissions and tell the user to enable the permission in System Settings, then retry."
+  "If ok is false and error is accessibility_permission_denied or screen_capture_permission_denied, call request_permissions once and relay its instructions. Do not call request_permissions repeatedly. If the user says the permission is already enabled in System Settings, ask them to toggle it off and on once for the current app build, fully quit and reopen 橙子AI, then retry."
 
 export default Plugin.define({
   id: "computer-use",
@@ -84,7 +84,7 @@ export default Plugin.define({
       editor.add({
         name: "request_permissions",
         description:
-          "Dynamically request Accessibility and Screen Recording permissions from macOS for the OrangeAI app. Triggers system prompts and opens the matching System Settings panes for any still-missing permission; after the user enables them, retry the computer tool directly (no app restart needed).",
+          "Dynamically request Accessibility and Screen Recording permissions from macOS for the OrangeAI app. Triggers system prompts only (does not open System Settings automatically). If the user already enabled Screen Recording in System Settings but it is still reported missing, ask them to fully quit and reopen 橙子AI, then retry the computer tool.",
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "computer", codemode: true },
         execute: async () =>

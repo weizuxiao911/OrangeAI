@@ -198,13 +198,16 @@ export class ComputerService {
     }
   }
 
-  async requestPermissions(): Promise<Record<string, unknown>> {
+  async requestPermissions(
+    options: { readonly openSettings?: boolean } = {},
+  ): Promise<Record<string, unknown>> {
     if (process.platform !== "darwin") {
       throw new ComputerError("unsupported_platform", "Permission prompts are only available on macOS", 501)
     }
     try {
       // 系统授权弹窗可能等待用户点击，给足 60 秒；插件侧 HTTP 超时同步放宽到 70 秒。
-      const result = await this.helper(["request-permissions"], 60_000)
+      const args = ["request-permissions", ...(options.openSettings === true ? ["open-settings"] : [])]
+      const result = await this.helper(args, 60_000)
       const permissions: ComputerPermissions = {
         accessibility: result.accessibility === true,
         screenCapture: result.screenCapture === true,
@@ -219,7 +222,7 @@ export class ComputerService {
       const instructions =
         missing.length === 0
           ? "辅助功能与屏幕录制权限已就绪，无需重启应用。"
-          : `已触发系统授权请求（权限归属于橙子AI应用）；若仍未授权，已打开 系统设置 → 隐私与安全性（${missing.join(" / ")}），开启后让 AI 重试即可，无需重启应用。`
+          : `已触发系统授权请求（权限归属于橙子AI应用）。若系统设置中已开启橙子AI的${missing.join(" / ")}但仍显示未授权，请完全退出并重新打开橙子AI后再让 AI 重试（macOS 屏幕录制权限需要重启应用生效）。`
       return {
         ok: true,
         permissions,

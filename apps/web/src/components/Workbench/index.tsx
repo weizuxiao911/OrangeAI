@@ -4,6 +4,7 @@ import { ConfigPanel, type ConfigPanelAgent, type ConfigPanelSkill } from "../Co
 import { BrowserPanel } from "./BrowserPanel"
 import { AgentBrowserPanel } from "./AgentBrowserPanel"
 import { FileWorkbench, type AskContextPayload, type FileRequest } from "./FileWorkbench"
+import { ScreenshotButton } from "./ScreenshotButton"
 import { TerminalDock } from "./TerminalDock"
 import type { AutomationInfo } from "../../services/automation"
 import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fileEvents"
@@ -37,6 +38,10 @@ export interface WorkbenchProps {
   readonly onSendToChat?: (path: string, directory?: string) => void
   /** HTML 预览选中元素后，把「文件 + 选区」作为引用卡片交给对话输入框。 */
   readonly onAskAI?: ((context: AskContextPayload) => void) | undefined
+  /** 工作区页面桥：填入当前会话输入框。 */
+  readonly onFillPrompt?: ((text: string) => void) | undefined
+  /** 工作区页面桥：调用 AI 并返回结果。 */
+  readonly onRunAI?: ((text: string, options?: unknown) => Promise<string>) | undefined
   /** 截图框选的图片，作为附件插入对话输入框。 */
   readonly onAttachImage?: ((file: File) => void) | undefined
   readonly fileRequest?: FileRequest | undefined
@@ -371,6 +376,7 @@ export const Workbench = (props: WorkbenchProps) => {
             </svg>
           </button>
         </Show>
+        <ScreenshotButton onAttachImage={props.onAttachImage} onToast={props.onToast} />
         <button
           type="button"
           class="workbench-panel__theme"
@@ -471,7 +477,8 @@ export const Workbench = (props: WorkbenchProps) => {
                   onToast={props.onToast}
                   onSendToChat={props.onSendToChat}
                   onAskAI={props.onAskAI}
-                  onAttachImage={props.onAttachImage}
+                  onFillPrompt={props.onFillPrompt}
+                  onRunAI={props.onRunAI}
                   onOpenTerminal={(directory) => setTerminalRequest({ directory, nonce: Date.now() })}
                   request={props.fileRequest}
                   repoRoot={repoRoot()}

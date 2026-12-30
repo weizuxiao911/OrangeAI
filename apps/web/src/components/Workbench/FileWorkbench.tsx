@@ -3,6 +3,9 @@ import { Portal } from "solid-js/web"
 import { ApiError, api, type VcsDiffFile } from "../../services/api"
 import { joinPath, pathKey } from "../../services/workspacePaths"
 import { Markdown, type MarkdownRendererProps } from "../Markdown"
+import { Mdx } from "../Chatbot/Mdx"
+import { JsxPreview } from "./JsxPreview"
+import { installPageBridge, type WorkspaceFileEntry } from "../../services/pageBridge"
 import { openPreview } from "../PreviewModal"
 import { MermaidBlock } from "./MermaidBlock"
 import { ChangesList } from "./ChangesList"
@@ -56,21 +59,10 @@ export interface AskContextPayload {
   readonly detail: string
   /** 随消息一起发送的引用内容（Markdown）。 */
   readonly content: string
-}
-
-/** 截图框选：冻结的一帧（data URL）与图片像素尺寸。 */
-interface ShotFrame {
-  readonly src: string
-  readonly width: number
-  readonly height: number
-}
-
-/** 截图选区：视口坐标。 */
-interface ShotBox {
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
+  /** 引用语义类型：元素引用 / 文本引用。 */
+  readonly kind?: "element" | "text" | undefined
+  /** 引用来源文件名（用于卡片占位描述）。 */
+  readonly fileName?: string | undefined
 }
 
 /** docx 批注条目：从渲染结果里抽取，供批注列表展示与定位。 */
@@ -114,8 +106,10 @@ export interface FileWorkbenchProps {
   readonly onSendToChat?: ((path: string, directory?: string) => void) | undefined
   /** HTML 预览里选中元素后，把「文件 + 选区」作为引用卡片交给对话输入框。 */
   readonly onAskAI?: ((context: AskContextPayload) => void) | undefined
-  /** 截图框选得到的图片附件，插入对话输入框。 */
-  readonly onAttachImage?: ((file: File) => void) | undefined
+  /** 页面桥：把文字填入当前会话输入框（不自动发送）。 */
+  readonly onFillPrompt?: ((text: string) => void) | undefined
+  /** 页面桥：调用 AI 运行并返回最终文本结果。 */
+  readonly onRunAI?: ((text: string, options?: unknown) => Promise<string>) | undefined
   /** 在终端打开：传入目标绝对目录（文件取其所在目录）。 */
   readonly onOpenTerminal?: ((directory: string) => void) | undefined
   readonly onSelectChange?: ((path: string | undefined) => void) | undefined
@@ -181,6 +175,8 @@ const LANGUAGE_BY_EXT: Readonly<Record<string, string>> = {
 type PreviewKind =
   | "text"
   | "markdown"
+  | "mdx"
+  | "jsx"
   | "html"
   | "image"
   | "video"
@@ -210,6 +206,32 @@ const extensionOf = (path: string): string => {
 
 const encodePath = (path: string): string =>
   path.split("/").map((part) => encodeURIComponent(part)).join("/")
+
+/** 页面桥只接受工作区内的相对路径，拒绝绝对路径、协议路径与 `..` 越界。 */
+const normalizeBridgePath = (raw: unknown, allowEmpty = false): string => {
+  if (typeof raw !== "string") throw new Error("路径必须是字符串")
+  const value = raw.trim()
+  if (value.includes("\0")) throw new Error("路径非法")
+  if (value.length === 0) {
+    if (allowEmpty) return ""
+    throw new Error("路径不能为空")
+  }
+  const unified = value.replace(/\\/g, "/")
+  if (
+    unified.startsWith("/") ||
+    /^[A-Za-z]:/.test(unified) ||
+    /^[a-z][a-z0-9+.-]*:/i.test(unified)
+  ) {
+    throw new Error("只支持工作区内的相对路径")
+  }
+  const parts = unified.split("/").filter((part) => part.length > 0 && part !== ".")
+  if (parts.some((part) => part === "..")) throw new Error("路径不能越出工作区")
+  if (parts.length === 0) {
+    if (allowEmpty) return ""
+    throw new Error("路径不能为空")
+  }
+  return parts.join("/")
+}
 
 const baseName = (path: string): string => path.split("/").filter(Boolean).pop() ?? path
 
@@ -357,6 +379,10 @@ const isVideo = (path: string): boolean => VIDEO_EXTENSIONS.has(extensionOf(path
 const isAudio = (path: string): boolean => AUDIO_EXTENSIONS.has(extensionOf(path))
 const isMarkdown = (path: string): boolean => MARKDOWN_EXTENSIONS.has(extensionOf(path))
 const isMdx = (path: string): boolean => extensionOf(path) === "mdx"
+const isJsx = (path: string): boolean => {
+  const ext = extensionOf(path)
+  return ext === "jsx" || ext === "tsx"
+}
 const isHtml = (path: string): boolean => {
   const ext = extensionOf(path)
   return ext === "html" || ext === "htm"
@@ -878,6 +904,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   // 文本渲染窗口：完整文本存 preview，DOM 只渲染前 renderLimit 个字符，避免大文件卡死。
   const [renderLimit, setRenderLimit] = createSignal(RENDER_CHUNK_CHARS)
   const [draft, setDraft] = createSignal("")
+  const [mdxError, setMdxError] = createSignal("")
+  const [jsxError, setJsxError] = createSignal("")
   const [htmlDoc, setHtmlDoc] = createSignal("")
   const [highlighted, setHighlighted] = createSignal("")
   const [mediaURL, setMediaURL] = createSignal("")
@@ -958,6 +986,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     setPreview("")
     setRenderLimit(RENDER_CHUNK_CHARS)
     setDraft("")
+    setMdxError("")
+    setJsxError("")
     setHtmlDoc("")
     setHighlighted("")
     setPreviewError("")
@@ -1443,6 +1473,17 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           resolve(message.ok === true)
           return
         }
+        case "bridge": {
+          const id = message.id
+          if (typeof id !== "number" || !Number.isInteger(id)) return
+          const method = typeof message.method === "string" ? message.method : ""
+          const params =
+            typeof message.params === "object" && message.params !== null
+              ? (message.params as Record<string, unknown>)
+              : {}
+          void respondPreviewBridge(target, id, method, params)
+          return
+        }
         case "open-file": {
           // 目录式原型：页面里的相对链接交给工作区打开同目录内的目标文件。
           const path = message.path
@@ -1483,10 +1524,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
 
   const onAskEscape = (event: KeyboardEvent): void => {
     if (event.key !== "Escape") return
-    if (shot()) {
-      closeShot()
-      return
-    }
     if (ask()) {
       closeAsk()
       return
@@ -1586,110 +1623,21 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     const title = context.kind === "element" ? context.title : (context.meta ?? "选中文本")
     const content =
       context.kind === "element"
-        ? [`引用：${absolute} · ${context.title}`, "```html", context.html ?? "", "```"].join("\n")
+        ? [`元素引用 · ${absolute} · ${context.title}`, "```html", context.html ?? "", "```"].join("\n")
         : [
-            `引用：${absolute}${context.meta ? ` · ${context.meta}` : ""}`,
+            `文本引用 · ${absolute}${context.meta ? ` · ${context.meta}` : ""}`,
             "```markdown",
             context.markdown ?? context.text ?? "",
             "```",
           ].join("\n")
-    props.onAskAI?.({ title, detail: absolute, content })
-    closeAsk()
-  }
-
-  // ---- 截图：捕获当前标签页，拖拉框选后作为图片附件发给 AI ----
-  const [shot, setShot] = createSignal<ShotFrame | null>(null)
-  const [shotBox, setShotBox] = createSignal<ShotBox | null>(null)
-  let shotStart: { readonly x: number; readonly y: number } | undefined
-
-  const captureShot = async (): Promise<void> => {
-    try {
-      const options = { video: true, audio: false, preferCurrentTab: true } as DisplayMediaStreamOptions
-      const stream = await navigator.mediaDevices.getDisplayMedia(options)
-      try {
-        const video = document.createElement("video")
-        video.muted = true
-        video.srcObject = stream
-        await video.play()
-        if (video.videoWidth === 0) {
-          await new Promise<void>((resolve) => {
-            video.onloadedmetadata = () => resolve()
-          })
-        }
-        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-        const canvas = document.createElement("canvas")
-        canvas.width = video.videoWidth
-        canvas.height = video.videoHeight
-        canvas.getContext("2d")?.drawImage(video, 0, 0)
-        setShot({ src: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height })
-        setShotBox(null)
-      } finally {
-        for (const track of stream.getTracks()) track.stop()
-      }
-    } catch (cause) {
-      // 用户取消共享时不打扰。
-      if (cause instanceof DOMException && cause.name === "NotAllowedError") return
-      props.onToast(cause instanceof Error ? cause.message : "截图失败")
-    }
-  }
-
-  const onShotDown = (event: PointerEvent): void => {
-    shotStart = { x: event.clientX, y: event.clientY }
-    setShotBox({ x: event.clientX, y: event.clientY, width: 0, height: 0 })
-    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  }
-
-  const onShotMove = (event: PointerEvent): void => {
-    const start = shotStart
-    if (!start) return
-    setShotBox({
-      x: Math.min(start.x, event.clientX),
-      y: Math.min(start.y, event.clientY),
-      width: Math.abs(event.clientX - start.x),
-      height: Math.abs(event.clientY - start.y),
+    props.onAskAI?.({
+      title,
+      detail: absolute,
+      content,
+      kind: context.kind,
+      fileName: baseName(file.path),
     })
-  }
-
-  const onShotUp = (): void => {
-    if (!shotStart) return
-    shotStart = undefined
-    const box = shotBox()
-    const frame = shot()
-    if (!box || !frame || box.width < 8 || box.height < 8) {
-      setShotBox(null)
-      return
-    }
-    // 图片按 object-fit: contain 铺满视口，先把选区换算回图片像素坐标。
-    const scale = Math.min(window.innerWidth / frame.width, window.innerHeight / frame.height)
-    const offsetX = (window.innerWidth - frame.width * scale) / 2
-    const offsetY = (window.innerHeight - frame.height * scale) / 2
-    const sx = Math.max(0, (box.x - offsetX) / scale)
-    const sy = Math.max(0, (box.y - offsetY) / scale)
-    const sw = Math.min(frame.width - sx, box.width / scale)
-    const sh = Math.min(frame.height - sy, box.height / scale)
-    if (sw < 1 || sh < 1) {
-      setShotBox(null)
-      return
-    }
-    const image = new Image()
-    image.onload = () => {
-      const canvas = document.createElement("canvas")
-      canvas.width = Math.round(sw)
-      canvas.height = Math.round(sh)
-      canvas.getContext("2d")?.drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
-      canvas.toBlob((blob) => {
-        if (blob) props.onAttachImage?.(new File([blob], "选区截图.png", { type: "image/png" }))
-        setShot(null)
-        setShotBox(null)
-      }, "image/png")
-    }
-    image.src = frame.src
-  }
-
-  const closeShot = (): void => {
-    shotStart = undefined
-    setShot(null)
-    setShotBox(null)
+    closeAsk()
   }
 
   /** 把输入路径归一化为相对工作目录的路径：绝对路径若落在工作目录内，剥掉根前缀。
@@ -2306,11 +2254,15 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         setTruncated(windowed)
         if (windowed) setDraft("")
         if (isMdx(full)) {
-          // Workspace files are untrusted (cloned repos, AI output). Evaluating
-          // MDX runs its JavaScript in the app origin, where it could call the
-          // local API and read/write files. Preview them as Markdown instead;
-          // only the app's own config presets are evaluated.
-          setKind("markdown")
+          // 工作区 MDX 直接执行：MDX 里的 JS 表达式可调用 window.bridge
+          // 读写工作区文件、填入当前输入框或调起 AI。
+          setMdxError("")
+          setKind("mdx")
+          return
+        }
+        if (isJsx(full)) {
+          setJsxError("")
+          setKind("jsx")
           return
         }
         if (isMarkdown(full)) {
@@ -2997,6 +2949,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     await writeRaw(file, text)
     setPreview(text)
     setMode("read")
+    if (kind() === "mdx") setMdxError("")
+    if (kind() === "jsx") setJsxError("")
     if (kind() === "text") void highlightText(text, extensionOf(file))
     props.onToast("已保存")
   }
@@ -3221,8 +3175,138 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
 
   const editable = (): boolean =>
     !truncated() &&
-    (kind() === "text" || kind() === "markdown" || kind() === "html" || kind() === "xlsx" || kind() === "csv")
+    (kind() === "text" || kind() === "markdown" || kind() === "mdx" || kind() === "jsx" || kind() === "html" || kind() === "xlsx" || kind() === "csv")
   const externalEditable = (): boolean => kind() === "docx" || kind() === "pptx"
+
+  // ---- 页面桥：工作区 HTML（postMessage 代理）与 MDX（window.bridge）共用 ----
+  const bridgeReadFile = async (path: unknown): Promise<string> => {
+    const directory = props.directory
+    if (!directory) throw new Error("尚未选择工作目录")
+    const relative = normalizeBridgePath(path)
+    const response = await fetch(`/api/fs/read/${encodePath(relative)}`, {
+      headers: { "x-opencode-directory": encodeURIComponent(directory) },
+    })
+    if (!response.ok) throw new Error(`读取文件失败：HTTP ${response.status}`)
+    return response.text()
+  }
+
+  const refreshBridgeTree = async (relative: string): Promise<void> => {
+    const parent = parentOf(relative)
+    await ensureDirChain(parent.length > 0 ? parent.split("/") : []).catch(() => undefined)
+    await loadDirectory(parent, { force: true }).catch(() => false)
+    if (selected()?.path === relative) {
+      await openFileByPath(relative, true).catch((cause: unknown) => {
+        setPreviewError(cause instanceof Error ? cause.message : "刷新预览失败")
+      })
+    }
+  }
+
+  const bridgeWriteFile = async (path: unknown, content: unknown): Promise<void> => {
+    const directory = props.directory
+    if (!directory) throw new Error("尚未选择工作目录")
+    const relative = normalizeBridgePath(path)
+    const parent = parentOf(relative)
+    if (parent.length > 0) {
+      const root = directory.replace(/[\\/]+$/, "")
+      await api.createDirectory(`${root}/${parent}`)
+    }
+    await writeRaw(relative, typeof content === "string" ? content : String(content ?? ""))
+    await refreshBridgeTree(relative)
+  }
+
+  const bridgeListDir = async (path?: unknown): Promise<readonly WorkspaceFileEntry[]> => {
+    const directory = props.directory
+    if (!directory) throw new Error("尚未选择工作目录")
+    const relative = normalizeBridgePath(path ?? "", true)
+    const root = directory.replace(/[\\/]+$/, "")
+    const absolute = relative.length > 0 ? `${root}/${relative}` : root
+    const result = await api.listDirectory(absolute)
+    return result.entries
+      .map((entry) => ({
+        name: entry.path,
+        path: relative.length > 0 ? `${relative}/${entry.path}` : entry.path,
+        type: entry.type,
+      }))
+      .sort((left, right) => {
+        const leftDir = left.type === "directory" ? 0 : 1
+        const rightDir = right.type === "directory" ? 0 : 1
+        return leftDir !== rightDir ? leftDir - rightDir : left.name.localeCompare(right.name, "zh-CN")
+      })
+  }
+
+  const bridgePrompt = (text: unknown): void => {
+    const value = typeof text === "string" ? text : String(text ?? "")
+    if (!props.onFillPrompt) throw new Error("当前页面无法填入对话输入框")
+    props.onFillPrompt(value)
+  }
+
+  const bridgeAsk = async (text: unknown, options?: unknown): Promise<string> => {
+    const value = typeof text === "string" ? text : String(text ?? "")
+    if (!props.onRunAI) throw new Error("当前页面无法调用 AI")
+    return await props.onRunAI(value, options)
+  }
+
+  const bridgeOpenFile = async (path: unknown): Promise<void> => {
+    const relative = normalizeBridgePath(path)
+    await revealPath(relative)
+  }
+
+  const respondPreviewBridge = async (
+    target: Window,
+    id: number,
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<void> => {
+    const send = (payload: Record<string, unknown>): void => {
+      if (htmlFrame?.contentWindow !== target) return
+      try {
+        target.postMessage({ source: PREVIEW_SOURCE, type: "bridge-response", id, ...payload }, "*")
+      } catch {
+        // 页面可能已经关闭或跳转。
+      }
+    }
+    try {
+      let result: unknown = null
+      switch (method) {
+        case "fs.read":
+          result = await bridgeReadFile(params.path)
+          break
+        case "fs.write":
+          await bridgeWriteFile(params.path, params.content)
+          result = true
+          break
+        case "fs.list":
+          result = await bridgeListDir(params.path)
+          break
+        case "ai.prompt":
+          bridgePrompt(params.text)
+          result = true
+          break
+        case "ai.ask":
+          result = await bridgeAsk(params.text, params.options ?? undefined)
+          break
+        case "openFile":
+          await bridgeOpenFile(params.path)
+          result = true
+          break
+        default:
+          throw new Error(`不支持的页面桥方法：${method}`)
+      }
+      send({ ok: true, result })
+    } catch (error) {
+      send({ ok: false, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  const disposePageBridge = installPageBridge({
+    readFile: bridgeReadFile,
+    writeFile: bridgeWriteFile,
+    listDir: bridgeListDir,
+    prompt: bridgePrompt,
+    ask: bridgeAsk,
+    openFile: bridgeOpenFile,
+  })
+  onCleanup(disposePageBridge)
 
   return (
     <div class="file-workbench">
@@ -3796,9 +3880,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                         </Show>
                       </div>
                       <div class="file-workbench__actions">
-                        <button type="button" class="file-workbench__action" title="截图并框选区域发给 AI" onClick={() => void captureShot()}>
-                          截图
-                        </button>
                         <Show when={kind() === "docx"}>
                           <button type="button" class="file-workbench__action" title="缩小" aria-label="缩小" onClick={() => zoomDocx(-DOCX_SCALE_STEP)}>
                             −
@@ -3822,6 +3903,21 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                         <Show when={externalEditable()}>
                           <button type="button" class="file-workbench__action" onClick={() => void openExternal()}>
                             用 WPS/Office 编辑
+                          </button>
+                        </Show>
+                        <Show when={kind() === "html" && mode() === "read"}>
+                          <button
+                            type="button"
+                            class="file-workbench__action"
+                            classList={{ "is-active": pickerOn() }}
+                            aria-pressed={pickerOn()}
+                            title="选中页面元素，让 AI 按元素修改"
+                            onClick={() => {
+                              closeAsk()
+                              setPickerOn(!pickerOn())
+                            }}
+                          >
+                            {pickerOn() ? "点击页面元素…" : "选中元素"}
                           </button>
                         </Show>
                         <Show when={editable()}>
@@ -4040,6 +4136,44 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             />
                           </div>
                         </Show>
+                        <Show when={kind() === "mdx"}>
+                          <div class="file-workbench__markdown file-workbench__mdx">
+                            <Show when={mdxError().length > 0}>
+                              <div class="file-workbench__mdx-error">
+                                MDX 运行失败：{mdxError()}
+                              </div>
+                            </Show>
+                            <div class="markdown file-workbench__mdx-body">
+                              <Mdx
+                                source={preview()}
+                                fallback={
+                                  <div class="file-workbench__preview-empty">
+                                    {mdxError().length > 0 ? "MDX 脚本执行失败" : "正在渲染 MDX…"}
+                                  </div>
+                                }
+                                onError={(cause) =>
+                                  setMdxError(cause instanceof Error ? cause.message : String(cause))
+                                }
+                              />
+                            </div>
+                          </div>
+                        </Show>
+                        <Show when={kind() === "jsx"}>
+                          <div class="file-workbench__markdown file-workbench__jsx">
+                            <Show when={jsxError().length > 0}>
+                              <div class="file-workbench__mdx-error">
+                                JSX 运行失败：{jsxError()}
+                              </div>
+                            </Show>
+                            <JsxPreview
+                              source={preview()}
+                              fileName={selected()?.path ?? "preview.jsx"}
+                              directory={props.directory}
+                              onError={(message) => setJsxError(message)}
+                              onReady={() => setJsxError("")}
+                            />
+                          </div>
+                        </Show>
                         <Show when={kind() === "html"}>
                           <Show
                             when={htmlDoc().length > 0}
@@ -4054,22 +4188,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                                 title={baseName(file().path)}
                                 onLoad={attachFrame}
                               />
-                              <button
-                                type="button"
-                                class="file-workbench__pick"
-                                classList={{ "is-active": pickerOn() }}
-                                aria-pressed={pickerOn()}
-                                title="选中页面元素，让 AI 按元素修改"
-                                onClick={() => {
-                                  closeAsk()
-                                  setPickerOn(!pickerOn())
-                                }}
-                              >
-                                <svg viewBox="0 0 24 24" aria-hidden="true">
-                                  <path d="M5 3l14 9-6.5 1.5L9 20 5 3Z" />
-                                </svg>
-                                {pickerOn() ? "点击页面元素…" : "选中元素"}
-                              </button>
                             </div>
                           </Show>
                         </Show>
@@ -4342,29 +4460,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         </Show>
       </Portal>
 
-      <Show when={shot()}>
-        {(frame) => (
-          <Portal>
-            <div
-              class="file-workbench__shot"
-              onPointerDown={onShotDown}
-              onPointerMove={onShotMove}
-              onPointerUp={onShotUp}
-            >
-              <img src={frame().src} alt="" draggable={false} />
-              <Show when={shotBox()}>
-                {(box) => (
-                  <div
-                    class="file-workbench__shot-box"
-                    style={`left:${box().x}px;top:${box().y}px;width:${box().width}px;height:${box().height}px`}
-                  />
-                )}
-              </Show>
-              <div class="file-workbench__shot-hint">拖动框选要发给 AI 的区域 · Esc 取消</div>
-            </div>
-          </Portal>
-        )}
-      </Show>
     </div>
   )
 }

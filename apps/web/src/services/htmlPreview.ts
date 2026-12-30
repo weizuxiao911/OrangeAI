@@ -6,7 +6,7 @@
  * DOM, storage or local control APIs. Local image/font/CSS/script references
  * are inlined at build time; runtime asset reads go through a whitelisted
  * `postMessage` bridge restricted to `/api/fs/read/*` for the same directory.
- * The bridge also carries picker/selection messages used by the workbench.
+ * The bridge also carries picker/selection messages and `window.bridge` workspace APIs.
  */
 const REMOTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?)/i
 
@@ -455,6 +455,43 @@ export const previewBridgeScript = (parentOrigin = "", base = ""): string => Str
     try { window.parent.postMessage(message, PARENT_ORIGIN || "*"); }
     catch (e) { try { window.parent.postMessage(message, "*"); } catch (_) {} }
   }
+  var pendingBridge = {};
+  var bridgeSeq = 0;
+  function bridgeCall(method, params, timeoutMs){
+    return new Promise(function(resolve, reject){
+      if (!window.parent || window.parent === window) { reject(new Error("页面桥不可用")); return; }
+      var id = ++bridgeSeq;
+      var timer = null;
+      if (timeoutMs && timeoutMs > 0) {
+        timer = setTimeout(function(){
+          if (!pendingBridge[id]) return;
+          delete pendingBridge[id];
+          reject(new Error("请求超时"));
+        }, timeoutMs);
+      }
+      pendingBridge[id] = {
+        resolve: function(value){ if (timer) clearTimeout(timer); resolve(value); },
+        reject: function(error){ if (timer) clearTimeout(timer); reject(error); }
+      };
+      post("bridge", { id: id, method: method, params: params || {} });
+    });
+  }
+  function bridgeRead(path){ return bridgeCall("fs.read", { path: String(path == null ? "" : path) }, 30000); }
+  function bridgeWrite(path, content){ return bridgeCall("fs.write", { path: String(path == null ? "" : path), content: String(content == null ? "" : content) }, 30000); }
+  function bridgeList(path){ return bridgeCall("fs.list", { path: String(path == null ? "" : path) }, 30000); }
+  function bridgePrompt(text){ return bridgeCall("ai.prompt", { text: String(text == null ? "" : text) }, 30000); }
+  function bridgeAsk(text, options){ return bridgeCall("ai.ask", { text: String(text == null ? "" : text), options: options == null ? null : options }, 0); }
+  function bridgeOpen(path){ return bridgeCall("openFile", { path: String(path == null ? "" : path) }, 30000); }
+  var bridge = {
+    version: 1,
+    fs: { read: bridgeRead, write: bridgeWrite, list: bridgeList, readFile: bridgeRead, writeFile: bridgeWrite, listDir: bridgeList },
+    ai: { prompt: bridgePrompt, ask: bridgeAsk, run: bridgeAsk },
+    readFile: bridgeRead, writeFile: bridgeWrite, listDir: bridgeList,
+    read: bridgeRead, write: bridgeWrite, list: bridgeList,
+    prompt: bridgePrompt, ask: bridgeAsk, runAI: bridgeAsk,
+    openFile: bridgeOpen
+  };
+  try { window.bridge = bridge; } catch (e) {}
   function clip(value, max){
     value = String(value == null ? "" : value);
     return value.length > max ? value.slice(0, max) + "…" : value;
@@ -613,6 +650,14 @@ export const previewBridgeScript = (parentOrigin = "", base = ""): string => Str
     if (PARENT_ORIGIN && PARENT_ORIGIN !== "*" && event.origin !== PARENT_ORIGIN) return;
     var data = event.data;
     if (!data || data.source !== MARK) return;
+    if (data.type === "bridge-response") {
+      var pending = pendingBridge[data.id];
+      if (!pending) return;
+      delete pendingBridge[data.id];
+      if (data.ok === true) pending.resolve(data.result);
+      else pending.reject(new Error(typeof data.error === "string" && data.error.length > 0 ? data.error : "操作失败"));
+      return;
+    }
     if (data.type === "picker") {
       pickerEnabled = data.enabled === true;
       if (!pickerEnabled) clearHighlight();

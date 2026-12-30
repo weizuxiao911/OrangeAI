@@ -518,6 +518,16 @@
   color: var(--fg-muted);
 }
 
+.context-chip__token {
+  font-size: 0.6562rem;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+}
+
+.context-chip[data-kind="element"] .context-chip__icon {
+  background: color-mix(in srgb, var(--tone-accent) 16%, transparent);
+}
+
 .context-chip__remove {
   position: absolute;
   top: 0.125rem;

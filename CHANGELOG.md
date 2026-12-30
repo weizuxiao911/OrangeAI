@@ -1,12 +1,35 @@
-﻿# 变更记录
+# 变更记录
 
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
-## Unreleased
+## 0.4.17（2026-12-30）
 
- - 修复 Markdown 路径识别正则（`PATH_TOKEN`）在长斜杠链上灾难性回溯卡死渲染线程：路径分隔符与段内字符分开匹配，段内字符不再包含 `/`、`\`。
- - Windows 打包脚本 `scripts/build-desktop.ps1` 兼容长路径：目录复制改用 `robocopy`、目录删除改用 `cmd rmdir \\?\`，避免 node_modules 深层路径超过 260 字符时失败。
+- 版本号由 `0.4.16` 递增至 `0.4.17`（`000.004.017`）；同步 `apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/src-tauri/Cargo.lock`、`apps/server/src/app-info.ts` 回退值；`scripts/versions/macos.json` 与 `windows.json` 均为 `000.004.017`；`bun run version:check` → `ok 000.004.017 (0.4.17)`。
+- 修复 Markdown 路径识别正则（`PATH_TOKEN`）在长斜杠链上灾难性回溯卡死渲染线程：路径分隔符与段内字符分开匹配，段内字符不再包含 `/`、`\`。
+- Windows 打包脚本 `scripts/build-desktop.ps1` 兼容长路径：目录复制改用 `robocopy`、目录删除改用 `cmd rmdir \\?\`，避免 node_modules 深层路径超过 260 字符时失败。
+- 工作区页面执行与统一桥（`window.bridge`）：
+  - 工作区 `.mdx` 放开真正执行：移除「工作区 MDX 强制按 Markdown 渲染」限制，交由 `@mdx-js/mdx` 的 `evaluate` 在应用内执行（支持 JS 表达式、事件与 `window.bridge`），执行错误在预览内提示并保留编辑模式；`.html` / `.htm` 继续在 `sandbox="allow-scripts"` 沙箱中执行全部页面脚本。
+  - 工作区 `.jsx` / `.tsx` 全量执行：浏览器内 TypeScript 编译器把 JSX 转成响应式 DOM（Solid 语义，`createSignal` / `Show` / 事件等可用），要求 `export default` 组件；支持 `solid-js` 常用能力预置与显式导入、本地相对模块 / JSON / CSS / 图片资源导入；错误在预览内提示并保留编辑模式；新增 `apps/web/src/services/jsxRunner.ts`、`apps/web/src/components/Workbench/JsxPreview.tsx`。
+  - 文件系统接口：`fs.read` / `fs.write` / `fs.list`（顶层别名 `readFile` / `writeFile` / `listDir`；另兼容 `read` / `write` / `list`），路径严格限定为工作区相对路径并拒绝绝对路径 / 协议路径 / `..` 越界；写入自动创建父目录并刷新文件树，写入当前预览文件时重新加载预览；`list` 返回 `{ name, path, type }`（目录优先）。
+  - AI 运行接口：`prompt(text)` 把文字填入当前会话输入框（不自动发送、聚焦输入框）；`ask(text, options?)`（别名 `runAI` / `ai.ask` / `ai.run`）默认在当前工作目录发起新会话、沿用当前模型与专家、等待结束后返回助手最终文本；`options.sessionID` 可指定已有会话；`openFile(path)` 在工作区打开文件。
+  - HTML 沙箱页面通过 `previewBridgeScript` 注入 `window.bridge` 代理，经白名单 `postMessage` 转发到 `FileWorkbench` 执行；JSX / MDX 直接使用 `installPageBridge` 安装的同一对象（页面桥全局名统一为 `window.bridge`）；新增 `apps/web/src/services/pageBridge.ts` 与 `docs/工作区页面桥设计.md`。
+  - `/api/fs/read/*` 按扩展名返回正确 MIME（SVG / 常见图片 / 音视频 / 字体 / PDF 等），MDX 里的 `<Asset>` 等组件直接以 blob 渲染图片不再因 `application/octet-stream` 显示裂图；补充 server 读取 MIME 测试。
+- 引用体验：
+  - 输入框引用芯片改为附件同款占位结构：`[Quote N]` 占位符 + 语义描述（`元素引用 / 文本引用 · 文件名 · 行号或选择器`），顶部路径与选择器保留在悬停提示中；发送时文本带 `[Quote N] 元素引用/文本引用 · 路径` 语义头与围栏内容，模型可区分引用类型与来源。
+  - 引用占位符 `[Quote N]` 与附件 `[Image N]` / `[File N]` 一致：添加引用时把占位符插入输入框内容（光标处 / 末尾）并聚焦，移除引用时从输入内容同步删除并重编号；输入内容中可直接看到、编辑或移动引用占位符。
+  - 用户消息气泡解析 `[Quote N]` 引用块并渲染为可折叠引用卡片（默认折叠，展开查看路径与 HTML / 文本内容），不再把整段 HTML 当纯文本平铺；复制 / 引用消息只取用户正文，不含引用代码块。
+- Computer Use 权限请求不再反复打断：
+  - AI 的 `computer.request_permissions` 只触发系统授权提示，**不再自动打开系统设置**；系统设置已授权时直接继续执行。仅用户显式点击界面「请求权限」才带 `openSettings: true` 打开对应系统设置面板。修复 0.4.16 新增的「权限仍缺失就自动打开系统设置」导致权限缓存未刷新时每次调用都弹设置窗口的问题。
+  - 修正「授权后无需重启应用」的说明：macOS 屏幕录制权限需要完全退出并重新打开橙子AI 才生效；应用重建/更新后 ad-hoc 签名变化还可能让系统设置里旧的勾选失效，需对当前版本关开一次开关并重启应用；插件提示限制只调用一次 `request_permissions`，避免反复请求。
+- 截图功能修复：
+  - 截图入口迁到工作区顶栏，与内置浏览器 / AI 操作画面同组平级，工作区任意文件 / 目录 / 面板均可截图；预览头部移除重复「截图」按钮（新增 `ScreenshotButton` 组件）。
+  - HTML 预览「选中元素」按钮从预览浮层移到内容组件功能区，与「编辑」按钮同排；HTML 预览内容不再被浮动按钮遮挡。
+  - 预览「截图」捕获等待视频首帧实际到达后再绘制，避免黑帧 / 只更新半帧；用户取消授权保持静默，缺少 `getDisplayMedia` 时提示不支持。
+  - 框选升级为可调整选区：拖选后不立即裁剪，可拖动框内移动、拖四角缩放调整，确认「发送给 AI」才裁剪；支持「重新截图 / 取消 / Esc」并在添加附件后 toast 提示。
+  - 裁剪坐标改按覆盖层实际渲染的图片内容区域（`object-fit: contain` 的 letterbox 偏移）换算，并限制选区在图片范围内，修复选区边界 / 比例变化时截取不全；支持任意窗口尺寸与缩放。
+- 文档：润色 `README.md`「这是什么」，并补全「常见问题」（模型与服务商接入、项目目录、端口占用、备份迁移、macOS 权限、局域网访问、卸载说明）。
+- 本地打包产物（2026-12-30 19:11 原地重建、未发布，含工作区 HTML / JSX / MDX 执行与 `window.bridge`、引用输入占位符与发送引用卡片、`/api/fs/read/*` MIME 修复、截图选区调整与顶栏全局截图入口、HTML 选中元素按钮迁到组件功能区、Computer Use 权限请求不再自动弹系统设置）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.17_aarch64.dmg`（346M，两者 SHA-256 一致 `4b13cb9a10bd0d1820f10cdb1fadfe8ff8ff5613635ecb2f3d8ed7c3c2e4b589`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.17`、webapp `index-DiIJVdLO.js`、server 权限路由 / `binaryContentType` 与 computer-use helper 均已更新。尚未发布 Release。
 
 ## 0.4.16（2026-12-29）
 

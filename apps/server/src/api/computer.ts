@@ -54,9 +54,10 @@ export const registerComputerRoutes = (
     }
   })
 
-  app.post("/api/computer/request-permissions", async (_request, reply) => {
+  app.post("/api/computer/request-permissions", async (request, reply) => {
     try {
-      return await service.requestPermissions()
+      const body = asRecord(request.body)
+      return await service.requestPermissions({ openSettings: body.openSettings === true })
     } catch (error) {
       return handleError(reply, error)
     }

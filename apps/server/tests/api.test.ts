@@ -176,6 +176,16 @@ describe("embedded OpenCode V2 service", () => {
     expect(rawWrite.status).toBe(200)
     const rawRead = await fetch(`${address}/api/fs/read/assets/raw.bin`)
     expect(Array.from(new Uint8Array(await rawRead.arrayBuffer()))).toEqual(Array.from(bytes))
+    expect(rawRead.headers.get("content-type")).toContain("application/octet-stream")
+
+    const svgWrite = await fetch(`${address}/api/experimental/fs/write?path=assets/raw.svg`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
+    })
+    expect(svgWrite.status).toBe(200)
+    const svgRead = await fetch(`${address}/api/fs/read/assets/raw.svg`)
+    expect(svgRead.headers.get("content-type")).toContain("image/svg+xml")
 
     await client.file.write({ path: "assets/empty.bin", payload: new Uint8Array(0) })
     const empty = await client.file.read({ path: "assets/empty.bin" })

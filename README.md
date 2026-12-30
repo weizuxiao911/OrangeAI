@@ -10,14 +10,14 @@
 
 ## 这是什么
 
-橙子AI是一张**能干活的工作台**，不是聊天壳：
+橙子AI是一张**能直接干活的工作台**，不是只能聊天的壳：
 
-- AI 在右侧工作区直接读写文件、跑终端、预览 Markdown / 图片 / docx / pptx / xlsx。
-- 会话绑定工作目录，项目、会话、产物互不串线。
-- 专家、技能、插件、连接器都是普通文件（`agents/*.md`、`skills/*/SKILL.md`、`plugins/`、`opencode.json`），可版本化、可分享。
-- 数据留在本机：只监听 `127.0.0.1:34096`，除模型请求外不经过第三方。
+- AI 在右侧工作区直接读写文件、跑终端，预览 Markdown / 图片 / docx / pptx / xlsx 等格式。
+- 每个会话绑定自己的工作目录，项目、会话、产物各归各位，互不串线。
+- 专家、技能、插件、连接器都是普通文件（`agents/*.md`、`skills/*/SKILL.md`、`plugins/`、`opencode.json`），可以纳入版本管理，也能直接分享。
+- 数据默认留在本机：服务只监听 `127.0.0.1:34096`，除模型请求外不经过第三方。
 
-底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，不要求预装 OpenCode。HTTP 层完整注册 OpenCode V2 契约的 214 个 operation（机器可读统计 207 supported + 7 unsupported，功能口径 208 可用 + 6 个显式 501；差额是 `pty.connect`，由边缘 WebSocket 桥接实现），内核对齐 OpenCode SDK 2.6.7，兼容 OpenCode 的客户端可直接接入。
+底层是嵌入式 `@opencode/sdk`：不启动 `opencode serve`，不 fork 子进程，也不要求预装 OpenCode。HTTP 层完整注册 OpenCode V2 契约的 214 个 operation（机器可读统计 207 supported + 7 unsupported，功能口径 208 可用 + 6 个显式 501；差额是 `pty.connect`，由边缘 WebSocket 桥接实现），内核对齐 OpenCode SDK 2.6.7，兼容 OpenCode 的客户端可直接接入。
 
 ## 功能
 
@@ -205,24 +205,50 @@ bash scripts/build-desktop.sh   # 本地只产出 dist/橙子AI.dmg
 
 ## 常见问题
 
-**端口被占用？**
-设置 `PORT` 后重启，例如 `PORT=34100 bun run start`。
+**首次启动用什么模型？怎么接入自己的服务商？**
+默认内置集成 10+ 免费模型，开箱即用。需要接自己的服务商时，打开模型面板 →「模型管理」（或直接输入 `/connect`、`/auth`），选服务商后按提示填写 API Key 或完成 OAuth 登录，再在模型列表里选择对应模型。API Key 保存在本机应用根的凭据文件中，模型请求由本机直连服务商。
 
-**macOS 提示应用已损坏？**
-确认下载来源是本仓库 Releases，然后执行 `xattr -dr com.apple.quarantine /Applications/橙子AI.app`。
+**打开工作区提示「请选择项目」？**
+在顶栏的项目选择器里选一个目录，或直接在输入框发消息：应用会在 `<应用根>/projects/` 下自动建目录并选中。项目可以是本机任意目录。
+
+**项目文件保存在哪里？怎么换工作目录？**
+默认自动创建的项目在 `<应用根>/projects/` 下，按 `YYYYMMddHHmm` 命名（重名追加 `-2`）；挂载到其他目录的项目留在原处。应用根位置：macOS / Linux 为 `~/.OrangeAI/`，Windows 为 `D:/.OrangeAI/`（无 D 盘回退 `%USERPROFILE%\.OrangeAI/`），源码启动为仓库下的 `.OrangeAI/`，也可用 `APP_ROOT` 整体覆盖。
+
+**端口被占用？**
+桌面托盘版固定使用 `34096`，被占用时先结束占用进程（macOS：`lsof -ti tcp:34096`；Windows：`netstat -ano | findstr :34096`），再从托盘菜单重启 server。源码 / 服务方式可通过 `PORT` 换端口，例如：
+
+```bash
+APP_ROOT="$PWD/.OrangeAI" WEB_APP="$PWD/apps/web/dist" PORT=34100 bun apps/server/src/index.ts
+```
+
+开发脚本 `scripts/dev-restart.sh` 固定使用 `34100`，启动前会自动结束占用该端口的旧进程。
+
+**数据怎么备份或迁移到另一台电脑？**
+退出应用后复制整个应用根即可，会话数据库、凭据、配置、知识库、日志与默认项目都在其下；挂载到应用根之外的项目要一并拷走。换机后把应用根放回相同位置（或用 `APP_ROOT` 指向新位置）再启动。
+
+**macOS 提示「无法验证开发者」或「应用已损坏」？**
+应用暂未签名与公证。首次打开提示「无法验证开发者」时，到「系统设置 → 隐私与安全性」点「仍要打开」，或右键应用图标选「打开」；安装脚本会自动清除 quarantine 标记。若提示「应用已损坏」，先确认下载来源是本仓库 Releases，再执行 `xattr -dr com.apple.quarantine /Applications/橙子AI.app`。
+
+**macOS 提示没有权限访问文稿 / 桌面 / 下载？**
+应用不申请「完整磁盘访问权限」，只按目录向系统申请授权：点允许后下次启动不再弹窗。如果曾拒绝，到「系统设置 → 隐私与安全性 → 文件与文件夹」允许橙子AI，再从托盘菜单重启 server。
 
 **Windows 提示无法加载脚本？**
-用 `powershell -ExecutionPolicy Bypass -c "..."` 运行；公司电脑被策略限制时，可手动下载源码后执行 `bun install && bun run webapp:build && bun run start`。
+用 `powershell -ExecutionPolicy Bypass -c "..."` 运行；公司电脑被策略限制时，可手动下载源码，在 `apps/` 目录执行 `bun install && bun run webapp:build`，再按「从源码运行」注入 `APP_ROOT` / `WEB_APP` 启动 server。
+
+**可以局域网或远程访问吗？**
+默认只监听 `127.0.0.1`，没有边缘鉴权，不要直接暴露到公网。确实需要时同时设置 `HOST=0.0.0.0`、`ALLOW_REMOTE=true` 和 `EDGE_AUTH_TOKEN=<长随机令牌>`，缺一启动即报错；仍建议放在带鉴权的反向代理之后，不要直接开放 `34096`。
 
 **怎么更新？**
 应用启动时和每 6 小时检查 GitHub Releases，只匹配当前平台 + 架构的 tag；侧栏版本徽标出现新版本时点开可看说明。
 
 - 桌面托盘版（macOS dmg、Windows NSIS 安装包）：点「下载并安装」，由本机 server 下载安装包、校验 SHA-256、暂存；确认后替换应用并自动重启，页面随后自动刷新到新版本。
-- 源码 / 服务方式运行（`bun run dev`、Windows `install.ps1`）：不替换本机文件，弹窗里点「手动下载 / 前往下载」打开发布页。
+- 源码 / 服务方式运行（`bun run dev`、Windows `install.ps1`）：不替换本机文件，弹窗里的「手动下载 / 前往下载」会打开发布页。
 - 更新包只接受 GitHub Release 资产域名，校验值取自 Release 资产的 `digest`（`sha256:...`），不匹配会删除下载文件并提示重试。
 
 **怎么卸载？**
-删除应用与数据目录即可；项目文件独立存放，不会被动。
+- macOS：执行 `curl -fsSL https://raw.githubusercontent.com/weizuxiao911/OrangeAI/dev/scripts/uninstall.sh | bash`（`-y` 跳过确认，`--dry-run` 只预览）；脚本删除 `/Applications/橙子AI.app`（或 `~/Applications` 下的副本）与应用根 `~/.OrangeAI/`，保留 `~/Documents/橙子AI`。
+- Windows：在「设置 → 应用」卸载桌面托盘版，再手动删除 `D:\.OrangeAI/`（无 D 盘为 `%USERPROFILE%\.OrangeAI/`）；源码安装形态还需删除安装目录与开始菜单 / 桌面快捷方式。
+- 默认自动创建在 `<应用根>/projects/` 下的项目会随应用根一起删除，挂载到其他目录的项目不受影响；只删应用本体、保留应用根可留住配置、会话与项目。
 
 ## 参与贡献
 
