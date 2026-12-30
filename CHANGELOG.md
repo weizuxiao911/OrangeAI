@@ -20,7 +20,7 @@
   - 重写 `Markdown` 行内解析：支持嵌套加粗 / 斜体 / 删除线 / 行内代码 / 链接 / 图片 / 自动链接 / 数学公式，修复 `**http://localhost:[*]**` 这类含 `*` 的加粗、代码里反引号与 snake_case 下划线误解析等问题；`**`、`__`、`` ` `` 不再显示原文标记。
   - 重写块级与列表解析：支持列表项内的多段文本、嵌套列表、代码围栏与续行（此前缩进代码块被压成一行、显示原始 Markdown），支持表格、任务列表、引用内块级语法、~~~ 围栏；流式切分不再劈开列表 / 引用 / 缩进块。
   - 代码块升级为带语言栏与复制按钮的卡片，使用 `highlight.js` 按语言高亮（流式结束后高亮，暗色主题沿用现有配色），复制按钮点击反馈；行内代码、文件路径 chip、表格、引用、标题、嵌套列表与段落间距统一优化；思考卡片正文也按 Markdown 渲染（字号更紧凑）。
-- 本地打包产物（2026-12-29 19:21 重建，含上述 macOS 权限模型、Computer Use 动态授权、子会话图标入口与弹层修复、AI 消息 Markdown 渲染与代码块增强）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.16_aarch64.dmg`（344M，两者 SHA-256 一致 `41c81b357f1d0ba1bccdaa4573d68929cd59cb00b656b859862091efeb502119`）及 `.sha256`；`Info.plist` 版本 `0.4.16`，`runtime.tar` 内 `server/package.json` 版本 `0.4.16`、webapp `index-CkJNX0rK.js` 与 `computer-use-helper` / `computer-use-helper.dylib` 均已更新。
+- 本地打包产物（2026-12-30 10:04 发布构建，含上述 macOS 权限模型、Computer Use 动态授权、子会话图标入口与弹层修复、AI 消息 Markdown 渲染与代码块增强）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.16_aarch64.dmg`（344M，两者 SHA-256 一致 `b962c98d1bc91d7d541827398df07a33cb30ad49fbea49bb93523ce19acfe1ba`）及 `.sha256`；`Info.plist` 版本 `0.4.16`，`runtime.tar` 内 `server/package.json` 版本 `0.4.16`、webapp `index-mZ2DZnrD.js` 与 `computer-use-helper` / `computer-use-helper.dylib` 均已更新。
 
 ## 0.4.15（2026-12-29）
 
