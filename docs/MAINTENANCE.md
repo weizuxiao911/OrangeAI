@@ -93,7 +93,7 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 ## 6. 当前基线（2026-12-13）
 
 - 单进程 Bun + Fastify，监听 `127.0.0.1:34096`，嵌入式 `@opencode/sdk` 2.6.7（与 opencode TUI 2.6.7 对齐：依赖 `internal/host.js` 与 `@opencode/core/{location-service-map,pty,pty/protocol}` 导出；升级 SDK 必须先通过 `host-compat` 与 `api.test.ts` 的 PTY 端到端用例，完整流程见 `docs/OpenCode-SDK升级手册.md`）。
-- 版本：macOS / Windows `0.4.15`（`000.004.015`），事实源 `scripts/versions/{macos,windows}.json`；`apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/server/src/app-info.ts` 回退值、`tauri.conf.json`、`Cargo.toml` 与 `version:check` 保持一致。
+- 版本：macOS / Windows `0.4.16`（`000.004.016`），事实源 `scripts/versions/{macos,windows}.json`；`apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/server/src/app-info.ts` 回退值、`tauri.conf.json`、`Cargo.toml` 与 `version:check` 保持一致。
 - OpenCode V2 契约：214 operations 全部注册；机器可读统计 207 supported + 7 unsupported，功能口径 208 可用 + 6 个显式 501（差额是 `pty.connect`，由 Fastify 边缘 WebSocket 桥接）。其余 3 个 raw WebSocket operation 与 3 个 SDK 未提供客户端方法的 operation（`experimental.automation.update` / `experimental.generate.speech` / `experimental.generate.transcription`）显式 501。
 - 工作区底部终端：xterm.js + FitAddon，服务端桥接 SDK Pty service；每个工作区目录独立，切换目录/会话会重置。
 - 默认模型：`opencode-go/deepseek-v4.1-flash`。
@@ -106,7 +106,7 @@ git push git@github.com:weizuxiao911/OrangeAI.git dev
 - 会话的工作目录按会话记录里的真实路径显示，不按项目根推导。
 - 打开过旧页面的浏览器可能仍引用旧构建 chunk；刷新一次即可。
 - 运行中回退会被拒绝，这是服务端的 `SessionBusyError`，界面已改为先提示停止。
-- **macOS 目录权限**：打包应用访问 `~/Documents`、`~/Downloads` 等受保护目录，必须在 `apps/desktop/src-tauri/Info.plist` 声明用途说明，并由系统弹窗授权。若 `/api/agent`、`/api/provider`、`/api/model` 等同时 500/403，先查「系统设置 → 隐私与安全性 → 完全磁盘访问」和 TCC 记录，不要先当成服务端 bug。
+- **macOS 目录权限**：不申请「完整磁盘访问权限」，只围绕文稿 / 桌面 / 下载等关键目录按需向系统申请 TCC 授权（`apps/desktop/src-tauri/Info.plist` 声明目录用途说明，主进程后台预触发授权，已授权后启动不再弹窗）。若 `/api/agent`、`/api/provider`、`/api/model` 等同时 500/403，先查「系统设置 → 隐私与安全性 → 文件与文件夹」中橙子AI 的目录授权和 TCC 记录，不要先当成服务端 bug。
 - **ui-commands 会话隔离**：命令必须带 `sessionID`，且与 URL/当前会话一致；缺失或跨会话一律丢弃。修改这块必须覆盖三个用例：跨会话丢弃、无 `sessionID` 丢弃、当前会话执行。
 - **安装后回归**：不要只看 `/health`。至少确认版本号、`/api/agent` 200、Info.plist 的目录用途说明存在、`runtime.tar` 含本次新增文件；手工组装的 dmg 不能替代这条检查。
 - **MCP 自闭环回归**：语音/通知等能力已迁到各自 MCP（`globals/mcpserver/<name>/`），脚本与依赖自带，不依赖外部 `common/` 或 `skills/`；新增能力不得跨目录引用别的 MCP 资产。

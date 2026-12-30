@@ -1,9 +1,11 @@
 /* markdown layer */
 .message__text {
   font-size: 0.875rem;
-  line-height: 1.72;
+  line-height: 1.78;
+  color: color-mix(in srgb, var(--fg) 94%, transparent);
   white-space: normal;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .message__text > :first-child {
   margin-top: 0;
@@ -12,7 +14,17 @@
   margin-bottom: 0;
 }
 .message__text p {
-  margin: 0 0 0.625rem;
+  margin: 0 0 0.6875rem;
+}
+.message__text strong {
+  font-weight: 680;
+  color: var(--fg);
+}
+.message__text em {
+  font-style: italic;
+}
+.message__text del {
+  color: var(--fg-faint);
 }
 .message__text h1,
 .message__text h2,
@@ -20,38 +32,138 @@
 .message__text h4,
 .message__text h5,
 .message__text h6 {
-  margin: 0.875rem 0 0.5rem;
-  line-height: 1.4;
-  font-weight: 650;
+  margin: 1.125rem 0 0.5625rem;
+  line-height: 1.38;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  color: var(--fg);
 }
 .message__text h1 {
   font-size: 1.125rem;
 }
 .message__text h2 {
-  font-size: 1rem;
+  font-size: 1.0312rem;
+  padding-bottom: 0.3125rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 9%, transparent);
 }
 .message__text h3 {
-  font-size: 0.9062rem;
+  font-size: 0.9375rem;
 }
 .message__text h4,
 .message__text h5,
 .message__text h6 {
-  font-size: 0.8438rem;
+  font-size: 0.875rem;
 }
 .message__text ul,
 .message__text ol {
-  margin: 0.375rem 0 0.625rem;
-  padding-left: 1.375rem;
+  margin: 0.375rem 0 0.75rem;
+  padding-left: 1.5rem;
+}
+.message__text ul {
+  list-style: disc;
+}
+.message__text ul ul {
+  list-style: circle;
+}
+.message__text ul ul ul {
+  list-style: square;
+}
+.message__text ol {
+  list-style: decimal;
 }
 .message__text li {
-  margin: 0.125rem 0;
+  margin: 0.2rem 0;
+  padding-left: 0.0625rem;
+}
+.message__text li::marker {
+  color: var(--fg-faint);
+  font-weight: 600;
+}
+.message__text li > p {
+  margin: 0;
+}
+.message__text li > p + p {
+  margin-top: 0.375rem;
+}
+.message__text li > ul,
+.message__text li > ol {
+  margin: 0.25rem 0;
+}
+.message__text li > .md-code {
+  margin: 0.5rem 0;
 }
 .message__text code {
-  padding: 1px 0.3125rem;
-  border-radius: 0.3125rem;
-  background: color-mix(in srgb, var(--tone-ink) 7%, transparent);
+  padding: 0.12em 0.38em;
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--tone-accent) 8%, var(--tone-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-brown) 7%, transparent);
   font-family: var(--mono);
-  font-size: 0.7812rem;
+  font-size: 0.8125em;
+  color: color-mix(in srgb, var(--fg) 88%, var(--accent-active));
+}
+.message__text .md-file-chip {
+  color: var(--accent-active);
+  background: color-mix(in srgb, var(--tone-accent) 7%, transparent);
+}
+.md-code {
+  margin: 0.75rem 0;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--tone-ink) 4.5%, var(--tone-surface));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--tone-brown) 10%, transparent),
+    0 0.25rem 0.875rem color-mix(in srgb, var(--tone-ink) 4%, transparent);
+}
+.md-code__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.3125rem 0.4375rem 0.3125rem 0.8125rem;
+  background: color-mix(in srgb, var(--tone-brown) 4.5%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 8%, transparent);
+}
+.md-code__lang {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-faint);
+  font-family: var(--mono);
+  font-size: 0.6562rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+.md-code__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+  height: 1.5rem;
+  padding: 0 0.4375rem;
+  border: 0;
+  border-radius: 0.4375rem;
+  background: transparent;
+  color: var(--fg-faint);
+  font-size: 0.6875rem;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.md-code__copy:hover {
+  background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
+  color: var(--fg);
+}
+.md-code__copy.is-copied {
+  color: var(--accent-active);
+}
+.md-code__copy svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .message__text pre {
   margin: 0.625rem 0;
@@ -62,25 +174,69 @@
   overflow-x: auto;
   line-height: 1.6;
 }
-.message__text pre code {
+.md-code pre {
+  margin: 0;
+  padding: 0.6875rem 0.8125rem 0.75rem;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 0.7812rem;
+  line-height: 1.65;
+  tab-size: 2;
+  scrollbar-width: thin;
+}
+.message__text pre code,
+.md-code pre code {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font-size: inherit;
+  color: inherit;
+}
+
+/* 文件预览 / 说明文档里复用同款代码块卡片 */
+.file-workbench__markdown .markdown .md-code pre {
+  margin: 0;
+  padding: 0.6875rem 0.8125rem 0.75rem;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 0.75rem;
+  line-height: 1.65;
+}
+.file-workbench__markdown .markdown .md-code pre code {
   padding: 0;
   background: none;
-  font-size: 0.7812rem;
+  font-size: inherit;
 }
 .message__text a {
   color: var(--accent-active);
   text-decoration: underline;
-  text-underline-offset: 0.125rem;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.15rem;
+  transition: opacity 0.14s ease;
+}
+.message__text a:hover {
+  opacity: 0.78;
+}
+.message__text .md-autolink {
+  word-break: break-all;
 }
 .message__text blockquote {
-  margin: 0.625rem 0;
-  padding-left: 0.75rem;
-  border-left: 0.1875rem solid color-mix(in srgb, var(--tone-accent) 30%, transparent);
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.8125rem 0.5rem 0.875rem;
+  border-left: 0.1875rem solid color-mix(in srgb, var(--tone-accent) 42%, transparent);
+  border-radius: 0 0.5rem 0.5rem 0;
+  background: color-mix(in srgb, var(--tone-accent) 4.5%, transparent);
   color: var(--fg-muted);
+}
+.message__text blockquote > :last-child {
+  margin-bottom: 0;
 }
 .message__text hr {
   height: 1px;
-  margin: 0.875rem 0;
+  margin: 1rem 0;
   border: 0;
   background: color-mix(in srgb, var(--tone-brown) 12%, transparent);
 }
@@ -108,32 +264,39 @@
   display: block;
   margin-top: 0.25rem;
   font-size: 0.6875rem;
-  color: rgba(80, 60, 40, 0.55);
+  color: var(--fg-faint);
 }
 .message__text .md-table-wrap {
-  margin: 0.625rem 0;
+  margin: 0.75rem 0;
   overflow-x: auto;
-  border-radius: 0.625rem;
-  background: color-mix(in srgb, var(--tone-white) 45%, transparent);
-  box-shadow: 0 0.25rem 0.875rem color-mix(in srgb, var(--tone-ink) 5.5%, transparent);
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--tone-surface) 66%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--tone-brown) 9%, transparent),
+    0 0.25rem 0.875rem color-mix(in srgb, var(--tone-ink) 4.5%, transparent);
 }
 .message__text table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.7812rem;
+  font-size: 0.8125rem;
 }
 .message__text th,
 .message__text td {
-  padding: 0.4375rem 0.625rem;
+  padding: 0.5rem 0.6875rem;
   text-align: left;
   vertical-align: top;
+  border-bottom: 1px solid color-mix(in srgb, var(--tone-brown) 7%, transparent);
+}
+.message__text tr:last-child td {
+  border-bottom: 0;
 }
 .message__text th {
   background: color-mix(in srgb, var(--tone-brown) 4.5%, transparent);
-  font-weight: 600;
+  font-weight: 650;
+  white-space: nowrap;
 }
-.message__text tbody tr:nth-child(even) {
-  background: color-mix(in srgb, var(--tone-brown) 3.2%, transparent);
+.message__text tbody tr:hover {
+  background: color-mix(in srgb, var(--tone-accent) 3.5%, transparent);
 }
 .message__text .md-math {
   display: inline-block;
@@ -152,11 +315,22 @@
 .message__text .task-item {
   display: flex;
   align-items: flex-start;
-  gap: 0.4375rem;
+  gap: 0.5rem;
 }
-.message__text .task-item input {
-  margin-top: 0.25rem;
+.message__text .task-item > input {
+  flex: none;
+  margin-top: 0.375rem;
   accent-color: var(--accent);
+}
+.message__text .md-task-body {
+  flex: 1;
+  min-width: 0;
+}
+.message__text .md-task-body > :first-child {
+  margin-top: 0;
+}
+.message__text .md-task-body > :last-child {
+  margin-bottom: 0;
 }
 .message__text .md-a2ui {
   margin: 0.625rem 0;
@@ -177,6 +351,7 @@
   background: transparent;
   padding: 0;
 }
+
 .typing-cursor {
   display: inline-block;
   width: 0.125rem;

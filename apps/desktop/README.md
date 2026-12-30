@@ -29,7 +29,7 @@ Tauri 托盘应用：常驻系统托盘（macOS 菜单栏 / Windows 托盘），
 
 macOS 26 的 ControlCenter 会拒绝同时设置 `LSUIElement=true` 与运行时切换 `ActivationPolicy::Accessory` 的应用的状态栏项（表现为图标被放到屏幕外）。本应用只在运行时设置 `ActivationPolicy::Accessory`、Info.plist 不写 `LSUIElement`，托盘与菜单直接在主进程内创建，只保留一个 `OrangeAI-tray` 进程。
 
-旧版本（≤0.4.7）曾把主二进制复制到 `~/.OrangeAI/bin/OrangeAI-tray` 再拉起独立 helper 进程；这会让系统把 helper 识别为额外应用（在「完整磁盘访问权限」里多出一项 `OrangeAI-tray`，进程列表也多一个）。0.4.8 起已去掉 helper，并在启动时清理该旧副本。
+旧版本（≤0.4.7）曾把主二进制复制到 `~/.OrangeAI/bin/OrangeAI-tray` 再拉起独立 helper 进程；这会让系统把 helper 识别为额外应用（系统隐私授权列表里多出一项 `OrangeAI-tray`，进程列表也多一个）。0.4.8 起已去掉 helper，并在启动时清理该旧副本。
 
 ## 目录
 
@@ -57,7 +57,7 @@ powershell scripts/build-desktop.ps1 # Windows，产出 dist/橙子AI-setup.exe
 
 **macOS 签名与首次打开**：未设置证书时打包用 ad-hoc 签名封签整个 app bundle，下载后不再被 macOS 判为「已损坏」；dmg 内附带「首次打开橙子AI.command」，双击后由系统管理员授权弹窗完成复制到「应用程序」、清除下载隔离并启动应用。若有 Apple Developer 账号，可在打包时设置 `APPLE_SIGNING_IDENTITY="Developer ID Application: ..."` 以及 Apple ID/专用密码/Team ID（或 App Store Connect API Key），Tauri 构建流程会签名并自动尝试公证；此时用户可直接双击 app。
 
-**macOS 完整磁盘访问权限**：启动时主进程先读取 TCC.db 检测「完整磁盘访问权限」；未授权则弹窗说明并可直接打开 系统设置 → 隐私与安全性 → 完整磁盘访问权限（托盘菜单也保留「完整磁盘访问授权…」入口）。用户选择「稍后」时自动回退为逐项申请文稿、桌面、下载目录授权，再启动内置 server；这样工作区位于 `~/Documents` 等受保护目录时不会因 TCC `EPERM` 导致接口全部 500。托盘在主进程内创建，不再复制独立 helper 可执行文件，因此系统设置「完整磁盘访问权限」里只会出现 `橙子 AI` 一项，完整磁盘访问授权由主进程直接持有并被内置 server 继承。
+**macOS 目录权限**：不申请「完整磁盘访问权限」，托盘菜单也不提供该系统设置入口；启动时不弹自定义授权对话框、不自动打开系统设置。主进程在后台按关键目录（文稿 / 桌面 / 下载）访问一次，由 macOS 通过 `Info.plist` 中对应的目录用途说明按目录弹出系统授权；用户授权一次后，后续启动静默通过。工作区位于 `~/Documents` 等受保护目录时，按目录授权即可正常读写，不会因未开完整磁盘访问导致接口全部 500。
 
 Windows 版对齐同一套流程：`build-desktop.ps1` 同样组装 runtime.tar（Windows 的 node_modules 是真实目录，无符号链接问题），编译目录默认 `$env:APP_ROOT\build`（可用 `BUILD_DIR` 覆盖），Tauri CLI 优先 `cargo tauri`、缺失时用 `bunx @tauri-apps/cli@2.11.4`，bundle 目标为 NSIS。Rust（MSVC）与 Windows SDK 是前置依赖。
 

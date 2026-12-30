@@ -262,6 +262,17 @@ func permissionStatus() -> [String: Any] {
     ]
 }
 
+/// 打开系统设置 → 隐私与安全性对应面板；系统提示不再弹出时用于动态引导授权。
+func openPrivacyPane(_ modernAnchor: String) {
+    if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(modernAnchor)"),
+       NSWorkspace.shared.open(url) {
+        return
+    }
+    if let legacy = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(modernAnchor)") {
+        _ = NSWorkspace.shared.open(legacy)
+    }
+}
+
 func windowsPayload() -> [String: Any] {
     let windows = listWindows().map { window -> [String: Any] in
         [
@@ -431,10 +442,38 @@ func runCli(_ args: [String]) -> Never {
     case "status":
         emit(permissionStatus())
     case "request-permissions":
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
-        _ = CGRequestScreenCaptureAccess()
-        emit(permissionStatus())
+        var accessibility = AXIsProcessTrusted()
+        var screenCapture = CGPreflightScreenCaptureAccess()
+        var prompted = false
+        if !accessibility {
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+            prompted = true
+            accessibility = AXIsProcessTrusted()
+        }
+        if !screenCapture {
+            _ = CGRequestScreenCaptureAccess()
+            prompted = true
+            screenCapture = CGPreflightScreenCaptureAccess()
+        }
+        var settingsOpened: [String] = []
+        // macOS 每个应用的系统授权弹窗通常只弹一次；已拒绝或已跳过时，
+        // 直接打开对应设置面板，让 AI 在运行中动态引导用户完成授权。
+        if !accessibility {
+            openPrivacyPane("Privacy_Accessibility")
+            settingsOpened.append("accessibility")
+        }
+        if !screenCapture {
+            openPrivacyPane("Privacy_ScreenCapture")
+            settingsOpened.append("screenCapture")
+        }
+        emit([
+            "ok": true,
+            "accessibility": accessibility,
+            "screenCapture": screenCapture,
+            "prompted": prompted,
+            "settingsOpened": settingsOpened,
+        ])
     case "windows":
         emit(windowsPayload())
     case "snapshot":

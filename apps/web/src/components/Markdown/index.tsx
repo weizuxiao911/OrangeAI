@@ -2,6 +2,7 @@ import type { JSX } from "solid-js"
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { renderToString } from "katex"
 import "katex/dist/katex.min.css"
+import "highlight.js/styles/github.css"
 import "./Markdown.css"
 
 export interface MarkdownRendererProps {
@@ -49,22 +50,74 @@ const intervalFor = (length: number): number =>
  * visually identical to re-parsing the whole document. Streaming then only
  * pays for the paragraph being written instead of the full answer.
  */
+const indentWidth = (line: string): number => {
+  let width = 0
+  for (const ch of line) {
+    if (ch === " ") width += 1
+    else if (ch === "\t") width += 4
+    else break
+  }
+  return width
+}
+
+const stripIndent = (line: string, width: number): string => {
+  let consumed = 0
+  let index = 0
+  while (index < line.length && consumed < width) {
+    const ch = line[index]
+    if (ch === " ") consumed += 1
+    else if (ch === "\t") consumed += 4
+    else break
+    index += 1
+  }
+  return line.slice(index)
+}
+
+const LIST_LINE = /^([ \t]*)([-*+]|\d+[.)])\s+/
+
 const splitPoint = (text: string): number => {
   let best = 0
-  let open = false
-  let index = 0
-  while (index < text.length) {
-    if (text.startsWith("```", index)) {
-      open = !open
-      index += 3
-      continue
+  let fence: { readonly char: string; readonly length: number } | undefined
+  let mathOpen = false
+  let previousNonBlank = ""
+  let lineStart = 0
+  while (lineStart <= text.length) {
+    const newline = text.indexOf("\n", lineStart)
+    const lineEnd = newline === -1 ? text.length : newline
+    const line = text.slice(lineStart, lineEnd)
+    const trimmed = line.trim()
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed)
+    if (fenceMatch) {
+      const marker = fenceMatch[1] ?? "```"
+      if (!fence) {
+        fence = { char: marker[0] ?? "`", length: marker.length }
+      } else if (
+        marker[0] === fence.char &&
+        marker.length >= fence.length &&
+        trimmed.slice(marker.length).trim().length === 0
+      ) {
+        fence = undefined
+      }
+    } else if (fence === undefined && trimmed.startsWith("$$")) {
+      if (!(trimmed.length > 4 && trimmed.endsWith("$$"))) mathOpen = !mathOpen
     }
-    if (!open && text.startsWith("\n\n", index)) {
-      best = index
-      index += 2
-      continue
+    if (fence === undefined && !mathOpen && trimmed.length === 0 && newline !== -1) {
+      // 只在顶层块之间切分，别把列表、引用、表格或缩进续行劈成两半。
+      let nextEnd = text.indexOf("\n", newline + 1)
+      if (nextEnd === -1) nextEnd = text.length
+      const nextLine = text.slice(newline + 1, nextEnd)
+      const prevTrim = previousNonBlank.trimStart()
+      const nextTrim = nextLine.trimStart()
+      const isList = (value: string): boolean => LIST_LINE.test(value)
+      const prevSpecial = isList(prevTrim) || prevTrim.startsWith(">") || prevTrim.startsWith("|")
+      const nextSpecial = isList(nextTrim) || nextTrim.startsWith(">") || nextTrim.startsWith("|")
+      const prevIndented = previousNonBlank.length > 0 && indentWidth(previousNonBlank) > 0
+      const nextIndented = nextLine.trim().length > 0 && indentWidth(nextLine) > 0
+      if (!prevSpecial && !nextSpecial && !prevIndented && !nextIndented) best = lineStart
     }
-    index += 1
+    if (trimmed.length > 0) previousNonBlank = line
+    if (newline === -1) break
+    lineStart = newline + 1
   }
   return best
 }
@@ -111,9 +164,6 @@ const pushText = (nodes: JSX.Element[], text: string, ctx?: LinkContext): void =
     }
   })
 }
-
-const INLINE =
-  /(\[!\[[^\]\n]*\]\([^)\n]+\)\]\([^)\n]+\)|!\[[^\]\n]*\]\([^)\n]+\)|<https?:\/\/[^>\s]+>|\[[^\]\n]+\]\([^)\n]+\)|`[^`\n]+`|\$\$[^$\n]+\$\$|\$[^$\n]+\$|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_)/g
 
 interface LinkContext {
   readonly base?: string | undefined
@@ -427,77 +477,489 @@ const mathHtml = (expression: string, displayMode: boolean): string => {
   return html
 }
 
-const inline = (text: string, ctx?: LinkContext): JSX.Element[] => {
-  const nodes: JSX.Element[] = []
-  let last = 0
-  INLINE.lastIndex = 0
-  for (const match of text.matchAll(INLINE)) {
-    const token = match[0]
-    const index = match.index ?? 0
-    if (index > last) pushText(nodes, text.slice(last, index), ctx)
+const countRun = (text: string, start: number, char: string): number => {
+  let length = 0
+  while (text[start + length] === char) length += 1
+  return length
+}
 
-    if (token.startsWith("[![")) {
-      const nested = /^\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\)$/.exec(token)
-      const node = nested ? imageNode(nested[2] ?? "", nested[1] ?? "", ctx) : null
-      if (node) nodes.push(node)
-      else pushText(nodes, token, ctx)
-    } else if (token.startsWith("![")) {
-      const image = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token)
-      const node = image ? imageNode(image[2] ?? "", image[1] ?? "", ctx) : null
-      if (node) nodes.push(node)
-      else pushText(nodes, token, ctx)
-    } else if (token.startsWith("<http")) {
-      const url = token.slice(1, -1)
-      nodes.push(
-        <a href={url} target="_blank" rel="noreferrer">
-          {url}
-        </a>,
-      )
-    } else if (token.startsWith("**")) {
-      nodes.push(<strong>{inline(token.slice(2, -2), ctx)}</strong>)
-    } else if (token.startsWith("__")) {
-      nodes.push(<strong>{inline(token.slice(2, -2), ctx)}</strong>)
-    } else if (token.startsWith("`")) {
-      const value = token.slice(1, -1)
-      const path = localPathOf(value, ctx)
-      if (path) nodes.push(<FileChip path={path} label={value} onOpenFile={ctx?.onOpenFile} />)
-      else nodes.push(<code>{value}</code>)
-    } else if (token.startsWith("~~")) {
-      nodes.push(<del>{inline(token.slice(2, -2), ctx)}</del>)
-    } else if (token.startsWith("$$")) {
-      nodes.push(
-        <span class="md-math" innerHTML={mathHtml(token.slice(2, -2), false)} />,
-      )
-    } else if (token.startsWith("$")) {
-      nodes.push(
-        <span class="md-math" innerHTML={mathHtml(token.slice(1, -1), false)} />,
-      )
-    } else if (token.startsWith("[")) {
-      const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)
-      const node = link ? linkNode(link[1] ?? "", link[2] ?? "", ctx) : null
-      if (node) nodes.push(node)
-      else pushText(nodes, token, ctx)
-    } else if (token.startsWith("*")) {
-      nodes.push(<em>{inline(token.slice(1, -1), ctx)}</em>)
-    } else {
-      nodes.push(<em>{inline(token.slice(1, -1), ctx)}</em>)
+interface CodeSpan {
+  readonly contentStart: number
+  readonly contentEnd: number
+  readonly end: number
+}
+
+const codeSpanAt = (text: string, start: number): CodeSpan | undefined => {
+  if (text[start] !== "`") return undefined
+  const length = countRun(text, start, "`")
+  let index = start + length
+  while (index < text.length) {
+    if (text[index] === "`") {
+      const run = countRun(text, index, "`")
+      if (run === length) {
+        return { contentStart: start + length, contentEnd: index, end: index + run }
+      }
+      index += run
+      continue
     }
-    last = index + token.length
+    index += 1
   }
-  if (last < text.length) pushText(nodes, text.slice(last), ctx)
+  return undefined
+}
+
+const isWhitespace = (char: string | undefined): boolean => char === undefined || /\s/.test(char)
+const isWordChar = (char: string | undefined): boolean =>
+  char !== undefined && /[\p{L}\p{N}_]/u.test(char)
+
+/** 找配对结束分隔符：跳过转义与行内代码，避免把代码里的 * 当强调。 */
+const findClosingDelimiter = (text: string, from: number, delim: string): number => {
+  const length = delim.length
+  const char = delim[0] ?? ""
+  let index = from
+  while (index < text.length) {
+    const current = text[index]
+    if (current === "\\") {
+      index += 2
+      continue
+    }
+    if (current === "`") {
+      const span = codeSpanAt(text, index)
+      index = span ? span.end : index + Math.max(1, countRun(text, index, "`"))
+      continue
+    }
+    if (text.startsWith(delim, index)) {
+      const before = text[index - 1]
+      const after = text[index + length]
+      if (length > 1) {
+        if (index > from && !isWhitespace(before)) {
+          if (char === "_" && isWordChar(after)) {
+            index += length
+            continue
+          }
+          return index
+        }
+      } else if (char === "$") {
+        if (index > from && !isWhitespace(before)) return index
+      } else {
+        const single = length === 1
+        if (single && (before === char || after === char)) {
+          index += 1
+          continue
+        }
+        if (index > from && !isWhitespace(before)) {
+          if (char === "_" && isWordChar(after)) {
+            index += 1
+            continue
+          }
+          return index
+        }
+      }
+      index += length
+      continue
+    }
+    index += 1
+  }
+  return -1
+}
+
+const findMatchingBracket = (text: string, open: number): number => {
+  let depth = 0
+  let index = open
+  while (index < text.length) {
+    const char = text[index]
+    if (char === "\\") {
+      index += 2
+      continue
+    }
+    if (char === "`") {
+      const span = codeSpanAt(text, index)
+      index = span ? span.end : index + Math.max(1, countRun(text, index, "`"))
+      continue
+    }
+    if (char === "[") depth += 1
+    else if (char === "]") {
+      depth -= 1
+      if (depth === 0) return index
+    }
+    index += 1
+  }
+  return -1
+}
+
+const parseDestination = (
+  text: string,
+  open: number,
+): { readonly destination: string; readonly end: number } | undefined => {
+  if (text[open] !== "(") return undefined
+  let depth = 0
+  let index = open
+  while (index < text.length) {
+    const char = text[index]
+    if (char === "\\" && index + 1 < text.length) {
+      index += 2
+      continue
+    }
+    if (char === "(") depth += 1
+    else if (char === ")") {
+      depth -= 1
+      if (depth === 0) {
+        const raw = text.slice(open + 1, index).trim()
+        if (raw.length === 0) return { destination: "", end: index + 1 }
+        const angle = /^<([^>\n]*)>/.exec(raw)
+        const destination = angle ? angle[1] ?? "" : raw.split(/\s+/)[0] ?? ""
+        return { destination, end: index + 1 }
+      }
+    }
+    index += 1
+  }
+  return undefined
+}
+
+const trimUrlTail = (value: string): string => {
+  let candidate = value.replace(/[.,;:!?，。；：！？、]+$/u, "")
+  const trimUnbalanced = (closing: string, opening: string): void => {
+    while (candidate.endsWith(closing)) {
+      const opens = candidate.split(opening).length - 1
+      const closes = candidate.split(closing).length - 1
+      if (closes <= opens) break
+      candidate = candidate.slice(0, -1)
+    }
+  }
+  trimUnbalanced(")", "(")
+  trimUnbalanced("]", "[")
+  return candidate
+}
+
+const isAutoLinkable = (value: string): boolean => {
+  try {
+    const url = new URL(value)
+    return url.protocol === "http:" || url.protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
+const parseInline = (text: string, ctx?: LinkContext, depth = 0): JSX.Element[] => {
+  if (depth > 12) {
+    const fallback: JSX.Element[] = []
+    pushText(fallback, text, ctx)
+    return fallback
+  }
+  const nodes: JSX.Element[] = []
+  let buffer = ""
+  const flush = (): void => {
+    if (buffer.length === 0) return
+    pushText(nodes, buffer, ctx)
+    buffer = ""
+  }
+  let index = 0
+
+  while (index < text.length) {
+    const ch = text[index] ?? ""
+
+    if (ch === "\\" && index + 1 < text.length && /[\\`*_{}\[\]()#+\-.!~$>|]/.test(text[index + 1] ?? "")) {
+      buffer += text[index + 1] ?? ""
+      index += 2
+      continue
+    }
+
+    if (ch === "`") {
+      const span = codeSpanAt(text, index)
+      if (span) {
+        flush()
+        let value = text.slice(span.contentStart, span.contentEnd)
+        if (value.length > 1 && value.startsWith(" ") && value.endsWith(" ") && value.trim().length > 0) {
+          value = value.slice(1, -1)
+        }
+        const path = localPathOf(value, ctx)
+        if (path) nodes.push(<FileChip path={path} label={value} onOpenFile={ctx?.onOpenFile} />)
+        else nodes.push(<code>{value}</code>)
+        index = span.end
+        continue
+      }
+      const run = countRun(text, index, "`")
+      buffer += text.slice(index, index + run)
+      index += run
+      continue
+    }
+
+    if (ch === "!" && text[index + 1] === "[") {
+      const close = findMatchingBracket(text, index + 1)
+      if (close > 0) {
+        const dest = parseDestination(text, close + 1)
+        if (dest) {
+          const node = imageNode(dest.destination, text.slice(index + 2, close), ctx)
+          if (node) {
+            flush()
+            nodes.push(node)
+            index = dest.end
+            continue
+          }
+        }
+      }
+      buffer += ch
+      index += 1
+      continue
+    }
+
+    if (ch === "[") {
+      const close = findMatchingBracket(text, index)
+      if (close > 0) {
+        const dest = parseDestination(text, close + 1)
+        if (dest) {
+          const label = text.slice(index + 1, close)
+          const nestedImage = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(label)
+          const node = nestedImage
+            ? imageNode(nestedImage[2] ?? "", nestedImage[1] ?? "", ctx)
+            : linkNode(label, dest.destination, ctx)
+          if (node) {
+            flush()
+            nodes.push(node)
+            index = dest.end
+            continue
+          }
+        }
+      }
+      buffer += ch
+      index += 1
+      continue
+    }
+
+    if (ch === "<") {
+      const close = text.indexOf(">", index + 1)
+      if (close > index) {
+        const inner = text.slice(index + 1, close).trim()
+        if (/^https?:\/\/\S+$/i.test(inner) || /^mailto:[^\s]+$/i.test(inner)) {
+          flush()
+          nodes.push(
+            <a class="md-autolink" href={inner} target="_blank" rel="noreferrer">
+              {inner}
+            </a>,
+          )
+          index = close + 1
+          continue
+        }
+      }
+      buffer += ch
+      index += 1
+      continue
+    }
+
+    if (ch === "~" && text.startsWith("~~", index)) {
+      const close = findClosingDelimiter(text, index + 2, "~~")
+      if (close > index + 2) {
+        flush()
+        nodes.push(<del>{parseInline(text.slice(index + 2, close), ctx, depth + 1)}</del>)
+        index = close + 2
+        continue
+      }
+      buffer += "~~"
+      index += 2
+      continue
+    }
+
+    if (ch === "*" || ch === "_") {
+      const triple = text.startsWith(ch.repeat(3), index)
+      const double = text.startsWith(ch.repeat(2), index)
+      const previous = text[index - 1]
+      const openLength = triple ? 3 : double ? 2 : 1
+      const afterOpen = text[index + openLength]
+      const canOpen =
+        afterOpen !== undefined &&
+        !isWhitespace(afterOpen) &&
+        (ch !== "_" || !isWordChar(previous))
+      if (canOpen) {
+        const lengths = triple ? [3, 2] : double ? [2, 1] : [1]
+        let matched = false
+        for (const length of lengths) {
+          const delim = ch.repeat(length)
+          if (!text.startsWith(delim, index)) continue
+          const close = findClosingDelimiter(text, index + length, delim)
+          if (close <= index + length) continue
+          const innerText = text.slice(index + length, close)
+          if (innerText.trim().length === 0) continue
+          flush()
+          const inner = parseInline(innerText, ctx, depth + 1)
+          if (length === 3) nodes.push(<strong><em>{inner}</em></strong>)
+          else if (length === 2) nodes.push(<strong>{inner}</strong>)
+          else nodes.push(<em>{inner}</em>)
+          index = close + length
+          matched = true
+          break
+        }
+        if (matched) continue
+      }
+      buffer += ch
+      index += 1
+      continue
+    }
+
+    if (ch === "$") {
+      if (text.startsWith("$$", index)) {
+        const close = text.indexOf("$$", index + 2)
+        if (close > index + 2) {
+          flush()
+          nodes.push(<span class="md-math" innerHTML={mathHtml(text.slice(index + 2, close), false)} />)
+          index = close + 2
+          continue
+        }
+      } else if (!isWhitespace(text[index + 1])) {
+        const close = findClosingDelimiter(text, index + 1, "$")
+        if (close > index + 1) {
+          flush()
+          nodes.push(<span class="md-math" innerHTML={mathHtml(text.slice(index + 1, close), false)} />)
+          index = close + 1
+          continue
+        }
+      }
+      buffer += ch
+      index += 1
+      continue
+    }
+
+    if ((ch === "h" || ch === "H") && (index === 0 || !isWordChar(text[index - 1]))) {
+      const slice = text.slice(index)
+      const match = /^https?:\/\/[^\s<>"'\u0060]+/i.exec(slice)
+      if (match) {
+        const candidate = trimUrlTail(match[0] ?? "")
+        if (candidate.length > 8 && isAutoLinkable(candidate)) {
+          flush()
+          nodes.push(
+            <a class="md-autolink" href={candidate} target="_blank" rel="noreferrer">
+              {candidate}
+            </a>,
+          )
+          index += candidate.length
+          continue
+        }
+      }
+    }
+
+    buffer += ch
+    index += 1
+  }
+
+  flush()
   return nodes
 }
 
-const isBlockStart = (line: string): boolean =>
-  line.trim().length === 0 ||
-  /^```/.test(line) ||
-  /^#{1,6}\s+/.test(line) ||
-  /^(---|\*\*\*|___)\s*$/.test(line) ||
-  /^\s*[-*+]\s+/.test(line) ||
-  /^\s*\d+\.\s+/.test(line) ||
-  /^>\s?/.test(line) ||
-  /^\s*\|/.test(line) ||
-  /^\s*\$\$/.test(line)
+const escapeHtml = (value: string): string =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+
+const CodeBlock = (props: {
+  readonly source: string
+  readonly language: string
+  readonly streaming: boolean
+}) => {
+  const [html, setHtml] = createSignal(escapeHtml(props.source))
+  const [copied, setCopied] = createSignal(false)
+  let timer: number | undefined
+  let version = 0
+
+  onCleanup(() => {
+    version += 1
+    window.clearTimeout(timer)
+  })
+
+  createEffect(() => {
+    const source = props.source
+    const language = props.language.trim().toLowerCase()
+    const streaming = props.streaming
+    const current = ++version
+    setHtml(escapeHtml(source))
+    if (streaming || language.length === 0 || source.length === 0) return
+    void import("highlight.js")
+      .then((module) => {
+        if (current !== version) return
+        const hljs = module.default
+        if (!hljs.getLanguage(language)) return
+        try {
+          const result = hljs.highlight(source, { language, ignoreIllegals: true })
+          if (current === version) setHtml(result.value)
+        } catch {
+          // 语言高亮失败时保留已转义的纯文本，不影响可读性
+        }
+      })
+      .catch(() => {})
+  })
+
+  const copy = (): void => {
+    void copyText(props.source).then(() => {
+      setCopied(true)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setCopied(false), 1400)
+    })
+  }
+
+  return (
+    <div class="md-code">
+      <div class="md-code__head">
+        <span class="md-code__lang">{props.language.trim() || "text"}</span>
+        <button
+          type="button"
+          class="md-code__copy"
+          classList={{ "is-copied": copied() }}
+          aria-label={copied() ? "已复制" : "复制代码"}
+          title={copied() ? "已复制" : "复制代码"}
+          onClick={copy}
+        >
+          <Show when={copied()} fallback={<CopyIcon />}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12.5 4.3 4.3L19 7" />
+            </svg>
+          </Show>
+          <span>{copied() ? "已复制" : "复制"}</span>
+        </button>
+      </div>
+      <pre>
+        <code
+          class={props.language ? `language-${props.language}` : undefined}
+          innerHTML={html()}
+        />
+      </pre>
+    </div>
+  )
+}
+
+const codeBlockNode = (
+  source: string,
+  language: string,
+  options: BlockOptions,
+): JSX.Element => {
+  const renderer = options.renderers?.[language]
+  if (renderer) return renderer({ code: source, language, streaming: options.streaming })
+  if (language === "a2ui") {
+    return (
+      <div class="md-a2ui">
+        <div class="md-a2ui__title">A2UI</div>
+        <pre>{source}</pre>
+      </div>
+    )
+  }
+  return <CodeBlock source={source} language={language} streaming={options.streaming} />
+}
+
+const LIST_MARKER = /^([ \t]*)([-*+]|\d+[.)])([ \t]+)(.*)$/
+const isOrderedMarker = (marker: string): boolean => /^\d/.test(marker)
+
+const fenceStart = (
+  line: string,
+): { readonly indent: number; readonly marker: string; readonly language: string } | undefined => {
+  const match = /^( {0,3})(`{3,}|~{3,})[ \t]*([^\s`]*)/.exec(line)
+  if (!match) return undefined
+  return {
+    indent: (match[1] ?? "").length,
+    marker: match[2] ?? "```",
+    language: (match[3] ?? "").trim(),
+  }
+}
+
+const isFenceClose = (line: string, marker: string): boolean => {
+  const match = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)
+  if (!match) return false
+  const run = match[1] ?? "```"
+  return run[0] === marker[0] && run.length >= marker.length
+}
 
 const splitTableRow = (line: string): string[] =>
   line
@@ -516,118 +978,163 @@ const tableAlign = (line: string): ("left" | "center" | "right")[] =>
     return "left"
   })
 
+const isTableDelimiter = (line: string): boolean =>
+  /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line)
+
+const isTableStart = (lines: readonly string[], index: number): boolean =>
+  (lines[index] ?? "").includes("|") && isTableDelimiter(lines[index + 1] ?? "")
+
+interface BlockOptions {
+  readonly renderers: Readonly<Record<string, MarkdownRenderer>> | undefined
+  readonly streaming: boolean
+  readonly ctx: LinkContext | undefined
+  readonly softBreaks: boolean
+}
+
 interface ParsedItem {
-  readonly text: string
+  readonly lines: readonly string[]
   readonly task: boolean
   readonly checked: boolean
   readonly number: number | undefined
-  readonly children: JSX.Element[]
 }
 
-const LIST_MARKER = /^(\s*)([-*+]|\d+\.)\s+(.*)$/
-const isOrderedMarker = (marker: string): boolean => /\d+\./.test(marker)
+const isBlockStartAt = (lines: readonly string[], index: number): boolean => {
+  const line = lines[index] ?? ""
+  if (line.trim().length === 0) return true
+  if (fenceStart(line) !== undefined) return true
+  if (/^ {0,3}#{1,6}\s+/.test(line)) return true
+  if (/^ {0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) return true
+  if (LIST_MARKER.test(line)) return true
+  if (/^ {0,3}>\s?/.test(line)) return true
+  if (/^\s*\$\$/.test(line)) return true
+  if (isTableStart(lines, index)) return true
+  return false
+}
 
-/**
- * 递归解析列表：按缩进层级构建嵌套 ul/ol，而不是把所有缩进行压平到一层。
- * 返回首个列表节点与解析到的行位置，供 blocks() 的主循环续接。
- */
 const parseList = (
   lines: readonly string[],
   start: number,
-  ctx?: LinkContext,
+  options: BlockOptions,
 ): { readonly nodes: JSX.Element[]; readonly next: number } => {
   const head = LIST_MARKER.exec(lines[start] ?? "")
   if (!head) return { nodes: [], next: start }
-  const baseIndent = (head[1] ?? "").length
+  const baseIndent = indentWidth(head[1] ?? "")
   const ordered = isOrderedMarker(head[2] ?? "")
   const items: ParsedItem[] = []
-  let i = start
+  let index = start
 
-  while (i < lines.length) {
-    const line = lines[i] ?? ""
-    if (line.trim().length === 0) {
-      let j = i + 1
-      while (j < lines.length && (lines[j] ?? "").trim().length === 0) j += 1
-      const ahead = LIST_MARKER.exec(lines[j] ?? "")
-      if (ahead && (ahead[1] ?? "").length >= baseIndent) {
-        i = j
-        continue
-      }
-      break
-    }
+  while (index < lines.length) {
+    const line = lines[index] ?? ""
+    if (line.trim().length === 0) break
     const match = LIST_MARKER.exec(line)
-    if (!match) {
-      // 缩进的续行并入上一个条目的文本。
-      if (/^\s+/.test(line) && items.length > 0) {
-        const last = items[items.length - 1]!
-        items[items.length - 1] = { ...last, text: `${last.text}\n${line.trim()}` }
-        i += 1
+    if (!match) break
+    const indent = indentWidth(match[1] ?? "")
+    if (indent !== baseIndent) break
+    const marker = match[2] ?? "-"
+    if (isOrderedMarker(marker) !== ordered) break
+
+    const spacing = (match[3] ?? " ").replace(/\t/g, "    ")
+    const markerWidth = indent + marker.length + Math.min(spacing.length, 4)
+    const itemLines: string[] = [match[4] ?? ""]
+    let cursor = index + 1
+
+    while (cursor < lines.length) {
+      const current = lines[cursor] ?? ""
+      if (current.trim().length === 0) {
+        let ahead = cursor + 1
+        while (ahead < lines.length && (lines[ahead] ?? "").trim().length === 0) ahead += 1
+        if (ahead >= lines.length) {
+          cursor = ahead
+          break
+        }
+        const nextLine = lines[ahead] ?? ""
+        const nextIndent = indentWidth(nextLine)
+        const nextIsList = LIST_MARKER.test(nextLine)
+        if (nextIndent >= markerWidth || (nextIsList && nextIndent > baseIndent)) {
+          for (let blank = cursor; blank < ahead; blank += 1) itemLines.push("")
+          cursor = ahead
+          continue
+        }
+        cursor = ahead
+        break
+      }
+
+      const currentIndent = indentWidth(current)
+      const currentIsList = LIST_MARKER.test(current)
+      if (currentIndent >= markerWidth) {
+        itemLines.push(stripIndent(current, markerWidth))
+        cursor += 1
         continue
       }
-      break
+      if (currentIsList && currentIndent > baseIndent) {
+        itemLines.push(stripIndent(current, Math.min(currentIndent, markerWidth)))
+        cursor += 1
+        continue
+      }
+      if (currentIsList) break
+      if (currentIndent > baseIndent) {
+        itemLines.push(stripIndent(current, Math.min(currentIndent, markerWidth)))
+        cursor += 1
+        continue
+      }
+      if (isBlockStartAt(lines, cursor)) break
+      itemLines.push(current.trimStart())
+      cursor += 1
     }
-    const indent = (match[1] ?? "").length
-    if (indent < baseIndent) break
-    if (indent > baseIndent) {
-      if (items.length === 0) break
-      const sub = parseList(lines, i, ctx)
-      const last = items[items.length - 1]!
-      items[items.length - 1] = { ...last, children: [...last.children, ...sub.nodes] }
-      i = sub.next
-      continue
+
+    let task = false
+    let checked = false
+    const taskMatch = /^\[([ xX])\]\s+(.*)$/.exec(itemLines[0] ?? "")
+    if (taskMatch) {
+      task = true
+      checked = (taskMatch[1] ?? "").toLowerCase() === "x"
+      itemLines[0] = taskMatch[2] ?? ""
     }
-    // 同缩进但列表类型变了（有序↔无序），交给外层循环另起一个列表。
-    if (isOrderedMarker(match[2] ?? "") !== ordered) break
-    const raw = match[3] ?? ""
-    const task = /^\[([ xX])\]\s+(.*)$/.exec(raw)
     items.push({
-      text: task ? (task[2] ?? "") : raw,
-      task: task !== null,
-      checked: task ? (task[1] ?? "").toLowerCase() === "x" : false,
-      number: ordered ? Number((match[2] ?? "").replace(".", "")) : undefined,
-      children: [],
+      lines: itemLines,
+      task,
+      checked,
+      number: ordered ? Number(marker.match(/\d+/)?.[0] ?? "1") : undefined,
     })
-    i += 1
+    index = cursor
   }
 
   if (items.length === 0) return { nodes: [], next: start }
-  const renderItem = (item: ParsedItem): JSX.Element => (
-    <li classList={{ "task-item": item.task }}>
-      {item.task ? (
-        <>
-          <input type="checkbox" checked={item.checked} disabled />
-          <span>{inline(item.text, ctx)}</span>
-        </>
-      ) : (
-        inline(item.text, ctx)
-      )}
-      {item.children}
-    </li>
-  )
-  const nodes: JSX.Element[] = ordered
-    ? [
-        <ol start={items[0]!.number ?? 1}>
+
+  const renderItem = (item: ParsedItem): JSX.Element => {
+    const content = parseBlocks(item.lines, options)
+    return (
+      <li classList={{ "task-item": item.task }}>
+        {item.task ? <input type="checkbox" checked={item.checked} disabled /> : null}
+        {item.task ? <div class="md-task-body">{content}</div> : content}
+      </li>
+    )
+  }
+
+  if (ordered) {
+    return {
+      nodes: [
+        <ol start={items[0]?.number ?? 1}>
           <For each={items}>{renderItem}</For>
         </ol>,
-      ]
-    : [
-        <ul classList={{ "task-list": items.some((item) => item.task) }}>
-          <For each={items}>{renderItem}</For>
-        </ul>,
-      ]
-  return { nodes, next: i }
+      ],
+      next: index,
+    }
+  }
+  return {
+    nodes: [
+      <ul classList={{ "task-list": items.some((item) => item.task) }}>
+        <For each={items}>{renderItem}</For>
+      </ul>,
+    ],
+    next: index,
+  }
 }
 
-const blocks = (
-  text: string,
-  renderers: Readonly<Record<string, MarkdownRenderer>> | undefined,
-  streaming: boolean,
-  ctx?: LinkContext,
-  softBreaks = true,
-): JSX.Element[] => {
-  const lines = text.replace(/\r\n/g, "\n").split("\n")
+const parseBlocks = (lines: readonly string[], options: BlockOptions): JSX.Element[] => {
   const nodes: JSX.Element[] = []
   let index = 0
+  const ctx = options.ctx
 
   while (index < lines.length) {
     const line = lines[index] ?? ""
@@ -658,44 +1165,24 @@ const blocks = (
       continue
     }
 
-    const fence = /^```(\S*)\s*$/.exec(line)
+    const fence = fenceStart(line)
     if (fence) {
       const code: string[] = []
       index += 1
-      while (index < lines.length && !/^```/.test(lines[index] ?? "")) {
-        code.push(lines[index] ?? "")
+      while (index < lines.length) {
+        const current = lines[index] ?? ""
+        if (isFenceClose(current, fence.marker)) {
+          index += 1
+          break
+        }
+        code.push(stripIndent(current, fence.indent))
         index += 1
       }
-      if (index < lines.length) index += 1
-      const language = fence[1] ?? ""
-      const source = code.join("\n")
-      const renderer = renderers?.[language]
-      if (renderer) {
-        nodes.push(renderer({ code: source, language, streaming }))
-      } else if (language === "a2ui") {
-        nodes.push(
-          <div class="md-a2ui">
-            <div class="md-a2ui__title">A2UI</div>
-            <pre>{source}</pre>
-          </div>,
-        )
-      } else {
-        nodes.push(
-          <Copyable text={source} class="md-copyable--code">
-            <pre>
-              <code class={language ? `language-${language}` : undefined}>{source}</code>
-            </pre>
-          </Copyable>,
-        )
-      }
+      nodes.push(codeBlockNode(code.join("\n"), fence.language, options))
       continue
     }
 
-    if (
-      line.includes("|") &&
-      index + 1 < lines.length &&
-      /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[index + 1] ?? "")
-    ) {
+    if (isTableStart(lines, index)) {
       const headers = splitTableRow(line)
       const align = tableAlign(lines[index + 1] ?? "")
       index += 2
@@ -709,45 +1196,45 @@ const blocks = (
       const tableText = [headers, ...rows].map((row) => row.join("\t")).join("\n")
       nodes.push(
         <Copyable text={tableText} class="md-copyable--table">
-        <div class="md-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <For each={headers}>
-                  {(cell, cellIndex) => (
-                    <th style={{ "text-align": align[cellIndex()] ?? "left" }}>
-                      {inline(cell, ctx)}
-                    </th>
+          <div class="md-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <For each={headers}>
+                    {(cell, cellIndex) => (
+                      <th style={{ "text-align": align[cellIndex()] ?? "left" }}>
+                        {parseInline(cell, ctx)}
+                      </th>
+                    )}
+                  </For>
+                </tr>
+              </thead>
+              <tbody>
+                <For each={rows}>
+                  {(row) => (
+                    <tr>
+                      <For each={headers}>
+                        {(_, cellIndex) => (
+                          <td style={{ "text-align": align[cellIndex()] ?? "left" }}>
+                            {parseInline(row[cellIndex()] ?? "", ctx)}
+                          </td>
+                        )}
+                      </For>
+                    </tr>
                   )}
                 </For>
-              </tr>
-            </thead>
-            <tbody>
-              <For each={rows}>
-                {(row) => (
-                  <tr>
-                    <For each={headers}>
-                      {(_, cellIndex) => (
-                        <td style={{ "text-align": align[cellIndex()] ?? "left" }}>
-                          {inline(row[cellIndex()] ?? "", ctx)}
-                        </td>
-                      )}
-                    </For>
-                  </tr>
-                )}
-              </For>
-            </tbody>
-          </table>
-        </div>
+              </tbody>
+            </table>
+          </div>
         </Copyable>,
       )
       continue
     }
 
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+    const heading = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line)
     if (heading) {
       const level = heading[1]?.length ?? 1
-      const content = inline(heading[2] ?? "", ctx)
+      const content = parseInline(heading[2] ?? "", ctx)
       if (level === 1) nodes.push(<h1>{content}</h1>)
       else if (level === 2) nodes.push(<h2>{content}</h2>)
       else if (level === 3) nodes.push(<h3>{content}</h3>)
@@ -758,49 +1245,50 @@ const blocks = (
       continue
     }
 
-    if (/^(---|\*\*\*|___)\s*$/.test(line)) {
+    if (/^ {0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
       nodes.push(<hr />)
       index += 1
       continue
     }
 
     if (LIST_MARKER.test(line)) {
-      const list = parseList(lines, index, ctx)
+      const list = parseList(lines, index, options)
       nodes.push(...list.nodes)
       index = list.next
       continue
     }
 
-    if (/^>\s?/.test(line)) {
+    if (/^ {0,3}>\s?/.test(line)) {
       const quote: string[] = []
-      while (index < lines.length && /^>\s?/.test(lines[index] ?? "")) {
-        quote.push((lines[index] ?? "").replace(/^>\s?/, ""))
+      while (index < lines.length && /^ {0,3}>\s?/.test(lines[index] ?? "")) {
+        quote.push((lines[index] ?? "").replace(/^ {0,3}>\s?/, ""))
         index += 1
       }
-      nodes.push(<blockquote>{inline(quote.join(" "), ctx)}</blockquote>)
+      nodes.push(<blockquote>{parseBlocks(quote, options)}</blockquote>)
       continue
     }
 
     const paragraph: string[] = []
     while (index < lines.length) {
       const current = lines[index] ?? ""
-      if (paragraph.length > 0 && isBlockStart(current)) break
-      paragraph.push(current)
+      if (current.trim().length === 0) break
+      if (paragraph.length > 0 && isBlockStartAt(lines, index)) break
+      paragraph.push(current.trimStart())
       index += 1
     }
     nodes.push(
       <p>
-        {softBreaks ? (
+        {options.softBreaks ? (
           <For each={paragraph}>
             {(part, partIndex) => (
               <>
                 {partIndex() > 0 ? <br /> : null}
-                {inline(part, ctx)}
+                {parseInline(part, ctx)}
               </>
             )}
           </For>
         ) : (
-          inline(paragraph.join("\n"), ctx)
+          parseInline(paragraph.join("\n"), ctx)
         )}
       </p>,
     )
@@ -808,6 +1296,20 @@ const blocks = (
 
   return nodes
 }
+
+const blocks = (
+  text: string,
+  renderers: Readonly<Record<string, MarkdownRenderer>> | undefined,
+  streaming: boolean,
+  ctx?: LinkContext,
+  softBreaks = true,
+): JSX.Element[] =>
+  parseBlocks(text.replace(/\r\n/g, "\n").split("\n"), {
+    renderers,
+    streaming,
+    ctx,
+    softBreaks,
+  })
 
 export const Markdown = (props: MarkdownProps) => {
   const [shown, setShown] = createSignal(props.text)

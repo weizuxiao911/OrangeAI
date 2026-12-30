@@ -203,13 +203,30 @@ export class ComputerService {
       throw new ComputerError("unsupported_platform", "Permission prompts are only available on macOS", 501)
     }
     try {
-      const result = await this.helper(["request-permissions"])
+      // 系统授权弹窗可能等待用户点击，给足 60 秒；插件侧 HTTP 超时同步放宽到 70 秒。
+      const result = await this.helper(["request-permissions"], 60_000)
       const permissions: ComputerPermissions = {
         accessibility: result.accessibility === true,
         screenCapture: result.screenCapture === true,
       }
+      const settingsOpened = Array.isArray(result.settingsOpened)
+        ? result.settingsOpened.filter((item): item is string => typeof item === "string")
+        : []
       this.emit({ type: "permissions", permissions })
-      return { ok: true, permissions, instructions: "若系统未弹出授权窗口，请到 系统设置 → 隐私与安全性 → 辅助功能 / 屏幕录制 中手动开启并重启应用。" }
+      const missing: string[] = []
+      if (!permissions.accessibility) missing.push("辅助功能")
+      if (!permissions.screenCapture) missing.push("屏幕录制")
+      const instructions =
+        missing.length === 0
+          ? "辅助功能与屏幕录制权限已就绪，无需重启应用。"
+          : `已触发系统授权请求（权限归属于橙子AI应用）；若仍未授权，已打开 系统设置 → 隐私与安全性（${missing.join(" / ")}），开启后让 AI 重试即可，无需重启应用。`
+      return {
+        ok: true,
+        permissions,
+        prompted: result.prompted === true,
+        settingsOpened,
+        instructions,
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       return { ok: false, error: message }

@@ -3,6 +3,25 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.16（2026-12-29）
+
+- 版本号由 `0.4.15` 递增至 `0.4.16`（`000.004.016`）；同步 `apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/server/src/app-info.ts` 回退值；`scripts/versions/windows.json` 同步到 `000.004.016`（Windows 下次打包起生效）。`0.4.15` 已发布 tag `macos-arm64-v0.4.15`，不再复用；`bun run version:check` → `ok 000.004.016 (0.4.16)`。
+- macOS 桌面壳移除「完整磁盘访问权限」能力，改为关键目录级授权：
+  - 托盘菜单删除「完整磁盘访问授权…」项，恢复精简 5 项（server 状态 / 打开工作台 / 重启 server / 打开日志 / 退出）；`main.rs` 删除 TCC.db 完整磁盘访问检测、osascript 授权引导对话框与自动打开「隐私与安全性 → 完整磁盘访问权限」逻辑，`start_server_locked` 不再因未授权阻断 server 启动。
+  - 保留按关键目录（文稿 / 桌面 / 下载）申请系统授权：主进程启动时在后台访问这三个目录，由 macOS 依据 `Info.plist` 的 `NSDocumentsFolderUsageDescription` / `NSDesktopFolderUsageDescription` / `NSDownloadsFolderUsageDescription` 弹系统文件夹授权窗（每目录授权一次，后续启动静默通过）；不阻塞 server 启动，拒绝授权时也照常启动并记录日志指引到「隐私与安全性 → 文件与文件夹」。
+  - 同步 `apps/desktop/README.md`、`docs/MAINTENANCE.md` 权限说明；`Info.plist` 的 AppleEvents 用途说明去掉「打开授权相关窗口」。
+- Computer Use 权限动态申请（归属橙子AI应用）：
+  - 保持启动只处理橙子AI基本目录权限，辅助功能 / 屏幕录制不提前申请；AI 调用 `computer.request_permissions` 时动态触发 macOS 系统授权弹窗。`helper.swift` 的 `request-permissions` 在 `AXIsProcessTrustedWithOptions(prompt)` + `CGRequestScreenCaptureAccess()` 后若权限仍缺失，自动打开系统设置对应面板（`Privacy_Accessibility` / `Privacy_ScreenCapture`），并返回 `prompted` / `settingsOpened`；解决 macOS 同应用授权提示只弹一次、拒绝后不再弹出的问题。
+  - `ComputerService.requestPermissions` helper 超时 8s→60s（等待用户点击系统弹窗），插件 HTTP 超时 25s→70s；打包版 helper 通过 `ORANGEAI_COMPUTER_WORKER` 使用橙子AI app 可执行文件承载，权限记录归属橙子AI应用；helper / `screencapture` 每次调用均为新进程，授权后直接重试即可、无需重启应用。同步更新插件说明与 `docs/ComputerUse设计.md`。
+- 子会话入口与弹层修复：
+  - 输入框工具栏的子会话入口改为纯图标按钮（2rem 方形、右上角状态点），不再显示「子会话 · N 运行中 / ⌘↓」文字；返回主会话同为图标按钮，快捷键与数量保留在 `title` / `aria-label`。
+  - 修复子会话弹层被输入区父容器裁剪/遮挡：菜单改用 Solid `Portal` 挂到 `body` 并以 `fixed` 定位，按触发按钮位置自动避让视口右/下边界（空间不足时翻到按钮上方），支持窗口缩放重算、外部点击/Escape 关闭；历史折叠区与滚动高度正常。
+- AI 对话消息渲染与交互增强：
+  - 重写 `Markdown` 行内解析：支持嵌套加粗 / 斜体 / 删除线 / 行内代码 / 链接 / 图片 / 自动链接 / 数学公式，修复 `**http://localhost:[*]**` 这类含 `*` 的加粗、代码里反引号与 snake_case 下划线误解析等问题；`**`、`__`、`` ` `` 不再显示原文标记。
+  - 重写块级与列表解析：支持列表项内的多段文本、嵌套列表、代码围栏与续行（此前缩进代码块被压成一行、显示原始 Markdown），支持表格、任务列表、引用内块级语法、~~~ 围栏；流式切分不再劈开列表 / 引用 / 缩进块。
+  - 代码块升级为带语言栏与复制按钮的卡片，使用 `highlight.js` 按语言高亮（流式结束后高亮，暗色主题沿用现有配色），复制按钮点击反馈；行内代码、文件路径 chip、表格、引用、标题、嵌套列表与段落间距统一优化；思考卡片正文也按 Markdown 渲染（字号更紧凑）。
+- 本地打包产物（2026-12-29 19:21 重建，含上述 macOS 权限模型、Computer Use 动态授权、子会话图标入口与弹层修复、AI 消息 Markdown 渲染与代码块增强）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.16_aarch64.dmg`（344M，两者 SHA-256 一致 `41c81b357f1d0ba1bccdaa4573d68929cd59cb00b656b859862091efeb502119`）及 `.sha256`；`Info.plist` 版本 `0.4.16`，`runtime.tar` 内 `server/package.json` 版本 `0.4.16`、webapp `index-CkJNX0rK.js` 与 `computer-use-helper` / `computer-use-helper.dylib` 均已更新。
+
 ## 0.4.15（2026-12-29）
 
 - 版本号由 `0.4.14` 递增至 `0.4.15`（`000.004.015`）；同步 `apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/server/src/app-info.ts` 回退值；`scripts/versions/windows.json` 同步到 `000.004.015`（Windows 下次打包起生效）。`0.4.14` 已发布 tag `macos-arm64-v0.4.14`，不再复用；`bun run version:check` → `ok 000.004.015 (0.4.15)`。

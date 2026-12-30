@@ -20,14 +20,14 @@ const requestHeaders = (): Record<string, string> => {
 
 const call = async (
   path: string,
-  init: { readonly method?: string; readonly body?: unknown } = {},
+  init: { readonly method?: string; readonly body?: unknown; readonly timeoutMs?: number } = {},
 ): Promise<Record<string, unknown>> => {
   try {
     const response = await fetch(`${serverBase()}${path}`, {
       method: init.method ?? "GET",
       headers: requestHeaders(),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(init.timeoutMs ?? 25_000),
     })
     const text = await response.text()
     let parsed: unknown
@@ -84,10 +84,13 @@ export default Plugin.define({
       editor.add({
         name: "request_permissions",
         description:
-          "Ask macOS to prompt for Accessibility and Screen Recording permissions. After calling, the user must enable them in System Settings; permissions may require restarting the app.",
+          "Dynamically request Accessibility and Screen Recording permissions from macOS for the OrangeAI app. Triggers system prompts and opens the matching System Settings panes for any still-missing permission; after the user enables them, retry the computer tool directly (no app restart needed).",
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "computer", codemode: true },
-        execute: async () => textResult(await call("/api/computer/request-permissions", { method: "POST", body: {} })),
+        execute: async () =>
+          textResult(
+            await call("/api/computer/request-permissions", { method: "POST", body: {}, timeoutMs: 70_000 }),
+          ),
       })
 
       editor.add({

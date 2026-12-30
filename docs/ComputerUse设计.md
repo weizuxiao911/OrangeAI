@@ -43,7 +43,7 @@ webapp 工作区 ComputerPanel ◄── GET /api/computer/screenshot（PNG 轮�
 
 ## 权限与验证
 
-1. macOS 需要「辅助功能」（AX 树与元素操作）和「屏幕录制」（窗口/屏幕截图）。首次调用 `request_permissions` 会触发系统提示；若应用已在系统设置中授权但仍返回未授权，重启应用生效。屏幕锁定或休眠时截图会失败，但不会泄漏其它内容。
+1. macOS 需要「辅助功能」（AX 树与元素操作）和「屏幕录制」（窗口/屏幕截图）。这两项不作为应用启动的基本权限提前申请，而是由 AI 在执行 Computer Use 时调用 `computer.request_permissions` 动态申请：`AXIsProcessTrustedWithOptions(prompt)` / `CGRequestScreenCaptureAccess()` 触发系统提示；macOS 对同一应用的授权弹窗通常只弹一次，若调用后仍缺权限，helper 自动打开 系统设置 → 隐私与安全性 → 辅助功能 / 屏幕录制 对应面板引导用户开启（helper 超时放宽到 60 秒等待用户点击）。打包版通过 `ORANGEAI_COMPUTER_WORKER` 用橙子AI app 可执行文件承载 helper，权限归属于橙子AI应用而非独立二进制；helper 与 `screencapture` 每次调用都是新进程，授权后重新调用工具即可生效，无需重启应用。屏幕锁定或休眠时截图会失败，但不会泄漏其它内容。
 2. 权限缺失时，`snapshot`/`press` 等返回 403 与 `accessibility_permission_denied`，截屏返回 403 与 `screen_capture_permission_denied`；`list_windows` 在无权限下仍能列出可见窗口（标题可能为空）。
 3. 验证：`apps/server/tests/computer.test.ts` 覆盖 helper 编译/状态/窗口列表、暂停时动作拒绝、SSE 状态事件与权限失败映射；`bun run test` 同时执行 server 与 web 测试。
 

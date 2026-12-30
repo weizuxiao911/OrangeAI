@@ -496,7 +496,13 @@ const reasoningSummary = (text: string): { readonly title: string; readonly body
 }
 
 /** 思考正文以独立卡片显示；默认展开（thinking=show），可手动收起。 */
-const ReasoningDetails = (props: { readonly text: string }) => {
+const ReasoningDetails = (props: {
+  readonly text: string
+  readonly base?: string | undefined
+  readonly onOpenImage?: ((src: string, name: string) => void) | undefined
+  readonly onOpenFile?: ((absolutePath: string) => void) | undefined
+  readonly onOpenURL?: ((url: string) => void) | undefined
+}) => {
   const summary = createMemo(() => reasoningSummary(props.text))
   return (
     <details class="reasoning" open>
@@ -504,7 +510,20 @@ const ReasoningDetails = (props: { readonly text: string }) => {
         <span>{summary().title ? `思考 · ${summary().title}` : "思考过程"}</span>
         <i class="card-chevron" aria-hidden="true" />
       </summary>
-      <div>{summary().body}</div>
+      <Show
+        when={summary().body.length > 0}
+        fallback={<div class="reasoning__empty">（无正文）</div>}
+      >
+        <Markdown
+          class="message__text reasoning__markdown"
+          text={summary().body}
+          instant
+          baseDirectory={props.base}
+          onOpenImage={props.onOpenImage}
+          onOpenFile={props.onOpenFile}
+          onOpenURL={props.onOpenURL}
+        />
+      </Show>
     </details>
   )
 }
@@ -545,7 +564,13 @@ const PartView = (props: {
         />
       </Match>
       <Match when={reasoning() !== undefined}>
-        <ReasoningDetails text={reasoning() ?? ""} />
+        <ReasoningDetails
+          text={reasoning() ?? ""}
+          base={props.base}
+          onOpenImage={props.onOpenImage}
+          onOpenFile={props.onOpenFile}
+          onOpenURL={props.onOpenURL}
+        />
       </Match>
       <Match when={tool()}>
         {partName(tool()!.name) === "question"

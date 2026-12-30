@@ -7,6 +7,7 @@ import {
   onCleanup,
   onMount,
 } from "solid-js"
+import { Portal } from "solid-js/web"
 import type { SessionInfo } from "@opencode/client"
 import type { SessionStatus } from "../../services/sessionStatus"
 import "./SessionViewSwitcher.css"
@@ -38,19 +39,30 @@ const menuStateLabel = (status: SessionStatus | null): string =>
 
 const useDismiss = (
   active: () => boolean,
-  target: () => HTMLElement | undefined,
+  targets: () => readonly (HTMLElement | undefined)[],
   dismiss: () => void,
 ): void => {
   onMount(() => {
     const handler = (event: PointerEvent): void => {
       if (!active()) return
-      const element = target()
-      if (element && event.target instanceof Node && element.contains(event.target)) return
+      const target = event.target
+      if (!(target instanceof Node)) return
+      for (const element of targets()) {
+        if (element?.contains(target)) return
+      }
       dismiss()
     }
     document.addEventListener("pointerdown", handler, true)
     onCleanup(() => document.removeEventListener("pointerdown", handler, true))
   })
+}
+
+interface MenuPosition {
+  readonly left: number
+  readonly top?: number | undefined
+  readonly bottom?: number | undefined
+  readonly maxHeight: number
+  readonly width: number
 }
 
 /**
@@ -73,8 +85,50 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
     else setInternalMenuOpen(open)
   }
   let rootEl: HTMLDivElement | undefined
+  let triggerEl: HTMLButtonElement | undefined
+  const [menuEl, setMenuEl] = createSignal<HTMLDivElement | undefined>(undefined)
+  const [menuPos, setMenuPos] = createSignal<MenuPosition | undefined>(undefined)
 
-  useDismiss(menuOpen, () => rootEl, () => setMenuOpen(false))
+  /** 弹层挂到 body（fixed 定位），按触发按钮位置自动避让视口右/下边界与工作区遮挡。 */
+  const positionMenu = (): void => {
+    const trigger = triggerEl
+    if (!trigger) return
+    const rect = trigger.getBoundingClientRect()
+    const rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+    const width = Math.min(18.75 * rootFont, window.innerWidth - 16)
+    let left = rect.left
+    if (left + width > window.innerWidth - 8) left = window.innerWidth - width - 8
+    left = Math.max(8, left)
+    const aboveSpace = rect.top - 16
+    const belowSpace = window.innerHeight - rect.bottom - 16
+    const preferredMax = Math.min(20 * rootFont, window.innerHeight * 0.55)
+    if (aboveSpace >= Math.min(160, preferredMax) || aboveSpace >= belowSpace) {
+      setMenuPos({
+        left,
+        bottom: window.innerHeight - rect.top + 8,
+        maxHeight: Math.max(80, Math.min(preferredMax, aboveSpace)),
+        width,
+      })
+      return
+    }
+    setMenuPos({
+      left,
+      top: rect.bottom + 8,
+      maxHeight: Math.max(80, Math.min(preferredMax, belowSpace)),
+      width,
+    })
+  }
+
+  createEffect(() => {
+    if (!menuOpen()) {
+      setMenuPos(undefined)
+      return
+    }
+    // 等触发按钮/菜单完成布局后再按实际位置定位（也覆盖快捷键打开菜单）。
+    queueMicrotask(positionMenu)
+  })
+
+  useDismiss(menuOpen, () => [rootEl, menuEl()], () => setMenuOpen(false))
 
   onMount(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -82,8 +136,15 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
       event.preventDefault()
       setMenuOpen(false)
     }
+    const onResize = (): void => {
+      if (menuOpen()) positionMenu()
+    }
     document.addEventListener("keydown", onKeyDown)
-    onCleanup(() => document.removeEventListener("keydown", onKeyDown))
+    window.addEventListener("resize", onResize)
+    onCleanup(() => {
+      document.removeEventListener("keydown", onKeyDown)
+      window.removeEventListener("resize", onResize)
+    })
   })
 
   // Switching session invalidates the child list context. Only a real id change
@@ -191,9 +252,16 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
                 <Show when={props.childSessions.length > 0}>
                   <div class="session-view__children-wrap">
                     <button
+                      ref={triggerEl}
                       type="button"
                       class="session-view__children"
+                      classList={{ "is-open": menuOpen() }}
                       data-state={childDataState()}
+                      aria-label={
+                        activeChildLabel().length > 0
+                          ? `切换子会话（${activeChildLabel()}） · ${MOD_KEY}+↓`
+                          : `切换子会话（共 ${props.childSessions.length} 个） · ${MOD_KEY}+↓`
+                      }
                       aria-haspopup="menu"
                       aria-expanded={menuOpen()}
                       title={
@@ -201,7 +269,11 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
                           ? `切换子会话（${activeChildLabel()}） · ${MOD_KEY}+↓`
                           : `切换子会话（共 ${props.childSessions.length} 个） · ${MOD_KEY}+↓`
                       }
-                      onClick={() => setMenuOpen(!menuOpen())}
+                      onClick={() => {
+                        const next = !menuOpen()
+                        if (next) positionMenu()
+                        setMenuOpen(next)
+                      }}
                     >
                       <span
                         class="session-view__children-dot"
@@ -211,40 +283,50 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
                         }}
                         aria-hidden="true"
                       />
-                      <Show when={activeChildLabel().length > 0} fallback="子会话">
-                        <span class="session-view__children-count">{activeChildLabel()}</span>
-                      </Show>
-                      <svg class="session-view__chevron" viewBox="0 0 12 12" aria-hidden="true">
-                        <path d="m3 4.5 3 3 3-3" />
+                      <svg class="session-view__children-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3.5 6.5A2.5 2.5 0 0 1 6 4h6.5A2.5 2.5 0 0 1 15 6.5v3A2.5 2.5 0 0 1 12.5 12H9l-3 2.5v-2.1A2.5 2.5 0 0 1 3.5 10Z" />
+                        <path d="M17.5 8h1A2.5 2.5 0 0 1 21 10.5v3a2.5 2.5 0 0 1-2.4 2.5L20 18.5l-3.5-2.3H12a2.5 2.5 0 0 1-2.4-2.2" />
                       </svg>
-                      <kbd class="session-view__key" aria-hidden="true">{MOD_KEY}↓</kbd>
                     </button>
-                    <Show when={menuOpen()}>
-                      <div class="session-view__menu" role="menu">
-                        <div class="session-view__menu-head">
-                          子会话{activeChildren().length > 0 ? ` · ${activeChildren().length} 个进行中` : ""}
+                    <Portal>
+                      <Show when={menuOpen()}>
+                        <div
+                          ref={setMenuEl}
+                          class="session-view__menu"
+                          role="menu"
+                          style={`left:${menuPos()?.left ?? 8}px;${
+                            menuPos()?.top !== undefined
+                              ? `top:${menuPos()!.top}px`
+                              : `bottom:${menuPos()?.bottom ?? 8}px`
+                          };width:${menuPos()?.width ?? 300}px;max-height:${
+                            menuPos()?.maxHeight ?? 300
+                          }px;visibility:${menuPos() ? "visible" : "hidden"}`}
+                        >
+                          <div class="session-view__menu-head">
+                            子会话{activeChildren().length > 0 ? ` · ${activeChildren().length} 个进行中` : ""}
+                          </div>
+                          <For each={activeChildren()}>
+                            {(child) => menuRow(child)}
+                          </For>
+                          <Show when={activeChildren().length === 0}>
+                            <div class="session-view__menu-empty">没有进行中的子会话</div>
+                          </Show>
+                          <Show when={doneChildren().length > 0}>
+                            <details class="session-view__done">
+                              <summary>
+                                历史 {doneChildren().length} 个
+                                <svg class="session-view__chevron" viewBox="0 0 12 12" aria-hidden="true">
+                                  <path d="m3 4.5 3 3 3-3" />
+                                </svg>
+                              </summary>
+                              <For each={doneChildren()}>
+                                {(child) => menuRow(child)}
+                              </For>
+                            </details>
+                          </Show>
                         </div>
-                        <For each={activeChildren()}>
-                          {(child) => menuRow(child)}
-                        </For>
-                        <Show when={activeChildren().length === 0}>
-                          <div class="session-view__menu-empty">没有进行中的子会话</div>
-                        </Show>
-                        <Show when={doneChildren().length > 0}>
-                          <details class="session-view__done">
-                            <summary>
-                              历史 {doneChildren().length} 个
-                              <svg class="session-view__chevron" viewBox="0 0 12 12" aria-hidden="true">
-                                <path d="m3 4.5 3 3 3-3" />
-                              </svg>
-                            </summary>
-                            <For each={doneChildren()}>
-                              {(child) => menuRow(child)}
-                            </For>
-                          </details>
-                        </Show>
-                      </div>
-                    </Show>
+                      </Show>
+                    </Portal>
                   </div>
                 </Show>
               </>
@@ -254,10 +336,12 @@ export const SessionViewSwitcher = (props: SessionViewSwitcherProps) => {
               type="button"
               class="session-view__back"
               title={`回到主会话（${MOD_KEY}+↑）`}
+              aria-label={`回到主会话（${MOD_KEY}+↑）`}
               onClick={props.onBackToParent}
             >
-              ← 主会话
-              <kbd class="session-view__key" aria-hidden="true">{MOD_KEY}↑</kbd>
+              <svg class="session-view__back-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M14.5 5.5 8 12l6.5 6.5" />
+              </svg>
             </button>
           </Show>
         )}

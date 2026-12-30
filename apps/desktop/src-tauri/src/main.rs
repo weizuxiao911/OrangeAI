@@ -282,63 +282,9 @@ fn start_server(handle: &AppHandle) {
     start_server_locked(handle, &state, request);
 }
 
-/// 检测是否已获得 macOS「完整磁盘访问权限」：TCC.db 只有拿到该权限后
-/// 才能读取；这里用它作为是否还需要引导授权的判据。
-#[cfg(target_os = "macos")]
-fn has_full_disk_access() -> bool {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
-        return false;
-    };
-    fs::File::open(home.join("Library/Application Support/com.apple.TCC/TCC.db")).is_ok()
-}
-
-/// 打开 系统设置 → 隐私与安全性 → 完整磁盘访问权限。
-#[cfg(target_os = "macos")]
-fn open_full_disk_access_settings() {
-    let modern = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles";
-    let legacy = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
-    let failed = !Command::new("/usr/bin/open")
-        .arg(modern)
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
-    if failed {
-        let _ = Command::new("/usr/bin/open").arg(legacy).spawn();
-    }
-}
-
-/// 用系统对话框引导用户开启完整磁盘访问权限；返回 true 表示用户选择去系统设置。
-#[cfg(target_os = "macos")]
-fn prompt_full_disk_access() -> bool {
-    let script = r#"display dialog "橙子AI 需要「完整磁盘访问权限」才能访问任意位置的工作区文件（包括外接磁盘和其他受保护目录）。点击「打开系统设置」，在「隐私与安全性 → 完整磁盘访问权限」中打开橙子AI（如果未列出，点 + 添加「应用程序/橙子AI.app」），然后重新打开橙子AI。选择「稍后」则只逐项申请文稿、桌面、下载权限。" with title "橙子AI 需要完整磁盘访问权限" buttons {"稍后", "打开系统设置"} default button "打开系统设置" cancel button "稍后"
-return "open""#;
-    match Command::new("/usr/bin/osascript").arg("-e").arg(script).output() {
-        Ok(output) if output.status.success() => {
-            String::from_utf8_lossy(&output.stdout).trim() == "open"
-        }
-        _ => false,
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn prepare_macos_permissions() -> bool {
-    if has_full_disk_access() {
-        log("已获得完整磁盘访问权限");
-        return true;
-    }
-    log("尚未获得完整磁盘访问权限，弹出授权引导");
-    if prompt_full_disk_access() {
-        open_full_disk_access_settings();
-        log("已打开 系统设置 → 隐私与安全性 → 完整磁盘访问权限；授权后重新打开应用或点托盘「重启 server」");
-        return false;
-    }
-    // 用户选择稍后：退回按文档/桌面/下载目录逐项请求权限，保证应用仍可启动。
-    request_macos_folder_access();
-    true
-}
-
-/// macOS 受保护目录（文稿 / 桌面 / 下载）需要 TCC 授权。主进程先主动访问一次，
-/// 让系统用应用身份弹出授权窗口；子进程 bun 之后访问这些目录才能正常工作。
+/// macOS 受保护目录（文稿 / 桌面 / 下载）按目录申请 TCC 授权：主进程在后台先访问一次，
+/// 让系统用橙子AI身份弹出授权窗口；已授权时静默通过，后续启动不再弹窗。子进程 bun
+/// 之后访问这些目录才能正常工作。不申请「完整磁盘访问权限」，也不再打开系统设置。
 #[cfg(target_os = "macos")]
 fn request_macos_folder_access() {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
@@ -358,19 +304,16 @@ fn request_macos_folder_access() {
         }
     }
 }
-
 #[cfg(not(target_os = "macos"))]
 fn request_macos_folder_access() {}
 
 fn start_server_locked(handle: &AppHandle, state: &ShellState, request: u64) {
     stop_server(state);
     *state.phase.lock().unwrap() = ServerPhase::Starting;
+    // 按目录申请文稿 / 桌面 / 下载权限：异步触发系统授权，已授权时静默通过；
+    // 不阻塞 server 启动，也不要求「完整磁盘访问权限」。
     #[cfg(target_os = "macos")]
-    if !prepare_macos_permissions() {
-        *state.phase.lock().unwrap() = ServerPhase::Stopped;
-        push_tray_state(handle);
-        return;
-    }
+    std::thread::spawn(request_macos_folder_access);
 
     // 首次启动从 runtime.tar 解压（保留 bun 符号链接布局）
     if ensure_runtime_extracted().is_none() {
@@ -574,13 +517,8 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", "server：未运行", false, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "打开工作台", true, None::<&str>)?;
     let restart = MenuItem::with_id(app, "restart", "重启 server", true, None::<&str>)?;
-    #[cfg(target_os = "macos")]
-    let fda = MenuItem::with_id(app, "fda", "完整磁盘访问授权…", true, None::<&str>)?;
     let logs = MenuItem::with_id(app, "logs", "打开日志", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    #[cfg(target_os = "macos")]
-    let menu = Menu::with_items(app, &[&status, &open, &restart, &fda, &logs, &quit])?;
-    #[cfg(not(target_os = "macos"))]
     let menu = Menu::with_items(app, &[&status, &open, &restart, &logs, &quit])?;
 
     #[cfg(windows)]
@@ -611,10 +549,6 @@ fn dispatch_menu(handle: &AppHandle, id: &str) {
         "restart" => {
             let h = handle.clone();
             std::thread::spawn(move || start_server(&h));
-        }
-        "fda" => {
-            #[cfg(target_os = "macos")]
-            open_full_disk_access_settings();
         }
         "logs" => {
             let dir = data_dir().map(|d| d.join("logs")).unwrap_or_default();
