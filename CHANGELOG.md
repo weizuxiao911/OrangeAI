@@ -1,7 +1,12 @@
-# 变更记录
+﻿# 变更记录
 
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
+
+## Unreleased
+
+ - 修复 Markdown 路径识别正则（`PATH_TOKEN`）在长斜杠链上灾难性回溯卡死渲染线程：路径分隔符与段内字符分开匹配，段内字符不再包含 `/`、`\`。
+ - Windows 打包脚本 `scripts/build-desktop.ps1` 兼容长路径：目录复制改用 `robocopy`、目录删除改用 `cmd rmdir \\?\`，避免 node_modules 深层路径超过 260 字符时失败。
 
 ## 0.4.16（2026-12-29）
 

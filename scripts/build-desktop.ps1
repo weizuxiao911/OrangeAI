@@ -31,7 +31,19 @@ function Say([string]$Message) {
 
 function Copy-Tree([string]$From, [string]$To) {
     New-Item -ItemType Directory -Force -Path $To | Out-Null
-    Copy-Item -Path (Join-Path $From "*") -Destination $To -Recurse -Force
+    # robocopy 支持超过 260 字符的长路径（bun 隔离安装布局 .bun 下路径很深），Copy-Item 会失败
+    & robocopy $From $To /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+    $result = $LASTEXITCODE
+    $global:LASTEXITCODE = 0
+    if ($result -ge 8) { throw "复制失败（robocopy exit=$result）：$From -> $To" }
+}
+
+function Remove-Tree([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $full = (Resolve-Path -LiteralPath $Path).Path
+    # cmd rmdir 配 \\?\ 前缀可删除超过 260 字符的长路径目录树
+    & cmd /c "rmdir /s /q `"\\?\$full`"" | Out-Null
+    if (Test-Path -LiteralPath $Path) { Remove-Item -Recurse -Force -LiteralPath $Path }
 }
 
 $Root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
@@ -62,7 +74,7 @@ if ($Reusable) {
     }
 
     Say "3/5 组装 staging（payload/app + payload/runtime）"
-    if (Test-Path $Staging) { Remove-Item -Recurse -Force $Staging }
+    if (Test-Path $Staging) { Remove-Tree $Staging }
     $Payload = Join-Path $Staging "payload"
     New-Item -ItemType Directory -Force -Path (Join-Path $Payload "app"), (Join-Path $Payload "runtime") | Out-Null
 

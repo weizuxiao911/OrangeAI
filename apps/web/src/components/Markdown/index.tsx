@@ -124,8 +124,10 @@ const splitPoint = (text: string): number => {
 
 // 绝对路径（/… 或 C:\…）与相对路径（docs/…、./…、../…）都作为完整 token 匹配；
 // 起始边界避免把 `docs/a.md` 中的 `/a.md` 误当成绝对路径。
+// 路径分隔符与段内字符分开书写，段内字符不再包含 `/`、`\`：避免长斜杠链
+// （如 mode/overlay/…/muted）在嵌套量词上灾难性回溯卡死渲染线程。
 const PATH_TOKEN = new RegExp(
-  `(?<![\\w./\\\\:-])(?:(?:[A-Za-z]:[\\\\/]|/)?(?:[^\\s，。；：、（）"'<>|\`\\[\\]【】]+[\\\\/])+[^\\s，。；：、（）"'<>|\`\\[\\]【】]+\\.(?:md|markdown|txt|json|ya?ml|tsx?|jsx?|py|go|rs|java|sh|css|scss|html?|xml|csv|tsv|pdf|docx?|pptx?|xlsx?|png|jpe?g|gif|svg|webp|mp[34]|wav|zip))(?![A-Za-z0-9_])`,
+  `(?<![\\w./\\\\:-])(?:(?:[A-Za-z]:[\\\\/]|[\\\\/])[^\\s，。；：、（）"'<>|\`\\[\\]【】\\\\/]*(?:[\\\\/][^\\s，。；：、（）"'<>|\`\\[\\]【】\\\\/]*)*|[^\\s，。；：、（）"'<>|\`\\[\\]【】\\\\/]+(?:[\\\\/][^\\s，。；：、（）"'<>|\`\\[\\]【】\\\\/]*)+)\\.(?:md|markdown|txt|json|ya?ml|tsx?|jsx?|py|go|rs|java|sh|css|scss|html?|xml|csv|tsv|pdf|docx?|pptx?|xlsx?|png|jpe?g|gif|svg|webp|mp[34]|wav|zip)(?![A-Za-z0-9_])`,
   "gi",
 )
 
