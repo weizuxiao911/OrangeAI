@@ -25,7 +25,7 @@
   - 「发送给AI」按内容块源码行号范围生成 Markdown 引用卡片；预览文本选区仍走统一引用工具条。
 - 文档：`docs/工作区页面桥设计.md` 补充富内容与交互说明。
 - 验证：`bun run typecheck`、`bun run test`（server 69 pass / web 22 pass，新增 `documentBlocks.test.ts`、`codeExecution.test.ts` 与 `workspacePaths.test.ts`）、`bun run contract:check`（214 operations）、`bun run webapp:build` 通过；Vite 构建后无头 Chrome 冒烟确认 Markdown/MDX 块均有拖动把手，表格、KaTeX 公式、Mermaid SVG、代码块运行按钮、图片、视频与 MDX JSX 全部渲染；`executeCode` 对本机 server 实测 python 成功 / 非零退出与 bash 命令输出。
-- 本地打包产物（2026-12-31 16:11 原地重建、未发布，含 Markdown/MDX 富内容、内容块拖动排版与「发送给AI」、代码块终端运行与可视化输出、`.jsx` / `.tsx` 源码预览修复，以及 VS Code 规则的 Git 全局入口、主仓库 + 向下嵌套仓库检索、多仓库变更分组与顶栏变更数数字角标）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.19_aarch64.dmg`（343M，两者 SHA-256 一致 `937e0cdde9142da38f3334fcb8a0757b7e0d453238d42a6863e63e5d5d6ac084`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.19`、webapp `index-BhYOiqq3.js`、`remark-gfm` / `remark-math` / `rehype-katex` 相关 chunk 均已更新。尚未创建发布 tag 或 GitHub Release。
+- 本地打包产物（2026-12-31 16:11 原地重建、未发布，含 Markdown/MDX 富内容、内容块拖动排版与「发送给AI」、代码块终端运行与可视化输出、`.jsx` / `.tsx` 源码预览修复，以及 VS Code 规则的 Git 全局入口、主仓库 + 向下嵌套仓库检索、多仓库变更分组与顶栏变更数数字角标）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.19_aarch64.dmg`（343M，两者 SHA-256 一致 `937e0cdde9142da38f3334fcb8a0757b7e0d453238d42a6863e63e5d5d6ac084`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.19`、webapp `index-BhYOiqq3.js`、`remark-gfm` / `remark-math` / `rehype-katex` 相关 chunk 均已更新。已发布 GitHub Release `橙子AI v0.4.19（macOS arm64）`（tag `macos-arm64-v0.4.19` 指向 `53b9714`，附 `OrangeAI_0.4.19_aarch64.dmg` 与 `.sha256`，当前为 Latest；资产 digest / size 与本地发布资产一致；dmg 未签名 / 未公证）。
 
 ## 0.4.18（2026-12-31）
 
