@@ -29,7 +29,7 @@
   - 框选升级为可调整选区：拖选后不立即裁剪，可拖动框内移动、拖四角缩放调整，确认「发送给 AI」才裁剪；支持「重新截图 / 取消 / Esc」并在添加附件后 toast 提示。
   - 裁剪坐标改按覆盖层实际渲染的图片内容区域（`object-fit: contain` 的 letterbox 偏移）换算，并限制选区在图片范围内，修复选区边界 / 比例变化时截取不全；支持任意窗口尺寸与缩放。
 - 文档：润色 `README.md`「这是什么」，并补全「常见问题」（模型与服务商接入、项目目录、端口占用、备份迁移、macOS 权限、局域网访问、卸载说明）。
-- 本地打包产物（2026-12-31 08:36 发布构建，含工作区 HTML / JSX / MDX 执行与 `window.bridge`、引用输入占位符与发送引用卡片、`/api/fs/read/*` MIME 修复、截图选区调整与顶栏全局截图入口、HTML 选中元素按钮迁到组件功能区、Computer Use 权限请求不再自动弹系统设置、Markdown 长斜杠正则防回溯修复）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.17_aarch64.dmg`（345M，两者 SHA-256 一致 `afd8c87db209ea6826e7be02a335deb1a5b6af3ea76bb2773aaca154f9db86ff`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.17`、webapp `index-DHDChpe0.js`、server 权限路由 / `binaryContentType` 与 computer-use helper 均已更新。
+- 本地打包产物（2026-12-31 08:36 发布构建，含工作区 HTML / JSX / MDX 执行与 `window.bridge`、引用输入占位符与发送引用卡片、`/api/fs/read/*` MIME 修复、截图选区调整与顶栏全局截图入口、HTML 选中元素按钮迁到组件功能区、Computer Use 权限请求不再自动弹系统设置、Markdown 长斜杠正则防回溯修复）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.17_aarch64.dmg`（345M，两者 SHA-256 一致 `afd8c87db209ea6826e7be02a335deb1a5b6af3ea76bb2773aaca154f9db86ff`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.17`、webapp `index-DHDChpe0.js`、server 权限路由 / `binaryContentType` 与 computer-use helper 均已更新。已发布 GitHub Release `橙子AI v0.4.17（macOS arm64）`（tag `macos-arm64-v0.4.17` 指向 `5e2cb43`，附 `OrangeAI_0.4.17_aarch64.dmg` 与 `.sha256`，当前为 Latest；资产 digest / size 与本地发布资产一致；dmg 未签名 / 未公证）。
 
 ## 0.4.16（2026-12-29）
 
