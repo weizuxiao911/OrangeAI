@@ -19,6 +19,7 @@
   - 「发送给AI」按内容块源码行号范围生成 Markdown 引用卡片；预览文本选区仍走统一引用工具条。
 - 文档：`docs/工作区页面桥设计.md` 补充富内容与交互说明。
 - 验证：`bun run typecheck`、`bun run test`（server 69 pass / web 17 pass，新增 `documentBlocks.test.ts` 与 `codeExecution.test.ts`）、`bun run contract:check`（214 operations）、`bun run webapp:build` 通过；Vite 构建后无头 Chrome 冒烟确认 Markdown/MDX 块均有拖动把手，表格、KaTeX 公式、Mermaid SVG、代码块运行按钮、图片、视频与 MDX JSX 全部渲染；`executeCode` 对本机 server 实测 python 成功 / 非零退出与 bash 命令输出。
+- 本地打包产物（2026-12-31 13:43 本地构建、未发布，含 Markdown/MDX 富内容、内容块拖动排版与「发送给AI」、代码块终端运行与可视化输出）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.19_aarch64.dmg`（344M，两者 SHA-256 一致 `a6d7b0a425e20f2c78bca970a5b2f79f10eeb650667f0f2d33b5ff4fe765181b`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.19`、webapp `index-B9eu2HQ3.js`、`remark-gfm` / `remark-math` / `rehype-katex` 相关 chunk 均已更新。尚未创建发布 tag 或 GitHub Release。
 
 ## 0.4.18（2026-12-31）
 
