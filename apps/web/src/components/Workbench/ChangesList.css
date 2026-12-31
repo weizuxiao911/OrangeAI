@@ -53,11 +53,39 @@
   font: 0.625rem/1.125rem var(--mono);
 }
 
-.changes-list__entries {
+.changes-list__groups {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 0.25rem;
+}
+
+.changes-list__group + .changes-list__group {
+  margin-top: 0.375rem;
+  padding-top: 0.375rem;
+  border-top: 1px solid color-mix(in srgb, var(--tone-brown) 6%, transparent);
+}
+
+.changes-list__group-head {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.5rem 0.1875rem;
+  min-width: 0;
+}
+
+.changes-list__repo {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 0.6875rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changes-list__entries {
+  padding: 0;
 }
 
 .changes-list__row {
@@ -193,4 +221,41 @@
   background: color-mix(in srgb, var(--tone-brown) 8%, transparent);
   color: var(--fg-muted);
   font-size: 0.6875rem;
+}
+
+.changes-list__init {
+  margin-top: 0.25rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.4375rem;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.7188rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.changes-list__init:hover:not(:disabled) {
+  background: var(--accent-active);
+}
+
+.changes-list__init:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.changes-list__hint {
+  color: var(--fg-faint);
+  font-size: 0.6562rem;
+  line-height: 1.5;
+}
+
+.changes-list__error {
+  color: var(--tone-danger);
+  font-size: 0.6562rem;
+  line-height: 1.4;
+}
+
+.changes-list__loading {
+  color: var(--fg-faint);
+  font-size: 0.625rem;
 }

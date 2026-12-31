@@ -10,7 +10,12 @@ import type { AutomationInfo } from "../../services/automation"
 import { FILES_CHANGED_EVENT, type FilesChangedDetail } from "../../services/fileEvents"
 import { writeWorkbenchState, type ConfigSection } from "../../services/route"
 import { api } from "../../services/api"
-import { findRepoRoot, pathKey, resolveWorkspacePath } from "../../services/workspacePaths"
+import {
+  clearRepoRootCache,
+  discoverRepositories,
+  pathKey,
+  resolveWorkspacePath,
+} from "../../services/workspacePaths"
 import { isDark, setThemeMode } from "../../services/theme"
 import "./Workbench.css"
 
@@ -112,8 +117,10 @@ export const Workbench = (props: WorkbenchProps) => {
   const [changedNonce, setChangedNonce] = createSignal(0)
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [searchQuery, setSearchQuery] = createSignal("")
-  // Git 变更：仓库根在客户端向上查找；图标只在仓库内出现。
-  const [repoRoot, setRepoRoot] = createSignal<string | undefined>(undefined)
+  // 源代码管理：Git 图标全局常驻；按 VS Code 规则识别当前目录所在仓库或工作区内的嵌套仓库。
+  const [repos, setRepos] = createSignal<readonly string[]>([])
+  const [gitScanning, setGitScanning] = createSignal(false)
+  const [gitScanNonce, setGitScanNonce] = createSignal(0)
   const [changesMode, setChangesMode] = createSignal(false)
   const [changeCount, setChangeCount] = createSignal(0)
   // 「AI 操作」独立入口（与「内置浏览器」分开，不共用面板/标签）。
@@ -131,25 +138,49 @@ export const Workbench = (props: WorkbenchProps) => {
   })
 
   createEffect(() => {
+    // 切目录或切出文件工作区时退出变更面板。
+    void props.directory
+    void props.mode
+    setChangesMode(false)
+  })
+
+  createEffect(() => {
     const directory = props.directory
     const mode = props.mode
-    setChangesMode(false)
+    const scanNonce = gitScanNonce()
     if (mode !== "default" || !directory) {
-      setRepoRoot(undefined)
+      setRepos([])
+      setGitScanning(false)
       return
     }
     let cancelled = false
     onCleanup(() => {
       cancelled = true
     })
-    void findRepoRoot(directory, api.statFile)
-      .then((root) => {
-        if (!cancelled) setRepoRoot(root)
+    void scanNonce
+    setGitScanning(true)
+    clearRepoRootCache(directory)
+    void discoverRepositories(directory, {
+      stat: api.statFile,
+      list: async (path) => (await api.listDirectory(path)).entries,
+    })
+      .then((list) => {
+        if (cancelled) return
+        setRepos(list)
+        setGitScanning(false)
       })
       .catch(() => {
-        if (!cancelled) setRepoRoot(undefined)
+        if (cancelled) return
+        setRepos([])
+        setGitScanning(false)
       })
   })
+
+  const refreshGitRepos = (): void => {
+    const directory = props.directory
+    if (directory) clearRepoRootCache(directory)
+    setGitScanNonce((value) => value + 1)
+  }
 
   onMount(() => {
     const onFilesChanged = (event: Event): void => {
@@ -309,14 +340,14 @@ export const Workbench = (props: WorkbenchProps) => {
           <SearchIcon />
         </button>
         </Show>
-        <Show when={props.mode === "default" && repoRoot()}>
+        <Show when={props.mode === "default"}>
           <button
             type="button"
             class="workbench-panel__git"
             classList={{ "is-active": changesMode() }}
             aria-pressed={changesMode()}
-            aria-label={changesMode() ? "返回工作目录" : "查看 Git 变更"}
-            title={changesMode() ? "返回工作目录" : "查看 Git 变更"}
+            aria-label={changesMode() ? "返回工作目录" : "源代码管理（Git）"}
+            title={changesMode() ? "返回工作目录" : "源代码管理（Git）"}
             onClick={() => setChangesMode((value) => !value)}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -481,7 +512,9 @@ export const Workbench = (props: WorkbenchProps) => {
                   onRunAI={props.onRunAI}
                   onOpenTerminal={(directory) => setTerminalRequest({ directory, nonce: Date.now() })}
                   request={props.fileRequest}
-                  repoRoot={repoRoot()}
+                  repoRoots={repos()}
+                  gitScanning={gitScanning()}
+                  onGitReposChanged={refreshGitRepos}
                   changesMode={changesMode()}
                   onChangesCount={setChangeCount}
                 />

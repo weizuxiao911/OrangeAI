@@ -332,6 +332,12 @@ export const api = {
         "location[directory]": directory,
       }).toString()}`,
     ),
+  /** 在指定目录初始化 Git 仓库（官方 vcs.init；省略 provider 时默认初始化 Git）。 */
+  vcsInit: (directory: string) =>
+    request<unknown>(
+      `/api/vcs/init?${new URLSearchParams({ "location[directory]": directory }).toString()}`,
+      { method: "POST" },
+    ),
   createDirectory: (path: string) =>
     request<null>(`/api/fs/mkdir?path=${encodeURIComponent(path)}`, { method: "POST" }),
   movePath: (from: string, to: string) =>

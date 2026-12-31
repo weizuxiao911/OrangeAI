@@ -18,7 +18,7 @@ import { isMarkdownOnlyMdx, type DocumentBlock } from "../../services/documentBl
 import { installPageBridge, type WorkspaceFileEntry } from "../../services/pageBridge"
 import { openPreview } from "../PreviewModal"
 import { MermaidBlock } from "./MermaidBlock"
-import { ChangesList } from "./ChangesList"
+import { changeSelectionKey, ChangesList, type ChangesGroup } from "./ChangesList"
 import { FileDiffView } from "./FileDiffView"
 import { buildHtmlPreview } from "../../services/htmlPreview"
 import { listContextOf, markdownFromHtml } from "../../services/markdownFromHtml"
@@ -134,11 +134,15 @@ export interface FileWorkbenchProps {
   readonly changedNonce?: number | undefined
   /** Agent-driven file open request; a new nonce triggers a fresh open. */
   readonly request?: FileRequest | undefined
-  /** Git 仓库根；存在时才可进入变更面板。 */
-  readonly repoRoot?: string | undefined
-  /** 显示 Git 变更面板而不是文件树。 */
+  /** 识别到的 Git 仓库根列表：当前目录所在仓库，或工作区内自动发现的嵌套仓库。 */
+  readonly repoRoots?: readonly string[] | undefined
+  /** 正在发现 Git 仓库（扫描嵌套仓库）。 */
+  readonly gitScanning?: boolean | undefined
+  /** 初始化仓库等操作后请求宿主重新发现仓库。 */
+  readonly onGitReposChanged?: (() => void) | undefined
+  /** 显示源代码管理（Git）面板而不是文件树。 */
   readonly changesMode?: boolean | undefined
-  /** 变更文件数上报（顶栏徽标）。 */
+  /** 变更文件数上报（顶栏徽标，跨仓库汇总）。 */
   readonly onChangesCount?: ((count: number) => void) | undefined
 }
 
@@ -711,68 +715,96 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [loadingDirs, setLoadingDirs] = createSignal<ReadonlySet<string>>(new Set())
   const [dirErrors, setDirErrors] = createSignal<ReadonlyMap<string, string>>(new Map())
   const [activeDir, setActiveDir] = createSignal("")
-  // Git 变更面板：列表与补丁来自 vcs.diff（路径相对仓库根），与文件树共享刷新信号。
-  const [changes, setChanges] = createSignal<readonly VcsDiffFile[] | undefined>(undefined)
+  // 源代码管理（Git）：按仓库分组加载 vcs.diff（路径相对各仓库根），与文件树共享刷新信号。
+  interface RepoChangesState {
+    readonly root: string
+    readonly branch?: string | undefined
+    readonly changes?: readonly VcsDiffFile[] | undefined
+    readonly loading: boolean
+    readonly error: string
+  }
+  const [repoStates, setRepoStates] = createSignal<ReadonlyMap<string, RepoChangesState>>(new Map())
   const [changesLoading, setChangesLoading] = createSignal(false)
-  const [changesError, setChangesError] = createSignal("")
   const [changesSelected, setChangesSelected] = createSignal<string | undefined>(undefined)
-  const [changesBranch, setChangesBranch] = createSignal<string | undefined>(undefined)
+  const [initializingRepo, setInitializingRepo] = createSignal(false)
+  const [initRepoError, setInitRepoError] = createSignal("")
   // 文件右键「查看 Diff」：不离开文件树，内容区直接显示该文件的未提交差异（相对项目根路径）。
   const [diffTarget, setDiffTarget] = createSignal<string | undefined>(undefined)
   let changesToken = 0
 
+  const repoRoots = (): readonly string[] => props.repoRoots ?? []
+
   const loadChanges = async (): Promise<void> => {
-    const root = props.repoRoot
-    if (!root) {
-      setChanges(undefined)
+    const roots = repoRoots()
+    const token = ++changesToken
+    if (roots.length === 0) {
+      setRepoStates(new Map())
+      setChangesLoading(false)
       setChangesSelected(undefined)
-      setChangesBranch(undefined)
       return
     }
-    const token = ++changesToken
     setChangesLoading(true)
-    setChangesError("")
-    void api
-      .vcsInfo(root)
-      .then((info) => {
-        if (token === changesToken) setChangesBranch(info.data.branch.current)
-      })
-      .catch(() => {
-        if (token === changesToken) setChangesBranch(undefined)
-      })
-    try {
-      const result = await api.vcsDiff(root)
-      if (token !== changesToken) return
-      setChanges(result.data)
-      const selected = changesSelected()
-      if (selected && !result.data.some((file) => file.file === selected)) {
-        setChangesSelected(undefined)
+    const results: RepoChangesState[] = new Array(roots.length)
+    let cursor = 0
+    const fetchRepo = async (root: string): Promise<RepoChangesState> => {
+      try {
+        const diff = await api.vcsDiff(root)
+        let branch: string | undefined
+        if (diff.data.length > 0) {
+          branch = await api
+            .vcsInfo(root)
+            .then((info) => info.data.branch.current)
+            .catch(() => undefined)
+        }
+        return { root, branch, changes: diff.data, loading: false, error: "" }
+      } catch (cause) {
+        return {
+          root,
+          loading: false,
+          error: cause instanceof Error ? cause.message : "读取变更失败",
+        }
       }
-    } catch (cause) {
-      if (token !== changesToken) return
-      setChangesError(cause instanceof Error ? cause.message : "读取变更失败")
-    } finally {
-      if (token === changesToken) setChangesLoading(false)
+    }
+    const worker = async (): Promise<void> => {
+      while (cursor < roots.length) {
+        const index = cursor
+        cursor += 1
+        const root = roots[index]
+        if (root === undefined) continue
+        results[index] = await fetchRepo(root)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(6, roots.length) }, worker))
+    if (token !== changesToken) return
+    const next = new Map<string, RepoChangesState>()
+    for (const result of results) if (result !== undefined) next.set(result.root, result)
+    setRepoStates(next)
+    setChangesLoading(false)
+    const selected = changesSelected()
+    if (selected !== undefined) {
+      const found = Array.from(next.values()).some((state) =>
+        (state.changes ?? []).some((file) => changeSelectionKey(state.root, file.file) === selected),
+      )
+      if (!found) setChangesSelected(undefined)
     }
   }
 
   let changesLoadKey = ""
   createEffect(() => {
-    const root = props.repoRoot
+    const roots = repoRoots()
     const mode = props.changesMode === true
     const refresh = props.refreshNonce ?? 0
     const changed = props.changedNonce ?? 0
-    if (!root) {
-      setChanges(undefined)
-      setChangesSelected(undefined)
-      setChangesBranch(undefined)
-      changesLoadKey = ""
-      return
-    }
-    // 仓库根变化、进入变更模式、刷新、agent 改动文件时重读，避免重复请求。
-    const key = `${root}|${mode ? "open" : "closed"}|${refresh}|${changed}`
+    const key = `${roots.join("\n")}|${mode ? "open" : "closed"}|${refresh}|${changed}`
     if (key === changesLoadKey) return
     changesLoadKey = key
+    if (roots.length === 0) {
+      changesToken += 1
+      setRepoStates(new Map())
+      setChangesLoading(false)
+      setChangesSelected(undefined)
+      return
+    }
     void loadChanges()
   })
 
@@ -781,13 +813,76 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (props.changesMode === true) setDiffTarget(undefined)
   })
 
-  const selectedChange = createMemo(() =>
-    changes()?.find((file) => file.file === changesSelected()),
+  const selectedChange = createMemo<{ readonly root: string; readonly file: VcsDiffFile } | undefined>(
+    () => {
+      const key = changesSelected()
+      if (key === undefined) return undefined
+      for (const state of repoStates().values()) {
+        const file = (state.changes ?? []).find(
+          (item) => changeSelectionKey(state.root, item.file) === key,
+        )
+        if (file) return { root: state.root, file }
+      }
+      return undefined
+    },
   )
 
-  createEffect(() => {
-    props.onChangesCount?.(changes()?.length ?? 0)
+  const changeGroups = createMemo<readonly ChangesGroup[]>(() => {
+    const directory = props.directory
+    const normalizedDirectory = (directory ?? "").replace(/\\/g, "/").replace(/\/+$/, "")
+    const labelOf = (root: string): string => {
+      const absolute = root.replace(/\\/g, "/").replace(/\/+$/, "")
+      if (normalizedDirectory.length > 0) {
+        if (absolute === normalizedDirectory) return baseName(absolute) || absolute
+        if (absolute.startsWith(`${normalizedDirectory}/`)) {
+          return absolute.slice(normalizedDirectory.length + 1)
+        }
+      }
+      return baseName(absolute) || absolute
+    }
+    const groups: ChangesGroup[] = []
+    for (const root of repoRoots()) {
+      const state = repoStates().get(root)
+      if (!state) continue
+      if (state.error.length > 0) {
+        groups.push({ root, label: labelOf(root), changes: [], error: state.error })
+        continue
+      }
+      const changes = state.changes ?? []
+      if (changes.length === 0) continue
+      groups.push({
+        root,
+        label: labelOf(root),
+        ...(state.branch ? { branch: state.branch } : {}),
+        changes,
+      })
+    }
+    return groups
   })
+
+  createEffect(() => {
+    let total = 0
+    for (const state of repoStates().values()) total += state.changes?.length ?? 0
+    props.onChangesCount?.(total)
+  })
+
+  const initRepository = async (): Promise<void> => {
+    const directory = props.directory
+    if (!directory) return
+    setInitializingRepo(true)
+    setInitRepoError("")
+    try {
+      await api.vcsInit(directory)
+      props.onToast("已初始化 Git 仓库")
+      props.onGitReposChanged?.()
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "初始化失败"
+      setInitRepoError(message)
+      props.onToast(`初始化 Git 仓库失败：${message}`)
+    } finally {
+      setInitializingRepo(false)
+    }
+  }
 
   const [loading, setLoading] = createSignal(false)
   const [error, setError] = createSignal("")
@@ -1944,18 +2039,22 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     deleted: 1,
   }
 
-  /** 仓库根的变更按绝对路径索引：文件树角标、右键 Diff 与变更面板共用同一份 vcs.diff 数据。 */
-  const vcsFilesByAbsolute = createMemo<ReadonlyMap<string, VcsDiffFile>>(() => {
-    const root = props.repoRoot
-    const map = new Map<string, VcsDiffFile>()
-    if (!root) return map
-    for (const file of changes() ?? []) map.set(pathKey(joinPath(root, file.file)), file)
+  /** 各仓库的变更按绝对路径索引：文件树角标、右键 Diff 与变更面板共用同一份 vcs.diff 数据。 */
+  const vcsFilesByAbsolute = createMemo<
+    ReadonlyMap<string, { readonly root: string; readonly file: VcsDiffFile }>
+  >(() => {
+    const map = new Map<string, { readonly root: string; readonly file: VcsDiffFile }>()
+    for (const state of repoStates().values()) {
+      for (const file of state.changes ?? []) {
+        map.set(pathKey(joinPath(state.root, file.file)), { root: state.root, file })
+      }
+    }
     return map
   })
 
   const vcsByAbsolute = createMemo<ReadonlyMap<string, VcsDiffFile["status"]>>(() => {
     const map = new Map<string, VcsDiffFile["status"]>()
-    for (const [key, file] of vcsFilesByAbsolute()) map.set(key, file.status)
+    for (const [key, entry] of vcsFilesByAbsolute()) map.set(key, entry.file.status)
     return map
   })
 
@@ -1964,25 +2063,25 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     const target = diffTarget()
     const directory = props.directory
     if (!target || !directory) return undefined
-    const file = vcsFilesByAbsolute().get(pathKey(joinPath(directory, target)))
-    return file ? { path: target, file } : undefined
+    const entry = vcsFilesByAbsolute().get(pathKey(joinPath(directory, target)))
+    return entry ? { path: target, file: entry.file } : undefined
   })
 
   /** 准备 Diff 的目标：文件无未提交变更时给出提示，不切换内容区。 */
   const showDiff = async (entry: FileEntry): Promise<void> => {
     const directory = props.directory
     if (!directory) return
-    if (!props.repoRoot) {
+    if (repoRoots().length === 0) {
       props.onToast("当前目录不在 Git 仓库中")
       return
     }
     const absoluteKey = pathKey(joinPath(directory, fullPathOf(entry)))
-    let file = vcsFilesByAbsolute().get(absoluteKey)
-    if (!file && changes() === undefined) {
+    let found = vcsFilesByAbsolute().get(absoluteKey)
+    if (!found && repoStates().size === 0) {
       await loadChanges()
-      file = vcsFilesByAbsolute().get(absoluteKey)
+      found = vcsFilesByAbsolute().get(absoluteKey)
     }
-    if (!file) {
+    if (!found) {
       props.onToast("该文件没有未提交的变更")
       return
     }
@@ -2381,7 +2480,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     const dirs = Array.from(new Set(["", ...childrenByDir().keys()]))
     await Promise.all(dirs.map((dir) => loadDirectory(dir, { force: true })))
     if (epoch !== treeEpoch) return
-    if (props.repoRoot) void loadChanges()
+    if (repoRoots().length > 0) void loadChanges()
     if (mode() === "edit") return
     const active = selected()
     if (active?.type === "file" && changed.has(active.path)) {
@@ -3495,17 +3594,22 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           </div>
         }
       >
-        <Show when={props.changesMode === true && props.repoRoot}>
+        <Show when={props.changesMode === true}>
           <div class="file-workbench__body file-workbench__body--changes" style={listStyle()}>
             <aside class="file-workbench__list">
               <ChangesList
-                branch={changesBranch()}
-                changes={changes()}
-                loading={changesLoading()}
-                error={changesError()}
-                selected={changesSelected()}
-                onSelect={(file) => setChangesSelected(file.file)}
+                groups={changeGroups()}
+                repoCount={repoRoots().length}
+                scanning={props.gitScanning === true}
+                loading={changesLoading() || (repoRoots().length > 0 && repoStates().size === 0)}
+                selectedKey={changesSelected()}
+                onSelect={(group, file) =>
+                  setChangesSelected(changeSelectionKey(group.root, file.file))
+                }
                 onRefresh={() => void loadChanges()}
+                onInit={() => void initRepository()}
+                initializing={initializingRepo()}
+                initError={initRepoError()}
               />
             </aside>
 
@@ -3530,19 +3634,37 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                 when={selectedChange()}
                 fallback={
                   <div class="file-workbench__preview-empty">
-                    <span>选择左侧变更文件查看差异</span>
-                    <small>统一 diff 显示旧/新行号与增删配色，长段未变化内容自动折叠</small>
+                    <Show
+                      when={!props.gitScanning && repoRoots().length === 0}
+                      fallback={
+                        <Show
+                          when={!props.gitScanning}
+                          fallback={
+                            <>
+                              <span>正在查找 Git 仓库…</span>
+                              <small>自动识别当前工作区内的 Git 仓库，包括子目录中的仓库</small>
+                            </>
+                          }
+                        >
+                          <span>选择左侧变更文件查看差异</span>
+                          <small>统一 diff 显示旧/新行号与增删配色，长段未变化内容自动折叠</small>
+                        </Show>
+                      }
+                    >
+                      <span>当前目录不是 Git 仓库</span>
+                      <small>可在左侧「初始化 Git 仓库」，或打开包含 .git 的目录</small>
+                    </Show>
                   </div>
                 }
               >
-                {(file) => <FileDiffView file={file()} />}
+                {(change) => <FileDiffView file={change().file} />}
               </Show>
             </section>
           </div>
         </Show>
         <div
           class="file-workbench__body"
-          classList={{ "is-hidden": props.changesMode === true && props.repoRoot !== undefined }}
+          classList={{ "is-hidden": props.changesMode === true }}
           style={listStyle()}
         >
           <aside class="file-workbench__list">
