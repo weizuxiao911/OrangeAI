@@ -14,6 +14,7 @@
   - 修复：新增 `affectedDirectories`，只重载受变更路径影响的父目录 / 目录本身；Git 变更刷新改为 700ms 防抖（`scheduleGitRefresh`），并对 `loadChanges` 增加在途排队避免重叠拉取；服务端 `WATCH_IGNORED` 扩展忽略 `.tmp`、`.cache`、`.next`、`.vite`、`dist`、`build`、`coverage`、`target`、`.DS_Store` 等高频生成目录与系统文件（手动刷新仍可看到这些目录的改动）。
   - 实测（临时 server + 无头 Chromium 打开 `poc-开源项目` 工作区）：`.tmp` 写入 0 次目录 / Git / 变更请求；`docs` 写入只重载 `docs` 目录 1 次并约 0.5s 内在树中出现新文件；连续快速点击刷新不再出现「目录加载失败」。
 - 文档：`docs/TUI能力对标与交互设计.md` 同步按受影响目录精准刷新与 Git 防抖说明。
+- 本地打包产物（2026-12-31 22:34 发布构建，含资源管理目录加载误报修复、按受影响目录精准刷新与 Git 防抖、文件监听忽略高频生成目录）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.20_aarch64.dmg`（343M，两者 SHA-256 一致 `ca3170ba5f82ff955afb43977e83ef8124490017d2d6ca1fa3198cfd29f9e859`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.20`、webapp `index-Db88Kcso.js` 均已更新。
 
 ## 0.4.19（2026-12-31）
 
