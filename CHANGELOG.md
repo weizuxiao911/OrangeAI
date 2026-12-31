@@ -10,7 +10,7 @@
 - MDX 里的标准 Markdown 元素接回工作区能力：相对链接（含 `.mdx` / `.md`）点击在工作区内打开，本地图片（绝对路径与相对路径）通过 fs 读取并支持点击看大图，表格套用 `.md-table-wrap` 横向滚动容器与既有表格样式。
 - 文档：`docs/工作区页面桥设计.md` 补充 MDX 的 GFM 能力；`docs/DESIGN.md` 更正工作区 `.mdx` 仍按 Markdown 预览的旧描述。
 - 验证：`bun run typecheck`、`bun run test`（server 69 pass / web 9 pass）、`bun run contract:check`（214 operations）、`bun run webapp:build` 均通过；用 `course.mdx` 同款表格源经 Vite 构建后以无头 Chrome 渲染，产出 `<table><thead>…</thead><tbody>…</tbody></table>` DOM（此前为整段管道符纯文本）。
-- 本地打包产物（2026-12-31 13:17 发布构建，含工作区 MDX 的 `remark-gfm` 表格 / 任务列表 / 自动链接支持，以及 MDX 相对链接、本地图片与表格容器接回工作区能力）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.18_aarch64.dmg`（344M，两者 SHA-256 一致 `eb301ede785bae9393d51dc5a0b62e580568396aa8cf7b612411826e856ece52`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.18`、webapp `index-DsLxbNIi.js` 与 `remark-gfm-DddaDpxc.js` 均已更新。
+- 本地打包产物（2026-12-31 13:17 发布构建，含工作区 MDX 的 `remark-gfm` 表格 / 任务列表 / 自动链接支持，以及 MDX 相对链接、本地图片与表格容器接回工作区能力）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.18_aarch64.dmg`（344M，两者 SHA-256 一致 `eb301ede785bae9393d51dc5a0b62e580568396aa8cf7b612411826e856ece52`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.18`、webapp `index-DsLxbNIi.js` 与 `remark-gfm-DddaDpxc.js` 均已更新。已发布 GitHub Release `橙子AI v0.4.18（macOS arm64）`（tag `macos-arm64-v0.4.18` 指向 `64bb513`，附 `OrangeAI_0.4.18_aarch64.dmg` 与 `.sha256`，当前为 Latest；资产 digest / size 与本地发布资产一致；dmg 未签名 / 未公证）。
 
 ## 0.4.17（2026-12-30）
 
