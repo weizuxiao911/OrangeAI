@@ -6,6 +6,7 @@
 ## 0.4.19（2026-12-31）
 
 - 版本号由 `0.4.18` 递增至 `0.4.19`（`000.004.019`）；同步 `apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/src-tauri/Cargo.lock`、`apps/server/src/app-info.ts` 回退值；`scripts/versions/macos.json` 与 `windows.json` 均为 `000.004.019`；`bun run version:check` → `ok 000.004.019 (0.4.19)`。
+- 修正工作区文件加载策略：只有 `.html` / `.htm` 与 `.mdx` 支持渲染加载和脚本执行；`.jsx` / `.tsx` 等代码文件按源码高亮预览并支持编辑，不再进入 JSX 运行器（修复打开 `index.tsx` 停在「正在运行 JSX…」）。工作区页面桥仅由 HTML 与 MDX 使用；同步修正 `docs/工作区页面桥设计.md` 与 `docs/README.md`。
 - 工作区 Markdown / MDX 富内容统一支持：
   - 图片：Markdown 图片语法与 MDX `<img>` 统一走本地 fs 读取（支持绝对/相对路径）并保留远程 URL，本地图片可点击看大图。
   - Mermaid：Markdown 围栏与 MDX ` ```mermaid ` 代码块统一渲染为图表。
@@ -19,7 +20,7 @@
   - 「发送给AI」按内容块源码行号范围生成 Markdown 引用卡片；预览文本选区仍走统一引用工具条。
 - 文档：`docs/工作区页面桥设计.md` 补充富内容与交互说明。
 - 验证：`bun run typecheck`、`bun run test`（server 69 pass / web 17 pass，新增 `documentBlocks.test.ts` 与 `codeExecution.test.ts`）、`bun run contract:check`（214 operations）、`bun run webapp:build` 通过；Vite 构建后无头 Chrome 冒烟确认 Markdown/MDX 块均有拖动把手，表格、KaTeX 公式、Mermaid SVG、代码块运行按钮、图片、视频与 MDX JSX 全部渲染；`executeCode` 对本机 server 实测 python 成功 / 非零退出与 bash 命令输出。
-- 本地打包产物（2026-12-31 13:43 本地构建、未发布，含 Markdown/MDX 富内容、内容块拖动排版与「发送给AI」、代码块终端运行与可视化输出）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.19_aarch64.dmg`（344M，两者 SHA-256 一致 `a6d7b0a425e20f2c78bca970a5b2f79f10eeb650667f0f2d33b5ff4fe765181b`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.19`、webapp `index-B9eu2HQ3.js`、`remark-gfm` / `remark-math` / `rehype-katex` 相关 chunk 均已更新。尚未创建发布 tag 或 GitHub Release。
+- 本地打包产物（2026-12-31 14:24 原地重建、未发布，含 Markdown/MDX 富内容、内容块拖动排版与「发送给AI」、代码块终端运行与可视化输出，以及 `.jsx` / `.tsx` 改为源码预览修复）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.19_aarch64.dmg`（343M，两者 SHA-256 一致 `39beb8a9f990ca94b7f5c71636c73c330d715ef9e1b987d2e45a3204d1bf85c5`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.19`、webapp `index-BUn-3bQE.js`、`remark-gfm` / `remark-math` / `rehype-katex` 相关 chunk 均已更新。尚未创建发布 tag 或 GitHub Release。
 
 ## 0.4.18（2026-12-31）
 

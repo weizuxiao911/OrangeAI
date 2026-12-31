@@ -15,7 +15,6 @@ import {
 import { DocumentBlocks } from "./DocumentBlocks"
 import { MdxBlocks } from "./MdxBlocks"
 import { isMarkdownOnlyMdx, type DocumentBlock } from "../../services/documentBlocks"
-import { JsxPreview } from "./JsxPreview"
 import { installPageBridge, type WorkspaceFileEntry } from "../../services/pageBridge"
 import { openPreview } from "../PreviewModal"
 import { MermaidBlock } from "./MermaidBlock"
@@ -187,7 +186,6 @@ type PreviewKind =
   | "text"
   | "markdown"
   | "mdx"
-  | "jsx"
   | "html"
   | "image"
   | "video"
@@ -398,10 +396,6 @@ const isVideo = (path: string): boolean => VIDEO_EXTENSIONS.has(extensionOf(path
 const isAudio = (path: string): boolean => AUDIO_EXTENSIONS.has(extensionOf(path))
 const isMarkdown = (path: string): boolean => MARKDOWN_EXTENSIONS.has(extensionOf(path))
 const isMdx = (path: string): boolean => extensionOf(path) === "mdx"
-const isJsx = (path: string): boolean => {
-  const ext = extensionOf(path)
-  return ext === "jsx" || ext === "tsx"
-}
 const isHtml = (path: string): boolean => {
   const ext = extensionOf(path)
   return ext === "html" || ext === "htm"
@@ -924,7 +918,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   const [renderLimit, setRenderLimit] = createSignal(RENDER_CHUNK_CHARS)
   const [draft, setDraft] = createSignal("")
   const [mdxError, setMdxError] = createSignal("")
-  const [jsxError, setJsxError] = createSignal("")
+
   const [htmlDoc, setHtmlDoc] = createSignal("")
   const [highlighted, setHighlighted] = createSignal("")
   const [mediaURL, setMediaURL] = createSignal("")
@@ -1006,7 +1000,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     setRenderLimit(RENDER_CHUNK_CHARS)
     setDraft("")
     setMdxError("")
-    setJsxError("")
     setHtmlDoc("")
     setHighlighted("")
     setPreviewError("")
@@ -2279,11 +2272,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
           setKind("mdx")
           return
         }
-        if (isJsx(full)) {
-          setJsxError("")
-          setKind("jsx")
-          return
-        }
         if (isMarkdown(full)) {
           setKind("markdown")
           return
@@ -3136,7 +3124,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     setPreview(text)
     setMode("read")
     if (kind() === "mdx") setMdxError("")
-    if (kind() === "jsx") setJsxError("")
     if (kind() === "text") void highlightText(text, extensionOf(file))
     props.onToast("已保存")
   }
@@ -3361,7 +3348,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
 
   const editable = (): boolean =>
     !truncated() &&
-    (kind() === "text" || kind() === "markdown" || kind() === "mdx" || kind() === "jsx" || kind() === "html" || kind() === "xlsx" || kind() === "csv")
+    (kind() === "text" || kind() === "markdown" || kind() === "mdx" || kind() === "html" || kind() === "xlsx" || kind() === "csv")
   const externalEditable = (): boolean => kind() === "docx" || kind() === "pptx"
 
   // ---- 页面桥：工作区 HTML（postMessage 代理）与 MDX（window.bridge）共用 ----
@@ -4382,22 +4369,6 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                                 />
                               </div>
                             </Show>
-                          </div>
-                        </Show>
-                        <Show when={kind() === "jsx"}>
-                          <div class="file-workbench__markdown file-workbench__jsx">
-                            <Show when={jsxError().length > 0}>
-                              <div class="file-workbench__mdx-error">
-                                JSX 运行失败：{jsxError()}
-                              </div>
-                            </Show>
-                            <JsxPreview
-                              source={preview()}
-                              fileName={selected()?.path ?? "preview.jsx"}
-                              directory={props.directory}
-                              onError={(message) => setJsxError(message)}
-                              onReady={() => setJsxError("")}
-                            />
                           </div>
                         </Show>
                         <Show when={kind() === "html"}>
