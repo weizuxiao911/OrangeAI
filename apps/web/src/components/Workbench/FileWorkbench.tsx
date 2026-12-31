@@ -734,7 +734,12 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
 
   const repoRoots = (): readonly string[] => props.repoRoots ?? []
 
+  let changesReloadQueued = false
   const loadChanges = async (): Promise<void> => {
+    if (changesLoading()) {
+      changesReloadQueued = true
+      return
+    }
     const roots = repoRoots()
     const token = ++changesToken
     if (roots.length === 0) {
@@ -744,48 +749,57 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       return
     }
     setChangesLoading(true)
-    const results: RepoChangesState[] = new Array(roots.length)
-    let cursor = 0
-    const fetchRepo = async (root: string): Promise<RepoChangesState> => {
-      try {
-        const diff = await api.vcsDiff(root)
-        let branch: string | undefined
-        if (diff.data.length > 0) {
-          branch = await api
-            .vcsInfo(root)
-            .then((info) => info.data.branch.current)
-            .catch(() => undefined)
-        }
-        return { root, branch, changes: diff.data, loading: false, error: "" }
-      } catch (cause) {
-        return {
-          root,
-          loading: false,
-          error: cause instanceof Error ? cause.message : "读取变更失败",
+    try {
+      const results: RepoChangesState[] = new Array(roots.length)
+      let cursor = 0
+      const fetchRepo = async (root: string): Promise<RepoChangesState> => {
+        try {
+          const diff = await api.vcsDiff(root)
+          let branch: string | undefined
+          if (diff.data.length > 0) {
+            branch = await api
+              .vcsInfo(root)
+              .then((info) => info.data.branch.current)
+              .catch(() => undefined)
+          }
+          return { root, branch, changes: diff.data, loading: false, error: "" }
+        } catch (cause) {
+          return {
+            root,
+            loading: false,
+            error: cause instanceof Error ? cause.message : "读取变更失败",
+          }
         }
       }
-    }
-    const worker = async (): Promise<void> => {
-      while (cursor < roots.length) {
-        const index = cursor
-        cursor += 1
-        const root = roots[index]
-        if (root === undefined) continue
-        results[index] = await fetchRepo(root)
+      const worker = async (): Promise<void> => {
+        while (cursor < roots.length) {
+          const index = cursor
+          cursor += 1
+          const root = roots[index]
+          if (root === undefined) continue
+          results[index] = await fetchRepo(root)
+        }
       }
-    }
-    await Promise.all(Array.from({ length: Math.min(6, roots.length) }, worker))
-    if (token !== changesToken) return
-    const next = new Map<string, RepoChangesState>()
-    for (const result of results) if (result !== undefined) next.set(result.root, result)
-    setRepoStates(next)
-    setChangesLoading(false)
-    const selected = changesSelected()
-    if (selected !== undefined) {
-      const found = Array.from(next.values()).some((state) =>
-        (state.changes ?? []).some((file) => changeSelectionKey(state.root, file.file) === selected),
-      )
-      if (!found) setChangesSelected(undefined)
+      await Promise.all(Array.from({ length: Math.min(6, roots.length) }, worker))
+      if (token !== changesToken) return
+      const next = new Map<string, RepoChangesState>()
+      for (const result of results) if (result !== undefined) next.set(result.root, result)
+      setRepoStates(next)
+      const selected = changesSelected()
+      if (selected !== undefined) {
+        const found = Array.from(next.values()).some((state) =>
+          (state.changes ?? []).some((file) => changeSelectionKey(state.root, file.file) === selected),
+        )
+        if (!found) setChangesSelected(undefined)
+      }
+    } finally {
+      if (token === changesToken) {
+        setChangesLoading(false)
+        if (changesReloadQueued) {
+          changesReloadQueued = false
+          void loadChanges()
+        }
+      }
     }
   }
 
@@ -794,8 +808,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     const roots = repoRoots()
     const mode = props.changesMode === true
     const refresh = props.refreshNonce ?? 0
-    const changed = props.changedNonce ?? 0
-    const key = `${roots.join("\n")}|${mode ? "open" : "closed"}|${refresh}|${changed}`
+    const key = `${roots.join("\n")}|${mode ? "open" : "closed"}|${refresh}`
     if (key === changesLoadKey) return
     changesLoadKey = key
     if (roots.length === 0) {
@@ -884,8 +897,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     }
   }
 
-  const [loading, setLoading] = createSignal(false)
-  const [error, setError] = createSignal("")
+
   interface TreeEntryItem {
     readonly kind: "entry"
     readonly entry: FileEntry
@@ -1832,11 +1844,11 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     if (!directory) return false
     const dir = normalizeRelative(dirInput)
     const force = options?.force === true
-    if (!force) {
-      if (childrenByDir().has(dir)) return true
-      const pending = pendingDirLoads.get(dir)
-      if (pending) return pending
-    }
+    if (!force && childrenByDir().has(dir)) return true
+    // 同一目录已有请求在途时直接复用在途请求：刷新、文件监听与路径定位交叠时
+    // 不重复发请求，也避免旧请求被新 token 作废后误报「目录加载失败」。
+    const pending = pendingDirLoads.get(dir)
+    if (pending) return pending
     const epoch = treeEpoch
     const token = (dirTokens.get(dir) ?? 0) + 1
     dirTokens.set(dir, token)
@@ -2016,19 +2028,12 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     renameInputEl = undefined
     renamePressExpanded = undefined
     resetPreview()
-    setError("")
-    if (!directory) {
-      setLoading(false)
-      return
-    }
-    const epoch = treeEpoch
-    setLoading(true)
-    void loadDirectory("", { force: true }).then((ok) => {
-      if (epoch !== treeEpoch) return
-      setLoading(false)
-      if (!ok) setError(dirErrors().get("") ?? "目录加载失败")
-    })
+    if (!directory) return
+    void loadDirectory("", { force: true })
   })
+
+  const rootError = (): string => dirErrors().get("") ?? ""
+  const rootLoaded = (): boolean => childrenByDir().has("")
 
   const fullPathOf = (entry: FileEntry): string => entry.path
 
@@ -2418,9 +2423,8 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     const epoch = treeEpoch
     const current = selected()
     void (async () => {
-      const rootOk = await loadDirectory("", { force: true })
+      await loadDirectory("", { force: true })
       if (epoch !== treeEpoch) return
-      setError(rootOk ? "" : (dirErrors().get("") ?? "目录加载失败"))
       const dirs = Array.from(expandedDirs())
       await Promise.all(dirs.map((dir) => loadDirectory(dir, { force: true })))
       if (epoch !== treeEpoch || mode() === "edit") return
@@ -2428,7 +2432,39 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     })()
   })
 
-  // AI 改完文件后：刷新已加载的目录树；命中当前预览时软重载内容。
+  /** 根据变更路径找出受影响的已加载目录：只重载父目录 / 目录本身，避免全树重刷。 */
+  const affectedDirectories = (relativePaths: readonly string[]): string[] => {
+    const loaded = childrenByDir()
+    const targets = new Set<string>()
+    for (const raw of relativePaths) {
+      const path = normalizeRelative(raw)
+      if (path.length === 0) continue
+      const slash = path.lastIndexOf("/")
+      const parent = slash >= 0 ? path.slice(0, slash) : ""
+      if (loaded.has(parent)) targets.add(parent)
+      if (loaded.has(path)) targets.add(path)
+    }
+    return Array.from(targets)
+  }
+
+  let gitRefreshTimer: number | undefined
+  /** 外部文件变化后的 Git 刷新做防抖，文件写入风暴期间不重复拉取全部仓库 diff。 */
+  const scheduleGitRefresh = (): void => {
+    if (repoRoots().length === 0) return
+    if (gitRefreshTimer !== undefined) window.clearTimeout(gitRefreshTimer)
+    gitRefreshTimer = window.setTimeout(() => {
+      gitRefreshTimer = undefined
+      void loadChanges()
+    }, 700)
+  }
+  onCleanup(() => {
+    if (gitRefreshTimer !== undefined) {
+      window.clearTimeout(gitRefreshTimer)
+      gitRefreshTimer = undefined
+    }
+  })
+
+  // AI 改完文件后：只刷新受影响的已加载目录；命中当前预览时软重载内容。
   let lastChangedNonce = 0
   createEffect(() => {
     const nonce = props.changedNonce ?? 0
@@ -2459,8 +2495,9 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     }
     const epoch = treeEpoch
     const current = selected()
+    scheduleGitRefresh()
     void (async () => {
-      const dirs = Array.from(new Set(["", ...childrenByDir().keys()]))
+      const dirs = affectedDirectories(locals)
       await Promise.all(dirs.map((dir) => loadDirectory(dir, { force: true })))
       if (epoch !== treeEpoch || mode() === "edit") return
       if (!openedOther && current?.type === "file" && locals.includes(current.path)) {
@@ -2470,17 +2507,17 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
   })
 
   /**
-   * 目录内容变化（文件监听推送）：按需刷新已加载的目录树、当前文件预览与 Git 变更。
+   * 目录内容变化（文件监听推送）：只刷新受影响的已加载目录、当前文件预览，并防抖刷新 Git 变更。
    * 改动来自 AI 工具、终端命令、其他程序或外部编辑器都走这条路径；编辑中的草稿不覆盖。
    */
   const applyExternalChanges = async (relativePaths: readonly string[]): Promise<void> => {
     if (!props.directory) return
     const epoch = treeEpoch
     const changed = new Set(relativePaths.map((value) => normalizeRelative(value)))
-    const dirs = Array.from(new Set(["", ...childrenByDir().keys()]))
+    const dirs = affectedDirectories(relativePaths)
     await Promise.all(dirs.map((dir) => loadDirectory(dir, { force: true })))
     if (epoch !== treeEpoch) return
-    if (repoRoots().length > 0) void loadChanges()
+    scheduleGitRefresh()
     if (mode() === "edit") return
     const active = selected()
     if (active?.type === "file" && changed.has(active.path)) {
@@ -3788,8 +3825,14 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                 void moveEntry(dragPath() ?? event.dataTransfer?.getData(TREE_DRAG_TYPE) ?? "", "")
               }}
             >
-            <Show when={!loading()} fallback={<div class="file-workbench__state">正在读取目录…</div>}>
-              <Show when={!error()} fallback={<div class="file-workbench__state file-workbench__state--error">{error()}</div>}>
+            <Show
+              when={rootLoaded() || rootError().length > 0}
+              fallback={<div class="file-workbench__state">正在读取目录…</div>}
+            >
+              <Show
+                when={rootError().length === 0}
+                fallback={<div class="file-workbench__state file-workbench__state--error">{rootError()}</div>}
+              >
                 <Show
                   when={visibleItems().length > 0}
                   fallback={

@@ -312,8 +312,11 @@ export const copyPath = async (
   }
 }
 
-/** 监听时忽略的目录：.git 内部改动静默处理，node_modules 的频繁变动不驱动整个工作区刷新。 */
-const WATCH_IGNORED = /(^|\/)(?:\.git|node_modules)(?:\/|$)/
+/**
+ * 监听时忽略的目录与文件：版本库元数据、依赖、构建缓存、临时产物与系统文件的高频写入
+ * 不驱动整个工作区刷新；这些目录里的改动仍可通过手动刷新看到。
+ */
+const WATCH_IGNORED = /(^|\/)(?:\.git|node_modules|\.tmp|\.cache|\.next|\.vite|dist|build|coverage|target|\.DS_Store)(?:\/|$)/
 /** 变更批次合并间隔：AI 一次写入多个文件或命令连续产生事件时只合并一批。 */
 const WATCH_DEBOUNCE_MS = 250
 /** 没有客户端轮询后关闭 watcher，避免后台残留递归监听。 */

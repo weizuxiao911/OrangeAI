@@ -3,6 +3,18 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.20（2026-12-31）
+
+- 版本号由 `0.4.19` 递增至 `0.4.20`（`000.004.020`）；同步 `apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/src-tauri/Cargo.lock`、`apps/server/src/app-info.ts` 回退值；`scripts/versions/macos.json` 与 `windows.json` 均为 `000.004.020`；`bun run version:check` → `ok 000.004.020 (0.4.20)`。
+- 修复资源管理「目录加载失败」频发：
+  - 根因：`loadDirectory` 的强制刷新（`force: true`）与文件监听 / 顶栏刷新 / 路径展开重叠时，旧请求因 token 被新请求作废后返回 `false`，而初始加载与刷新回调把 `false` 直接当成目录读取失败写入独立的顶层 `error` 信号；后续成功请求只清理 `dirErrors`，不清顶层 `error`，于是「目录加载失败」会长期残留。
+  - 修复：移除与真实错误状态脱节的顶层 `loading` / `error` 信号，根目录渲染直接依据 `childrenByDir().has("")` 与 `dirErrors().get("")`；同一目录已有在途请求时（包括 `force`）直接复用在途请求，避免重复请求与旧请求被作废造成误报；真实失败仍写入 `dirErrors` 并支持点击重试。
+- 修复文件监听驱动的刷新过慢与请求风暴：
+  - 根因：`applyExternalChanges` 与 AI 文件变更回调对每个监听批次重载 `childrenByDir` 中全部已加载目录（多目录展开时可达上百个），并立即对全部仓库调用 `loadChanges()` 拉取完整 `vcs.diff`；在 `poc-开源项目` 实测一次临时文件写入可触发约 200 次 `/api/fs/browse` 与 16 次 `/api/vcs/*` 请求，导致刷新慢并放大目录加载竞争。
+  - 修复：新增 `affectedDirectories`，只重载受变更路径影响的父目录 / 目录本身；Git 变更刷新改为 700ms 防抖（`scheduleGitRefresh`），并对 `loadChanges` 增加在途排队避免重叠拉取；服务端 `WATCH_IGNORED` 扩展忽略 `.tmp`、`.cache`、`.next`、`.vite`、`dist`、`build`、`coverage`、`target`、`.DS_Store` 等高频生成目录与系统文件（手动刷新仍可看到这些目录的改动）。
+  - 实测（临时 server + 无头 Chromium 打开 `poc-开源项目` 工作区）：`.tmp` 写入 0 次目录 / Git / 变更请求；`docs` 写入只重载 `docs` 目录 1 次并约 0.5s 内在树中出现新文件；连续快速点击刷新不再出现「目录加载失败」。
+- 文档：`docs/TUI能力对标与交互设计.md` 同步按受影响目录精准刷新与 Git 防抖说明。
+
 ## 0.4.19（2026-12-31）
 
 - 版本号由 `0.4.18` 递增至 `0.4.19`（`000.004.019`）；同步 `apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/src-tauri/Cargo.lock`、`apps/server/src/app-info.ts` 回退值；`scripts/versions/macos.json` 与 `windows.json` 均为 `000.004.019`；`bun run version:check` → `ok 000.004.019 (0.4.19)`。

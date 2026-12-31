@@ -58,7 +58,7 @@
 2. **指令**
    - 新增 `/context`：打开用量浮层并载入上下文明细。
 3. **工作区自动刷新**
-   - `/api/fs/changes` 短轮询（1.2s）替代 `/api/fs/watch` SSE；`FileWorkbench` 仍按 120ms 合并批次刷新目录树、当前预览与 Git 变更；编辑草稿不被覆盖。
+   - `/api/fs/changes` 短轮询（1.2s）替代 `/api/fs/watch` SSE；`FileWorkbench` 按 120ms 合并批次，只重载受影响路径的父目录 / 目录本身与当前预览，Git 变更刷新 700ms 防抖；编辑草稿不被覆盖。
 4. **AI 操作区（独立、不抢屏）**
    - AI 的浏览器是每会话独立 headless Chrome，不占用用户浏览器、系统鼠标键盘与焦点。
    - 工作区面板与独立窗口（`/agent-browser/<sessionID>`）共享同一会话页面；独立窗口由用户手动点 ⧉ 打开，可移到另一块屏幕/桌面，带地址栏可人工导航。
