@@ -264,7 +264,7 @@ OpenCode 缺少的通用文件原子能力由 server 补齐，不带 UI/业务�
 
 相对路径按 `x-opencode-directory` 解析，绝对路径原样使用；错误映射到 400/403/404/409。
 
-工作区里的 `.mdx` 按 Markdown 预览，不执行文件内的 JavaScript；只有 webapp 空态预设 `public/presets/*.mdx` 会被 `evaluate`（含可填充输入框的引导卡片组件）。
+工作区里的 `.mdx` 与 webapp 空态预设 `public/presets/*.mdx` 一样由 `@mdx-js/mdx` 的 `evaluate` 在应用内执行，支持 JS 表达式、事件与 `window.bridge`，并启用 `remark-gfm` 渲染表格等 GFM 语法。
 
 ### 应用内更新（`/api/update/*`）
 

@@ -2,7 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX 
 import { Portal } from "solid-js/web"
 import { ApiError, api, type VcsDiffFile } from "../../services/api"
 import { joinPath, pathKey } from "../../services/workspacePaths"
-import { Markdown, type MarkdownRendererProps } from "../Markdown"
+import { LocalImage, Markdown, resolveLocalPath, type MarkdownRendererProps } from "../Markdown"
 import { Mdx } from "../Chatbot/Mdx"
 import { JsxPreview } from "./JsxPreview"
 import { installPageBridge, type WorkspaceFileEntry } from "../../services/pageBridge"
@@ -2540,6 +2540,65 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     )
   }
 
+  /** MDX 里的标准 Markdown 元素接回工作区能力：相对链接打开文件、本地图片走 fs 读取、表格补横向滚动容器。 */
+  const mdxComponents = {
+    a: (props: { readonly href?: string; readonly title?: string; readonly children?: JSX.Element }) => {
+      const local = (): string | undefined => {
+        const value = props.href ?? ""
+        if (value.length === 0 || value.startsWith("#")) return undefined
+        if (/^(https?:|mailto:|data:|javascript:)/i.test(value)) return undefined
+        if (value.startsWith("/")) return value
+        return resolveLocalPath(markdownBase(), value)
+      }
+      const external = (): boolean => /^https?:\/\//i.test(props.href ?? "") && local() === undefined
+      return (
+        <a
+          href={local() ?? (props.href || undefined)}
+          title={local() ?? props.title}
+          target={external() ? "_blank" : undefined}
+          rel={external() ? "noreferrer" : undefined}
+          onClick={(event) => {
+            const absolute = local()
+            if (!absolute) return
+            event.preventDefault()
+            openMarkdownLink(absolute)
+          }}
+        >
+          {props.children}
+        </a>
+      )
+    },
+    img: (props: { readonly src?: string; readonly alt?: string; readonly title?: string }) => {
+      const local = (): string | undefined => {
+        const value = props.src ?? ""
+        if (value.length === 0) return undefined
+        if (/^(\/Users\/|\/home\/|\/private\/|\/Volumes\/|\/tmp\/|[A-Za-z]:[\\/])/.test(value)) return value
+        if (/^(https?:\/\/|data:image\/|blob:|\/)/i.test(value)) return undefined
+        return resolveLocalPath(markdownBase(), value)
+      }
+      return (
+        <Show
+          when={local()}
+          fallback={<img src={props.src || undefined} alt={props.alt ?? ""} title={props.title} loading="lazy" />}
+        >
+          {(path) => (
+            <LocalImage
+              path={path()}
+              base={markdownBase()}
+              alt={props.alt ?? ""}
+              onOpenImage={(src, name) => openPreview({ kind: "image", src, name })}
+            />
+          )}
+        </Show>
+      )
+    },
+    table: (props: { readonly children?: JSX.Element }) => (
+      <div class="md-table-wrap">
+        <table>{props.children}</table>
+      </div>
+    ),
+  }
+
   // `revealPath` mutates path/selected, which this effect also tracks. Without
   // the nonce guard that round trip re-triggers the effect forever (frozen tab).
   let lastFileRequestNonce = -1
@@ -4146,6 +4205,7 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                             <div class="markdown file-workbench__mdx-body">
                               <Mdx
                                 source={preview()}
+                                components={mdxComponents}
                                 fallback={
                                   <div class="file-workbench__preview-empty">
                                     {mdxError().length > 0 ? "MDX 脚本执行失败" : "正在渲染 MDX…"}

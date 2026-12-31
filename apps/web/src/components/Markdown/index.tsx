@@ -227,7 +227,7 @@ const encodePath = (path: string): string =>
   path.split("/").map((part) => encodeURIComponent(part)).join("/")
 
 /** Resolve a relative markdown target against the file's own directory. */
-const resolveLocalPath = (base: string | undefined, href: string): string | undefined => {
+export const resolveLocalPath = (base: string | undefined, href: string): string | undefined => {
   if (!base) return undefined
   const clean = href.split("#")[0]?.split("?")[0] ?? ""
   if (clean.length === 0 || clean.startsWith("/")) return undefined
@@ -267,7 +267,7 @@ const tryHost = (value: string): string => {
 }
 
 /** Local images go through the official fs read API, which needs a location header. */
-const LocalImage = (props: {
+export const LocalImage = (props: {
   readonly path: string
   readonly base?: string | undefined
   readonly alt: string

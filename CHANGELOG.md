@@ -3,6 +3,13 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.18（2026-12-31）
+
+- 版本号由 `0.4.17` 递增至 `0.4.18`（`000.004.018`）；同步 `apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/src-tauri/Cargo.lock`、`apps/server/src/app-info.ts` 回退值；`scripts/versions/macos.json` 与 `windows.json` 均为 `000.004.018`；`bun run version:check` → `ok 000.004.018 (0.4.18)`。
+- 修复工作区 `.mdx` 预览漏掉 GFM 语法：`@mdx-js/mdx` 的 `evaluate` 启用 `remark-gfm`（新增依赖 `remark-gfm@^4.0.1`），Markdown 表格、任务列表与自动链接正常渲染，不再把表格行当普通段落平铺。
+- MDX 里的标准 Markdown 元素接回工作区能力：相对链接（含 `.mdx` / `.md`）点击在工作区内打开，本地图片（绝对路径与相对路径）通过 fs 读取并支持点击看大图，表格套用 `.md-table-wrap` 横向滚动容器与既有表格样式。
+- 文档：`docs/工作区页面桥设计.md` 补充 MDX 的 GFM 能力；`docs/DESIGN.md` 更正工作区 `.mdx` 仍按 Markdown 预览的旧描述。
+
 ## 0.4.17（2026-12-30）
 
 - 版本号由 `0.4.16` 递增至 `0.4.17`（`000.004.017`）；同步 `apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/src-tauri/Cargo.lock`、`apps/server/src/app-info.ts` 回退值；`scripts/versions/macos.json` 与 `windows.json` 均为 `000.004.017`；`bun run version:check` → `ok 000.004.017 (0.4.17)`。

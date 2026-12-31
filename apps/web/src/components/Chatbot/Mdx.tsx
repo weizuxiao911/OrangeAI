@@ -25,12 +25,14 @@ export const Mdx = (props: MdxProps) => {
 
     void (async () => {
       try {
-        const [{ evaluate }, runtime] = await Promise.all([
+        const [{ evaluate }, runtime, remarkGfm] = await Promise.all([
           import("@mdx-js/mdx"),
           import("solid-js/h/jsx-runtime"),
+          import("remark-gfm"),
         ])
         const mod = await evaluate(source, {
           ...runtime,
+          remarkPlugins: [remarkGfm.default],
           baseUrl: window.location.href,
         } as never)
         if (current !== version) return
