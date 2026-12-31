@@ -134,6 +134,43 @@
   font-weight: 600;
   letter-spacing: 0.03em;
 }
+.md-code__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+}
+.md-code__run {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+  height: 1.5rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 0.4375rem;
+  background: color-mix(in srgb, var(--tone-accent) 10%, transparent);
+  color: var(--accent-active);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.md-code__run:hover {
+  background: color-mix(in srgb, var(--tone-accent) 18%, transparent);
+}
+.md-code__run.is-running {
+  background: color-mix(in srgb, var(--tone-danger) 10%, transparent);
+  color: var(--tone-danger);
+}
+.md-code__run svg {
+  width: 0.6875rem;
+  height: 0.6875rem;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
 .md-code__copy {
   display: inline-flex;
   align-items: center;
@@ -498,4 +535,108 @@
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* 代码块终端运行结果：终端风格输出面板 */
+.md-code__result {
+  border-top: 1px solid color-mix(in srgb, var(--tone-brown) 12%, transparent);
+  background: #151a21;
+  color: #e6edf3;
+  font-family: var(--mono);
+  font-size: 0.7188rem;
+  line-height: 1.55;
+}
+.md-code__result-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3125rem 0.5rem 0.3125rem 0.75rem;
+  background: color-mix(in srgb, #ffffff 4%, transparent);
+  color: #8b949e;
+  font-family: var(--font);
+  font-size: 0.6562rem;
+}
+.md-code__result-status {
+  font-weight: 650;
+}
+.md-code__result[data-status="running"] .md-code__result-status {
+  color: #e3b341;
+}
+.md-code__result[data-status="success"] .md-code__result-status {
+  color: #7ee787;
+}
+.md-code__result[data-status="failed"] .md-code__result-status,
+.md-code__result[data-status="error"] .md-code__result-status {
+  color: #ff7b72;
+}
+.md-code__result[data-status="stopped"] .md-code__result-status {
+  color: #9da7b3;
+}
+.md-code__result-meta {
+  color: #8b949e;
+  font-family: var(--mono);
+}
+.md-code__result-close {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: #8b949e;
+  font-size: 0.6562rem;
+  cursor: pointer;
+  padding: 0 0.25rem;
+}
+.md-code__result-close:hover {
+  color: #e6edf3;
+}
+.md-code__result-message {
+  padding: 0.375rem 0.75rem 0;
+  color: #ffa198;
+  white-space: pre-wrap;
+}
+.md-code pre.md-code__output {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.625rem;
+  max-height: 16rem;
+  overflow: auto;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #e6edf3;
+  font-family: var(--mono);
+  font-size: 0.7188rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  tab-size: 2;
+}
+.md-code__result-empty {
+  padding: 0.5rem 0.75rem 0.625rem;
+  color: #8b949e;
+}
+
+/* 工作区音视频流式播放 */
+.md-media {
+  margin: 0.75rem 0;
+  max-width: 100%;
+}
+.md-media video {
+  display: block;
+  width: 100%;
+  max-height: 28rem;
+  border-radius: 0.75rem;
+  background: #000;
+  box-shadow: 0 0.25rem 0.875rem color-mix(in srgb, var(--tone-ink) 12%, transparent);
+}
+.md-media audio {
+  display: block;
+  width: 100%;
+}
+.md-media-fallback {
+  display: inline-block;
+  margin: 0.5rem 0;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--tone-danger) 8%, transparent);
+  color: var(--tone-danger);
+  font-size: 0.75rem;
 }

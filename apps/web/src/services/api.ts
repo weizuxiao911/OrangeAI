@@ -258,7 +258,13 @@ export interface ShellRun {
   readonly status: "running" | "exited" | "failed"
   readonly command: string
   readonly cwd: string
+  readonly shell?: string
+  readonly file?: string
   readonly exit?: number
+  readonly time?: {
+    readonly started?: number
+    readonly completed?: number
+  }
 }
 
 /** Running shells for one location; `metadata.sessionID` attributes them. */
@@ -342,20 +348,30 @@ export const api = {
     dataOf<ShellRun>("/api/shell", {
       method: "POST",
       body: JSON.stringify({ command, cwd }),
+      headers: { "x-opencode-directory": encodeURIComponent(cwd) },
     }),
   shells: (directory: string) => {
     const params = new URLSearchParams()
     params.set("location[directory]", directory)
     return dataOf<ShellListEntry[]>(`/api/shell?${params.toString()}`)
   },
-  shellInfo: (shellID: string) =>
-    dataOf<ShellRun>(`/api/shell/${encodeURIComponent(shellID)}`),
-  shellOutput: (shellID: string) =>
+  shellInfo: (shellID: string, directory?: string) =>
+    dataOf<ShellRun>(
+      `/api/shell/${encodeURIComponent(shellID)}`,
+      directory ? { headers: { "x-opencode-directory": encodeURIComponent(directory) } } : undefined,
+    ),
+  shellOutput: (shellID: string, directory?: string) =>
     dataOf<{ output: string; cursor: number; size: number; truncated: boolean }>(
       `/api/shell/${encodeURIComponent(shellID)}/output`,
+      directory ? { headers: { "x-opencode-directory": encodeURIComponent(directory) } } : undefined,
     ),
-  removeShell: (shellID: string) =>
-    request<null>(`/api/shell/${encodeURIComponent(shellID)}`, { method: "DELETE" }),
+  removeShell: (shellID: string, directory?: string) =>
+    request<null>(
+      `/api/shell/${encodeURIComponent(shellID)}`,
+      directory
+        ? { method: "DELETE", headers: { "x-opencode-directory": encodeURIComponent(directory) } }
+        : { method: "DELETE" },
+    ),
   runCommand: (
     sessionID: string,
     name: string,

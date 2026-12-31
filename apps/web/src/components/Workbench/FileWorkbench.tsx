@@ -2,8 +2,19 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX 
 import { Portal } from "solid-js/web"
 import { ApiError, api, type VcsDiffFile } from "../../services/api"
 import { joinPath, pathKey } from "../../services/workspacePaths"
-import { LocalImage, Markdown, resolveLocalPath, type MarkdownRendererProps } from "../Markdown"
-import { Mdx } from "../Chatbot/Mdx"
+import {
+  CodeBlock,
+  LocalImage,
+  Markdown,
+  MediaPlayer,
+  resolveLocalPath,
+  resolveMediaUrl,
+  type CodeExecution,
+  type MarkdownRendererProps,
+} from "../Markdown"
+import { DocumentBlocks } from "./DocumentBlocks"
+import { MdxBlocks } from "./MdxBlocks"
+import { isMarkdownOnlyMdx, type DocumentBlock } from "../../services/documentBlocks"
 import { JsxPreview } from "./JsxPreview"
 import { installPageBridge, type WorkspaceFileEntry } from "../../services/pageBridge"
 import { openPreview } from "../PreviewModal"
@@ -206,6 +217,14 @@ const extensionOf = (path: string): string => {
 
 const encodePath = (path: string): string =>
   path.split("/").map((part) => encodeURIComponent(part)).join("/")
+
+/** MDX 编译出的 children 可能是字符串、数组或 Solid 访问器，统一转成纯文本。 */
+const mdxChildrenText = (value: unknown): string => {
+  if (typeof value === "function") return mdxChildrenText((value as () => unknown)())
+  if (Array.isArray(value)) return value.map(mdxChildrenText).join("")
+  if (value === undefined || value === null || typeof value === "boolean") return ""
+  return String(value)
+}
 
 /** 页面桥只接受工作区内的相对路径，拒绝绝对路径、协议路径与 `..` 越界。 */
 const normalizeBridgePath = (raw: unknown, allowEmpty = false): string => {
@@ -2540,7 +2559,16 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
     )
   }
 
-  /** MDX 里的标准 Markdown 元素接回工作区能力：相对链接打开文件、本地图片走 fs 读取、表格补横向滚动容器。 */
+  const codeExecution = (): CodeExecution | undefined => {
+    const directory = props.directory
+    if (!directory) return undefined
+    return { directory, onToast: props.onToast }
+  }
+
+  /**
+   * MDX 里的标准 Markdown 元素接回工作区能力：相对链接打开文件、本地图片/媒体走 fs 读取、
+   * 表格补横向滚动容器、代码块复用带高亮/复制/终端运行能力的 CodeBlock、mermaid 走图表渲染。
+   */
   const mdxComponents = {
     a: (props: { readonly href?: string; readonly title?: string; readonly children?: JSX.Element }) => {
       const local = (): string | undefined => {
@@ -2597,6 +2625,76 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
         <table>{props.children}</table>
       </div>
     ),
+    pre: (props: { readonly children?: JSX.Element }) => <>{props.children}</>,
+    code: (props: { readonly className?: string; readonly children?: unknown }) => {
+      const match = /(?:^|\s)language-([^\s]+)/.exec(props.className ?? "")
+      const language = match?.[1]?.toLowerCase() ?? ""
+      const value = () => mdxChildrenText(props.children)
+      if (language.length === 0) return <code>{value()}</code>
+      if (language === "mermaid") return <MermaidBlock code={value().replace(/\n$/, "")} />
+      return (
+        <CodeBlock
+          source={value().replace(/\n$/, "")}
+          language={language}
+          streaming={false}
+          execution={codeExecution()}
+        />
+      )
+    },
+    video: (props: {
+      readonly src?: string
+      readonly poster?: string
+      readonly controls?: unknown
+      readonly autoplay?: unknown
+      readonly loop?: unknown
+      readonly muted?: unknown
+      readonly width?: string | number
+      readonly height?: string | number
+      readonly title?: string
+      readonly children?: JSX.Element
+    }) => (
+      <MediaPlayer
+        kind="video"
+        src={props.src ?? ""}
+        base={markdownBase()}
+        poster={props.poster}
+        controls={props.controls !== false && props.controls !== "false"}
+        autoplay={props.autoplay === true || props.autoplay === ""}
+        loop={props.loop === true || props.loop === ""}
+        muted={props.muted === true || props.muted === ""}
+        width={props.width}
+        height={props.height}
+        title={props.title}
+      >
+        {props.children}
+      </MediaPlayer>
+    ),
+    audio: (props: {
+      readonly src?: string
+      readonly controls?: unknown
+      readonly autoplay?: unknown
+      readonly loop?: unknown
+      readonly muted?: unknown
+      readonly title?: string
+      readonly children?: JSX.Element
+    }) => (
+      <MediaPlayer
+        kind="audio"
+        src={props.src ?? ""}
+        base={markdownBase()}
+        controls={props.controls !== false && props.controls !== "false"}
+        autoplay={props.autoplay === true || props.autoplay === ""}
+        loop={props.loop === true || props.loop === ""}
+        muted={props.muted === true || props.muted === ""}
+        title={props.title}
+      >
+        {props.children}
+      </MediaPlayer>
+    ),
+    source: (props: { readonly src?: string; readonly type?: string }) => {
+      const resolved = resolveMediaUrl(props.src ?? "", markdownBase())
+      return <source src={resolved ?? props.src} type={props.type} />
+    },
   }
 
   // `revealPath` mutates path/selected, which this effect also tracks. Without
@@ -2626,6 +2724,35 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
       body: payload,
     })
     if (!response.ok) throw new Error(`保存失败：${response.status}`)
+  }
+
+  /** 拖动内容块后把重排后的源码写回当前文件，并同步预览与编辑草稿。 */
+  const reorderDocument = async (source: string): Promise<void> => {
+    const file = selected()
+    if (!file) return
+    try {
+      await writeRaw(file.path, source)
+      setPreview(source)
+      setDraft(source)
+      props.onToast("已更新内容块排版")
+    } catch (cause) {
+      props.onToast(cause instanceof Error ? cause.message : "保存排版失败")
+    }
+  }
+
+  /** 把单个内容块作为引用卡片发送给 AI；图片 / 表格 / 代码块等无法用鼠标选中的块也能发。 */
+  const sendBlockToAI = (block: DocumentBlock): void => {
+    const file = selected()
+    if (!file) return
+    const absolute = absoluteFromRelative(file.path) ?? file.path
+    const lines = block.startLine === block.endLine ? `${block.startLine}` : `${block.startLine}-${block.endLine}`
+    props.onAskAI?.({
+      title: "内容块",
+      detail: absolute,
+      content: [`文本引用 · ${absolute} · 第 ${lines} 行`, "```markdown", block.raw, "```"].join("\n"),
+      kind: "text",
+      fileName: baseName(file.path),
+    })
   }
 
   /** 把选中/拖入的文件上传到当前选中的目录，逐个写入并维护占位状态。 */
@@ -4184,15 +4311,32 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                         </Show>
                         <Show when={kind() === "markdown"}>
                           <div class="file-workbench__markdown">
-                            <Markdown
-                              text={renderedText()}
-                              renderers={markdownRenderers}
-                              instant
-                              softBreaks={true}
-                              baseDirectory={markdownBase()}
-                              onOpenFile={openMarkdownLink}
-                              onOpenImage={(src, name) => openPreview({ kind: "image", src, name })}
-                            />
+                            <Show
+                              when={preview().length <= RENDER_CHUNK_CHARS}
+                              fallback={
+                                <Markdown
+                                  text={renderedText()}
+                                  renderers={markdownRenderers}
+                                  instant
+                                  softBreaks={true}
+                                  baseDirectory={markdownBase()}
+                                  onOpenFile={openMarkdownLink}
+                                  onOpenImage={(src, name) => openPreview({ kind: "image", src, name })}
+                                  execution={codeExecution()}
+                                />
+                              }
+                            >
+                              <DocumentBlocks
+                                source={preview()}
+                                baseDirectory={markdownBase()}
+                                renderers={markdownRenderers}
+                                execution={codeExecution()}
+                                onOpenFile={openMarkdownLink}
+                                onOpenImage={(src, name) => openPreview({ kind: "image", src, name })}
+                                onReorder={reorderDocument}
+                                onAskBlock={sendBlockToAI}
+                              />
+                            </Show>
                           </div>
                         </Show>
                         <Show when={kind() === "mdx"}>
@@ -4202,20 +4346,42 @@ export const FileWorkbench = (props: FileWorkbenchProps) => {
                                 MDX 运行失败：{mdxError()}
                               </div>
                             </Show>
-                            <div class="markdown file-workbench__mdx-body">
-                              <Mdx
-                                source={preview()}
-                                components={mdxComponents}
-                                fallback={
-                                  <div class="file-workbench__preview-empty">
-                                    {mdxError().length > 0 ? "MDX 脚本执行失败" : "正在渲染 MDX…"}
-                                  </div>
-                                }
-                                onError={(cause) =>
-                                  setMdxError(cause instanceof Error ? cause.message : String(cause))
-                                }
-                              />
-                            </div>
+                            <Show
+                              when={
+                                preview().length <= RENDER_CHUNK_CHARS && isMarkdownOnlyMdx(preview())
+                              }
+                              fallback={
+                                <div class="markdown file-workbench__mdx-body">
+                                  <MdxBlocks
+                                    source={preview()}
+                                    components={mdxComponents}
+                                    fallback={
+                                      <div class="file-workbench__preview-empty">
+                                        {mdxError().length > 0 ? "MDX 脚本执行失败" : "正在渲染 MDX…"}
+                                      </div>
+                                    }
+                                    onError={(cause) =>
+                                      setMdxError(cause instanceof Error ? cause.message : String(cause))
+                                    }
+                                    onReorder={reorderDocument}
+                                    onAskBlock={sendBlockToAI}
+                                  />
+                                </div>
+                              }
+                            >
+                              <div class="file-workbench__mdx-body">
+                                <DocumentBlocks
+                                  source={preview()}
+                                  baseDirectory={markdownBase()}
+                                  renderers={markdownRenderers}
+                                  execution={codeExecution()}
+                                  onOpenFile={openMarkdownLink}
+                                  onOpenImage={(src, name) => openPreview({ kind: "image", src, name })}
+                                  onReorder={reorderDocument}
+                                  onAskBlock={sendBlockToAI}
+                                />
+                              </div>
+                            </Show>
                           </div>
                         </Show>
                         <Show when={kind() === "jsx"}>

@@ -2063,3 +2063,128 @@ html[data-theme="dark"] .hljs-selector-pseudo {
   font-size: 0.6875rem;
   line-height: 1.4;
 }
+
+/* 内容块预览：悬停显示拖动把手与「发送给AI」，拖动重排后写回源码 */
+.doc-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.doc-blocks.is-reordering {
+  opacity: 0.72;
+  pointer-events: none;
+}
+.doc-block {
+  position: relative;
+  padding-left: 1.5rem;
+  border-radius: 0.625rem;
+  transition: background 0.14s ease, opacity 0.14s ease;
+}
+.doc-block:hover {
+  background: color-mix(in srgb, var(--tone-accent) 4%, transparent);
+}
+.doc-block.is-dragging {
+  opacity: 0.45;
+}
+.doc-block.is-drop-before::before,
+.doc-block.is-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone-accent) 22%, transparent);
+  pointer-events: none;
+}
+.doc-block.is-drop-before::before {
+  top: -2px;
+}
+.doc-block.is-drop-after::after {
+  bottom: -2px;
+}
+.doc-block__tools {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+.doc-block:hover .doc-block__tools,
+.doc-block:focus-within .doc-block__tools {
+  opacity: 1;
+}
+.doc-block__handle {
+  position: absolute;
+  top: 0.25rem;
+  left: 0.125rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.375rem;
+  border-radius: 0.375rem;
+  color: var(--fg-faint);
+  cursor: grab;
+  pointer-events: auto;
+}
+.doc-block__handle:hover,
+.doc-block__handle:focus-visible {
+  background: color-mix(in srgb, var(--tone-brown) 9%, transparent);
+  color: var(--fg);
+}
+.doc-block__handle:active {
+  cursor: grabbing;
+}
+.doc-block__handle svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  fill: currentColor;
+}
+.doc-block__ask {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  height: 1.5rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 0.4375rem;
+  background: var(--tone-surface);
+  color: var(--fg-muted);
+  font-size: 0.6875rem;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 0.125rem 0.5rem color-mix(in srgb, var(--tone-ink) 12%, transparent);
+  transition: color 0.14s ease, background 0.14s ease;
+}
+.doc-block__ask:hover {
+  color: var(--accent-active);
+  background: color-mix(in srgb, var(--tone-accent) 8%, var(--tone-surface));
+}
+.doc-block .markdown > :first-child,
+.doc-block__body > :first-child {
+  margin-top: 0;
+}
+.doc-block .markdown > :last-child,
+.doc-block__body > :last-child {
+  margin-bottom: 0;
+}
+.doc-blocks__tail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.25rem;
+  margin-top: 0.25rem;
+  border: 1px dashed color-mix(in srgb, var(--tone-brown) 18%, transparent);
+  border-radius: 0.5rem;
+  color: var(--fg-faint);
+  font-size: 0.6875rem;
+}
+.doc-blocks__tail.is-drop-target {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--tone-accent) 6%, transparent);
+  color: var(--accent-active);
+}

@@ -1,6 +1,6 @@
 {
   "name": "@OrangeAI/webapp",
-  "version": "0.4.18",
+  "version": "0.4.19",
   "private": true,
   "type": "module",
   "description": "Solid web workbench for the embedded OpenCode host.",
@@ -22,7 +22,9 @@
     "mammoth": "^1.13.0",
     "mermaid": "^12.4.0",
     "pptx-preview": "^1.0.7",
+    "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "solid-js": "1.9.20",
     "x-data-spreadsheet": "^1.1.9",
     "xlsx": "^0.18.5"

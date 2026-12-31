@@ -1,9 +1,16 @@
 import type { JSX } from "solid-js"
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { renderToString } from "katex"
+import { ansiToHtml, executeCode, runnableLabel, type CodeRunState } from "../../services/codeExecution"
 import "katex/dist/katex.min.css"
 import "highlight.js/styles/github.css"
 import "./Markdown.css"
+
+/** 工作区代码块的终端执行上下文：由文件预览宿主提供，聊天消息不传。 */
+export interface CodeExecution {
+  readonly directory: string
+  readonly onToast?: ((message: string) => void) | undefined
+}
 
 export interface MarkdownRendererProps {
   readonly code: string
@@ -22,7 +29,7 @@ interface MarkdownProps {
   /** Render the whole document at once (file previews) instead of typing it out. */
   readonly instant?: boolean
   /** Extensible fenced blocks, e.g. ```a2ui. Lets the app mount custom components. */
-  readonly renderers?: Readonly<Record<string, MarkdownRenderer>>
+  readonly renderers?: Readonly<Record<string, MarkdownRenderer>> | undefined
   /** Directory of the markdown file, used to resolve relative links and images. */
   readonly baseDirectory?: string | undefined
   /** Open a local file referenced by a link (absolute path). */
@@ -33,6 +40,8 @@ interface MarkdownProps {
   readonly onOpenImage?: ((src: string, name: string) => void) | undefined
   /** Treat single newlines as spaces (CommonMark / GitHub). Default true for chat. */
   readonly softBreaks?: boolean
+  /** 工作区文件预览传入：代码块可运行在工作区目录并显示终端输出。 */
+  readonly execution?: CodeExecution | undefined
 }
 
 const CURSOR = "\uE000"
@@ -172,6 +181,7 @@ interface LinkContext {
   readonly onOpenFile?: ((absolutePath: string) => void) | undefined
   readonly onOpenURL?: ((url: string) => void) | undefined
   readonly onOpenImage?: ((src: string, name: string) => void) | undefined
+  readonly execution?: CodeExecution | undefined
 }
 
 const copyText = async (text: string): Promise<void> => {
@@ -252,6 +262,101 @@ export const resolveLocalPath = (base: string | undefined, href: string): string
   }
   if (drive) return `${drive}/${stack.join("/")}`
   return `/${stack.join("/")}`
+}
+
+const VIDEO_MEDIA_EXTENSIONS = new Set(["mp4", "webm", "ogv", "mov", "m4v"])
+const AUDIO_MEDIA_EXTENSIONS = new Set(["mp3", "wav", "m4a", "aac", "ogg", "flac", "opus"])
+
+/** 根据扩展名判断媒体类型；带查询串的 URL 也能识别。 */
+export const mediaKindOf = (value: string): "video" | "audio" | undefined => {
+  const clean = value.split("#")[0]?.split("?")[0] ?? ""
+  const name = clean.split("/").pop() ?? ""
+  const dot = name.lastIndexOf(".")
+  if (dot <= 0) return undefined
+  const ext = name.slice(dot + 1).toLowerCase()
+  if (VIDEO_MEDIA_EXTENSIONS.has(ext)) return "video"
+  if (AUDIO_MEDIA_EXTENSIONS.has(ext)) return "audio"
+  return undefined
+}
+
+/** 把本地文件转成可被 <video>/<audio> 直接流式读取的 URL（支持 Range）。 */
+export const fileReadUrl = (absolutePath: string, base?: string): string => {
+  const query = base && base.length > 0 ? `?location[directory]=${encodeURIComponent(base)}` : ""
+  const normalized = absolutePath.replace(/\\/g, "/")
+  return `/api/fs/read/${encodePath(normalized)}${query}`
+}
+
+/** 解析媒体地址：远程 / data / api 地址原样保留，本地相对或绝对路径走 fs 读取。 */
+export const resolveMediaUrl = (raw: string, base?: string): string | undefined => {
+  const value = raw.trim()
+  if (value.length === 0) return undefined
+  if (/^(https?:|blob:|data:|\/api\/)/i.test(value)) return value
+  if (/^(\/Users\/|\/home\/|\/private\/|\/Volumes\/|\/tmp\/|[A-Za-z]:[\\/])/.test(value)) {
+    return fileReadUrl(value, base)
+  }
+  if (value.startsWith("/")) return fileReadUrl(value, base)
+  const absolute = resolveLocalPath(base, value)
+  if (!absolute) return undefined
+  return fileReadUrl(absolute, base)
+}
+
+/** 工作区预览统一媒体播放器：本地视频/音频通过 fs 接口流式播放，支持 Range 拖动进度。 */
+export const MediaPlayer = (props: {
+  readonly kind: "video" | "audio"
+  readonly src: string
+  readonly base?: string | undefined
+  readonly poster?: string | undefined
+  readonly controls?: boolean | undefined
+  readonly autoplay?: boolean | undefined
+  readonly loop?: boolean | undefined
+  readonly muted?: boolean | undefined
+  readonly width?: string | number | undefined
+  readonly height?: string | number | undefined
+  readonly title?: string | undefined
+  readonly children?: JSX.Element
+}) => {
+  const src = () => resolveMediaUrl(props.src, props.base)
+  const poster = () => (props.poster ? resolveMediaUrl(props.poster, props.base) : undefined)
+  return (
+    <Show
+      when={src()}
+      fallback={<span class="md-media-fallback">无法加载媒体：{props.src}</span>}
+    >
+      {(resolved) => (
+        <div class={`md-media md-media--${props.kind}`}>
+          {props.kind === "video" ? (
+            <video
+              controls={props.controls !== false}
+              src={resolved()}
+              poster={poster()}
+              autoplay={props.autoplay}
+              loop={props.loop}
+              muted={props.muted}
+              width={props.width}
+              height={props.height}
+              title={props.title}
+              preload="metadata"
+              playsinline
+            >
+              {props.children}
+            </video>
+          ) : (
+            <audio
+              controls={props.controls !== false}
+              src={resolved()}
+              autoplay={props.autoplay}
+              loop={props.loop}
+              muted={props.muted}
+              title={props.title}
+              preload="metadata"
+            >
+              {props.children}
+            </audio>
+          )}
+        </div>
+      )}
+    </Show>
+  )
 }
 
 /** Drop an optional `"title"` / `'title'` suffix from a markdown target. */
@@ -391,6 +496,10 @@ const FileChip = (props: {
 const linkNode = (label: string, rawTarget: string, ctx?: LinkContext): JSX.Element | null => {
   const target = stripTitle(rawTarget)
   if (target.length === 0) return null
+  const media = mediaKindOf(target)
+  if (media && !/^(mailto:|#)/i.test(target)) {
+    return <MediaPlayer kind={media} src={target} base={ctx?.base} />
+  }
   if (/^https?:\/\//i.test(target)) {
     const open = ctx?.onOpenURL
     return open ? (
@@ -848,20 +957,88 @@ const parseInline = (text: string, ctx?: LinkContext, depth = 0): JSX.Element[] 
 const escapeHtml = (value: string): string =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 
-const CodeBlock = (props: {
+const runStatusText = (state: CodeRunState): string => {
+  switch (state.status) {
+    case "running":
+      return "运行中…"
+    case "success":
+      return "运行成功"
+    case "failed":
+      return "运行失败"
+    case "stopped":
+      return "已停止"
+    case "error":
+      return "运行出错"
+  }
+}
+
+const formatRunDuration = (ms: number): string =>
+  ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.max(0, Math.round(ms))} ms`
+
+export const CodeBlock = (props: {
   readonly source: string
   readonly language: string
   readonly streaming: boolean
+  readonly execution?: CodeExecution | undefined
 }) => {
   const [html, setHtml] = createSignal(escapeHtml(props.source))
   const [copied, setCopied] = createSignal(false)
+  const [runState, setRunState] = createSignal<CodeRunState | null>(null)
   let timer: number | undefined
   let version = 0
+  let runController: AbortController | undefined
 
   onCleanup(() => {
     version += 1
     window.clearTimeout(timer)
+    runController?.abort()
   })
+
+  const runner = (): string | undefined => runnableLabel(props.language)
+  const canRun = (): boolean =>
+    props.execution !== undefined && props.source.trim().length > 0 && runner() !== undefined
+
+  const startRun = (): void => {
+    const execution = props.execution
+    if (!execution) return
+    const controller = new AbortController()
+    runController = controller
+    setRunState({ status: "running", output: "" })
+    void executeCode({
+      source: props.source,
+      language: props.language,
+      directory: execution.directory,
+      signal: controller.signal,
+      onUpdate: (next) => {
+        if (runController === controller) setRunState(next)
+      },
+    })
+      .then((final) => {
+        if (runController === controller) setRunState(final)
+      })
+      .catch((cause) => {
+        if (runController === controller) {
+          setRunState({
+            status: "error",
+            output: "",
+            message: cause instanceof Error ? cause.message : String(cause),
+          })
+        }
+      })
+  }
+
+  const stopRun = (): void => {
+    runController?.abort()
+  }
+
+  const onRunClick = (): void => {
+    const state = runState()
+    if (state?.status === "running") {
+      stopRun()
+      return
+    }
+    startRun()
+  }
 
   createEffect(() => {
     const source = props.source
@@ -897,21 +1074,51 @@ const CodeBlock = (props: {
     <div class="md-code">
       <div class="md-code__head">
         <span class="md-code__lang">{props.language.trim() || "text"}</span>
-        <button
-          type="button"
-          class="md-code__copy"
-          classList={{ "is-copied": copied() }}
-          aria-label={copied() ? "已复制" : "复制代码"}
-          title={copied() ? "已复制" : "复制代码"}
-          onClick={copy}
-        >
-          <Show when={copied()} fallback={<CopyIcon />}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m5 12.5 4.3 4.3L19 7" />
-            </svg>
+        <div class="md-code__actions">
+          <Show when={canRun()}>
+            <button
+              type="button"
+              class="md-code__run"
+              classList={{ "is-running": runState()?.status === "running" }}
+              aria-label={runState()?.status === "running" ? "停止运行" : "运行代码"}
+              title={
+                runState()?.status === "running"
+                  ? "停止运行"
+                  : `在工作区目录用 ${runner() ?? "终端"} 运行`
+              }
+              onClick={onRunClick}
+            >
+              <Show
+                when={runState()?.status === "running"}
+                fallback={
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M8 5.5v13l10.5-6.5Z" />
+                  </svg>
+                }
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="7" y="7" width="10" height="10" rx="1" />
+                </svg>
+              </Show>
+              <span>{runState()?.status === "running" ? "停止" : "运行"}</span>
+            </button>
           </Show>
-          <span>{copied() ? "已复制" : "复制"}</span>
-        </button>
+          <button
+            type="button"
+            class="md-code__copy"
+            classList={{ "is-copied": copied() }}
+            aria-label={copied() ? "已复制" : "复制代码"}
+            title={copied() ? "已复制" : "复制代码"}
+            onClick={copy}
+          >
+            <Show when={copied()} fallback={<CopyIcon />}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m5 12.5 4.3 4.3L19 7" />
+              </svg>
+            </Show>
+            <span>{copied() ? "已复制" : "复制"}</span>
+          </button>
+        </div>
       </div>
       <pre>
         <code
@@ -919,6 +1126,42 @@ const CodeBlock = (props: {
           innerHTML={html()}
         />
       </pre>
+      <Show when={runState()}>
+        {(state) => (
+          <div class="md-code__result" data-status={state().status}>
+            <div class="md-code__result-head">
+              <span class="md-code__result-status">{runStatusText(state())}</span>
+              <Show when={state().exit !== undefined}>
+                <span class="md-code__result-meta">exit {state().exit}</span>
+              </Show>
+              <Show when={state().durationMs !== undefined}>
+                <span class="md-code__result-meta">{formatRunDuration(state().durationMs ?? 0)}</span>
+              </Show>
+              <button
+                type="button"
+                class="md-code__result-close"
+                title="关闭运行结果"
+                onClick={() => setRunState(null)}
+              >
+                关闭
+              </button>
+            </div>
+            <Show when={state().message}>
+              {(message) => <div class="md-code__result-message">{message()}</div>}
+            </Show>
+            <Show
+              when={state().output.length > 0}
+              fallback={
+                <Show when={state().status === "running"}>
+                  <div class="md-code__result-empty">等待终端输出…</div>
+                </Show>
+              }
+            >
+              <pre class="md-code__output" innerHTML={ansiToHtml(state().output)} />
+            </Show>
+          </div>
+        )}
+      </Show>
     </div>
   )
 }
@@ -938,7 +1181,14 @@ const codeBlockNode = (
       </div>
     )
   }
-  return <CodeBlock source={source} language={language} streaming={options.streaming} />
+  return (
+    <CodeBlock
+      source={source}
+      language={language}
+      streaming={options.streaming}
+      execution={options.execution}
+    />
+  )
 }
 
 const LIST_MARKER = /^([ \t]*)([-*+]|\d+[.)])([ \t]+)(.*)$/
@@ -991,6 +1241,7 @@ interface BlockOptions {
   readonly streaming: boolean
   readonly ctx: LinkContext | undefined
   readonly softBreaks: boolean
+  readonly execution?: CodeExecution | undefined
 }
 
 interface ParsedItem {
@@ -1008,6 +1259,7 @@ const isBlockStartAt = (lines: readonly string[], index: number): boolean => {
   if (/^ {0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) return true
   if (LIST_MARKER.test(line)) return true
   if (/^ {0,3}>\s?/.test(line)) return true
+  if (/^ {0,3}<(video|audio)\b/i.test(line)) return true
   if (/^\s*\$\$/.test(line)) return true
   if (isTableStart(lines, index)) return true
   return false
@@ -1167,6 +1419,40 @@ const parseBlocks = (lines: readonly string[], options: BlockOptions): JSX.Eleme
       continue
     }
 
+    const mediaTag = /^ {0,3}<(video|audio)\b/i.exec(line)
+    if (mediaTag) {
+      const tag = (mediaTag[1] ?? "video").toLowerCase() as "video" | "audio"
+      const html: string[] = []
+      const closeRe = new RegExp(`</${tag}\\s*>`, "i")
+      while (index < lines.length) {
+        const current = lines[index] ?? ""
+        html.push(current.trim())
+        index += 1
+        if (closeRe.test(current) || /\/>\s*$/.test(current)) break
+      }
+      const markup = html.join(" ")
+      const attr = (name: string): string | undefined => {
+        const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(markup)
+        return match?.[1] ?? match?.[2] ?? match?.[3]
+      }
+      const sourceAttr = /<source\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(markup)
+      const src = attr("src") ?? sourceAttr?.[1] ?? sourceAttr?.[2] ?? sourceAttr?.[3] ?? ""
+      if (src.length > 0) {
+        nodes.push(
+          <MediaPlayer
+            kind={tag}
+            src={src}
+            base={ctx?.base}
+            poster={attr("poster")}
+            controls={!/\bcontrols\s*=\s*["']?false/i.test(markup)}
+          />,
+        )
+      } else {
+        nodes.push(<pre>{markup}</pre>)
+      }
+      continue
+    }
+
     const fence = fenceStart(line)
     if (fence) {
       const code: string[] = []
@@ -1305,12 +1591,14 @@ const blocks = (
   streaming: boolean,
   ctx?: LinkContext,
   softBreaks = true,
+  execution?: CodeExecution | undefined,
 ): JSX.Element[] =>
   parseBlocks(text.replace(/\r\n/g, "\n").split("\n"), {
     renderers,
     streaming,
     ctx,
     softBreaks,
+    execution,
   })
 
 export const Markdown = (props: MarkdownProps) => {
@@ -1378,7 +1666,7 @@ export const Markdown = (props: MarkdownProps) => {
         ...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {}),
         ...(props.onOpenURL ? { onOpenURL: props.onOpenURL } : {}),
         ...(props.onOpenImage ? { onOpenImage: props.onOpenImage } : {}),
-      }, props.softBreaks !== false)
+      }, props.softBreaks !== false, props.execution)
     }
     return {
       head: prefixNodes,
@@ -1393,6 +1681,7 @@ export const Markdown = (props: MarkdownProps) => {
           ...(props.onOpenImage ? { onOpenImage: props.onOpenImage } : {}),
         },
         props.softBreaks !== false,
+        props.execution,
       ),
     }
   })

@@ -3,6 +3,23 @@
 本文件登记橙子 AI 的重要变更。日期为本地日期，提交号对应 `main` 分支。
 维护约定与发布门禁见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
+## 0.4.19（2026-12-31）
+
+- 版本号由 `0.4.18` 递增至 `0.4.19`（`000.004.019`）；同步 `apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/src-tauri/Cargo.lock`、`apps/server/src/app-info.ts` 回退值；`scripts/versions/macos.json` 与 `windows.json` 均为 `000.004.019`；`bun run version:check` → `ok 000.004.019 (0.4.19)`。
+- 工作区 Markdown / MDX 富内容统一支持：
+  - 图片：Markdown 图片语法与 MDX `<img>` 统一走本地 fs 读取（支持绝对/相对路径）并保留远程 URL，本地图片可点击看大图。
+  - Mermaid：Markdown 围栏与 MDX ` ```mermaid ` 代码块统一渲染为图表。
+  - 表格 / 公式：GFM 表格与任务列表、行内 `$...$` / 块级 `$$...$$` 公式在 Markdown 与 MDX 中均可渲染；MDX 新增 `remark-math`、`rehype-katex` 依赖（KaTeX 渲染）。
+  - 流媒体：Markdown 的 `[视频](assets/demo.mp4)`、`<video|audio src="...">`（含 `<source>` 子标签）与 MDX 的 `<video>` / `<audio>` / `<source>` 渲染为原生播放器；本地媒体通过 `/api/fs/read/*?location[directory]=...` 的 Range 响应流式播放，支持远程 URL。
+  - 代码块：Markdown 与 MDX 复用统一 `CodeBlock`（语言高亮、复制）；工作区预览下 `sh` / `bash` / `zsh` / `shell` / `python` / `node` / `js` / `ts` / `bun` / `ruby` 代码块带「运行」按钮，经 server `/api/shell` 在工作区目录执行并轮询输出，内联展示终端风格结果（运行状态、退出码、耗时、ANSI 颜色输出、停止 / 关闭）；`shellInfo` / `shellOutput` / `removeShell` 支持携带工作目录请求头。
+  - MDX 无语言围栏代码块补 `language-text`，统一走代码块卡片。
+- 内容块拖动排版与发送给 AI：
+  - 新增 `apps/web/src/services/documentBlocks.ts`（顶层 Markdown 内容块切分 / 拼接 / 纯 Markdown MDX 判定）与 `DocumentBlocks` 组件：`.md` 与纯 Markdown `.mdx` 按块渲染标题、段落、列表、引用、表格、公式、代码、媒体、分隔线；悬停显示拖动把手与「发送给AI」，拖动或方向键 ↑↓ 重排后按新顺序拼接源码写回文件并刷新预览与编辑草稿。
+  - 含 JSX / import / export / 表达式的 `.mdx` 仍整体交给 `@mdx-js/mdx` 执行；`Mdx` 新增 rehype 包装能力，通过 `data-start` / `data-end` 源码行范围包出每个顶层内容块，交由新增 `MdxBlocks` 组件提供同样的拖动把手、「发送给AI」与写回排版能力，保留 MDX 变量 / 组件作用域。
+  - 「发送给AI」按内容块源码行号范围生成 Markdown 引用卡片；预览文本选区仍走统一引用工具条。
+- 文档：`docs/工作区页面桥设计.md` 补充富内容与交互说明。
+- 验证：`bun run typecheck`、`bun run test`（server 69 pass / web 17 pass，新增 `documentBlocks.test.ts` 与 `codeExecution.test.ts`）、`bun run contract:check`（214 operations）、`bun run webapp:build` 通过；Vite 构建后无头 Chrome 冒烟确认 Markdown/MDX 块均有拖动把手，表格、KaTeX 公式、Mermaid SVG、代码块运行按钮、图片、视频与 MDX JSX 全部渲染；`executeCode` 对本机 server 实测 python 成功 / 非零退出与 bash 命令输出。
+
 ## 0.4.18（2026-12-31）
 
 - 版本号由 `0.4.17` 递增至 `0.4.18`（`000.004.018`）；同步 `apps/package.json`、`apps/server/package.json`、`apps/web/package.json`、`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/src-tauri/Cargo.toml`、`apps/desktop/src-tauri/Cargo.lock`、`apps/server/src/app-info.ts` 回退值；`scripts/versions/macos.json` 与 `windows.json` 均为 `000.004.018`；`bun run version:check` → `ok 000.004.018 (0.4.18)`。
