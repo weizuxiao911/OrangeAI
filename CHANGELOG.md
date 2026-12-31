@@ -9,8 +9,8 @@
 - 修正工作区文件加载策略：只有 `.html` / `.htm` 与 `.mdx` 支持渲染加载和脚本执行；`.jsx` / `.tsx` 等代码文件按源码高亮预览并支持编辑，不再进入 JSX 运行器（修复打开 `index.tsx` 停在「正在运行 JSX…」）。工作区页面桥仅由 HTML 与 MDX 使用；同步修正 `docs/工作区页面桥设计.md` 与 `docs/README.md`。
 - 工作区 Git（源代码管理）按 VS Code 规则重构为全局能力：
   - 顶栏 Git 图标在文件工作区全局常驻，不再因当前目录不是 Git 仓库而隐藏；变更模式始终可进入，无仓库时显示「当前目录不是 Git 仓库」与「初始化 Git 仓库」按钮（官方 `vcs.init`，省略 provider 默认 Git），初始化后自动重新识别仓库。
-  - 仓库识别按 VS Code 自动仓库发现规则：当前目录位于仓库内（含向上查找、worktree / submodule 的 `.git` 文件）时使用所在仓库根；不在仓库内时向下扫描工作区内的嵌套仓库（命中 `.git` 即停、跳过构建目录与隐藏目录、深度 4 / 目录数 800 / 并发 6），支持多项目合集目录（如 `cloudlab/projects/*`）按仓库分组展示变更。
-  - 变更列表按仓库分组：组头显示仓库相对路径 / 目录名、当前分支与分组变更数；全部仓库并行限流读取 `vcs.diff`（并发 6），汇总变更数显示在顶栏徽标；文件树的 A/M/D 角标、目录聚合与右键「查看 Diff」跨仓库按绝对路径匹配生效。
+  - 仓库识别按 VS Code 自动仓库发现规则：向上查找当前目录所在仓库（含 worktree / submodule 的 `.git` 文件）作为主仓库，同时始终向下扫描工作区内的嵌套仓库（即使当前目录已在仓库内；命中 `.git` 即停、跳过构建目录与隐藏目录、深度 4 / 目录数 800 / 并发 6），支持多项目合集目录（如 `cloudlab/projects/*`）与嵌套仓库按仓库分组展示变更。
+  - 变更列表按仓库分组：组头显示仓库相对路径 / 目录名、当前分支与分组变更数；全部仓库并行限流读取 `vcs.diff`（并发 6），汇总所有仓库的变更文件数显示在顶栏 Git 图标数字角标（>0 始终显示，>99 显示 `99+`；同时提升徽标层级避免被相邻按钮遮挡）；文件树的 A/M/D 角标、目录聚合与右键「查看 Diff」跨仓库按绝对路径匹配生效。
   - 文档 `docs/工作区Git变更设计.md` 同步更新仓库发现规则、界面与验收标准；新增 `apps/web/tests/workspacePaths.test.ts` 覆盖向上查找、嵌套仓库发现、忽略目录与包含仓库短路。
 - 工作区 Markdown / MDX 富内容统一支持：
   - 图片：Markdown 图片语法与 MDX `<img>` 统一走本地 fs 读取（支持绝对/相对路径）并保留远程 URL，本地图片可点击看大图。
@@ -24,8 +24,8 @@
   - 含 JSX / import / export / 表达式的 `.mdx` 仍整体交给 `@mdx-js/mdx` 执行；`Mdx` 新增 rehype 包装能力，通过 `data-start` / `data-end` 源码行范围包出每个顶层内容块，交由新增 `MdxBlocks` 组件提供同样的拖动把手、「发送给AI」与写回排版能力，保留 MDX 变量 / 组件作用域。
   - 「发送给AI」按内容块源码行号范围生成 Markdown 引用卡片；预览文本选区仍走统一引用工具条。
 - 文档：`docs/工作区页面桥设计.md` 补充富内容与交互说明。
-- 验证：`bun run typecheck`、`bun run test`（server 69 pass / web 21 pass，新增 `documentBlocks.test.ts`、`codeExecution.test.ts` 与 `workspacePaths.test.ts`）、`bun run contract:check`（214 operations）、`bun run webapp:build` 通过；Vite 构建后无头 Chrome 冒烟确认 Markdown/MDX 块均有拖动把手，表格、KaTeX 公式、Mermaid SVG、代码块运行按钮、图片、视频与 MDX JSX 全部渲染；`executeCode` 对本机 server 实测 python 成功 / 非零退出与 bash 命令输出。
-- 本地打包产物（2026-12-31 14:55 原地重建、未发布，含 Markdown/MDX 富内容、内容块拖动排版与「发送给AI」、代码块终端运行与可视化输出、`.jsx` / `.tsx` 源码预览修复，以及 VS Code 规则的多仓库 Git 源代码管理）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.19_aarch64.dmg`（343M，两者 SHA-256 一致 `86614137a255f616be87b1499e22617f3739e85782669dc39d08989d7accde30`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.19`、webapp `index-CUvGfvdx.js`、`remark-gfm` / `remark-math` / `rehype-katex` 相关 chunk 均已更新。尚未创建发布 tag 或 GitHub Release。
+- 验证：`bun run typecheck`、`bun run test`（server 69 pass / web 22 pass，新增 `documentBlocks.test.ts`、`codeExecution.test.ts` 与 `workspacePaths.test.ts`）、`bun run contract:check`（214 operations）、`bun run webapp:build` 通过；Vite 构建后无头 Chrome 冒烟确认 Markdown/MDX 块均有拖动把手，表格、KaTeX 公式、Mermaid SVG、代码块运行按钮、图片、视频与 MDX JSX 全部渲染；`executeCode` 对本机 server 实测 python 成功 / 非零退出与 bash 命令输出。
+- 本地打包产物（2026-12-31 16:11 原地重建、未发布，含 Markdown/MDX 富内容、内容块拖动排版与「发送给AI」、代码块终端运行与可视化输出、`.jsx` / `.tsx` 源码预览修复，以及 VS Code 规则的 Git 全局入口、主仓库 + 向下嵌套仓库检索、多仓库变更分组与顶栏变更数数字角标）：`dist/橙子AI.dmg` 与 `dist/OrangeAI_0.4.19_aarch64.dmg`（343M，两者 SHA-256 一致 `937e0cdde9142da38f3334fcb8a0757b7e0d453238d42a6863e63e5d5d6ac084`）及 `.sha256`；`runtime.tar` 内 `server/package.json` 版本 `0.4.19`、webapp `index-BhYOiqq3.js`、`remark-gfm` / `remark-math` / `rehype-katex` 相关 chunk 均已更新。尚未创建发布 tag 或 GitHub Release。
 
 ## 0.4.18（2026-12-31）
 

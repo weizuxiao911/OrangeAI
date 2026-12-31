@@ -621,6 +621,8 @@ button.workbench-panel__crumb:hover {
   position: absolute;
   top: -0.1875rem;
   right: -0.3125rem;
+  z-index: 2;
+  pointer-events: none;
   min-width: 0.875rem;
   padding: 0 0.1875rem;
   border-radius: 62.4375rem;
